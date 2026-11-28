@@ -4,8 +4,10 @@ import androidx.compose.runtime.Immutable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import java.text.SimpleDateFormat
-import java.util.Date
+import java.time.Instant
+import java.time.ZoneId
+import java.time.ZonedDateTime
+import java.time.format.DateTimeFormatter
 import java.util.Locale
 import java.util.UUID
 
@@ -24,11 +26,18 @@ data class ApiDebugLogEntry(
     val errorMessage: String? = null
 ) {
     val formattedTime: String
-        get() = SimpleDateFormat("HH:mm:ss dd/MM", Locale.getDefault()).format(Date(timestamp))
+        get() = Instant.ofEpochMilli(timestamp).atZone(ZoneId.systemDefault()).format(LOG_ITEM_TIME_FORMATTER)
+
+    companion object {
+        private val LOG_ITEM_TIME_FORMATTER: DateTimeFormatter =
+            DateTimeFormatter.ofPattern("HH:mm:ss dd/MM", Locale.getDefault())
+    }
 }
 
 object ApiDebugLogManager {
     private const val MAX_LOGS = 60
+    private val EXPORT_TIME_FORMATTER: DateTimeFormatter =
+        DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss", Locale.getDefault())
     private val logList = mutableListOf<ApiDebugLogEntry>()
 
     private val _logsFlow = MutableStateFlow<List<ApiDebugLogEntry>>(emptyList())
@@ -57,7 +66,7 @@ object ApiDebugLogManager {
         if (logList.isEmpty()) return "Chưa có nhật ký gọi API nào được ghi nhận."
         val sb = StringBuilder()
         sb.append("=== ORCA AUTO - NHẬT KÝ DEBUG API (DÀNH CHO NHÀ PHÁT TRIỂN) ===\n")
-        sb.append("Thời gian xuất: ${SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.getDefault()).format(Date())}\n")
+        sb.append("Thời gian xuất: ${ZonedDateTime.now().format(EXPORT_TIME_FORMATTER)}\n")
         sb.append("Tổng số bản ghi: ${logList.size}\n\n")
 
         logList.forEachIndexed { index, log ->

@@ -35,6 +35,7 @@ object PiiSanitizer {
 
     // Regex for Vietnamese phone numbers
     private val PHONE_REGEX = Regex("(?i)\\b(0|\\+84)[35789]\\d{8}\\b")
+    private val NON_DIGIT_REGEX = Regex("[^0-9]")
 
     /**
      * Sanitizes sensitive PII (Personally Identifiable Information)
@@ -54,7 +55,7 @@ object PiiSanitizer {
 
         // 3. Mask bank card numbers
         result = CARD_REGEX.replace(result) { match ->
-            val digits = match.value.replace(Regex("[^0-9]"), "")
+            val digits = match.value.replace(NON_DIGIT_REGEX, "")
             if (digits.length >= 13) {
                 "[THẺ NGÂN HÀNG: ***${digits.takeLast(4)}]"
             } else {

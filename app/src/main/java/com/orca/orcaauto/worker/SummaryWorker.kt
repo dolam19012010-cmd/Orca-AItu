@@ -11,8 +11,8 @@ import com.orca.orcaauto.data.remote.UniversalAiClient
 import com.orca.orcaauto.domain.prompt.GeminiPromptBuilder
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
-import java.text.SimpleDateFormat
-import java.util.Date
+import java.time.ZonedDateTime
+import java.time.format.DateTimeFormatter
 import java.util.Locale
 
 class SummaryWorker(
@@ -148,7 +148,7 @@ class SummaryWorker(
                 if (shouldShowStatusBarNotif) {
                     try {
                         val parsed = com.orca.orcaauto.domain.filter.SummaryParser.parse(displaySummaryContent)
-                        val timeShort = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date())
+                        val timeShort = ZonedDateTime.now().format(TIME_SHORT_FORMATTER)
                         com.orca.orcaauto.service.SummaryNotificationHelper.showSummaryReportNotification(
                             context = applicationContext,
                             timeSlot = nominalShiftTag ?: timeShort,
@@ -190,5 +190,7 @@ class SummaryWorker(
 
     companion object {
         private const val TAG = "SummaryWorker"
+        private val TIME_SHORT_FORMATTER: DateTimeFormatter =
+            DateTimeFormatter.ofPattern("HH:mm", Locale.getDefault())
     }
 }

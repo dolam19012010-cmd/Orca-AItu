@@ -12,9 +12,6 @@ import com.orca.orcaauto.domain.notes.RetrievedNote
 import com.orca.orcaauto.domain.notes.SharedNoteRepository
 import com.orca.orcaauto.domain.prompt.PromptPersona
 import com.orca.orcaauto.ui.locale.AppLanguage
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
 
 /**
  * Stage 3: LocalRetriever
@@ -32,8 +29,6 @@ class LocalRetriever(
     val notificationDao: NotificationDao,
     val smartAlarmDao: SmartAlarmDao? = null
 ) {
-
-    private val timeFormat = SimpleDateFormat("HH:mm", Locale.getDefault())
 
     fun getRealTimeAnchorLine(
         timestamp: Long = System.currentTimeMillis(),
@@ -64,7 +59,6 @@ class LocalRetriever(
         customFixedContext: String = "",
         recentContextualMemory: String = ""
     ): RetrievedContext {
-        timeFormat.timeZone = ContextPacker.resolveTimeZone(timezoneId)
         // 1. Retrieve notes from Room DB
         val retrievedNotes = try {
             noteRepository.retrieveNotesForAi(decision.neededNoteIds)

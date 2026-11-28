@@ -897,10 +897,7 @@ class FloatingBubbleService : Service() {
             } catch (e: Exception) {}
         }
 
-        val parsed = cachedParsedSummary ?: SummaryParser.parse(latestSummaryText).also { cachedParsedSummary = it }
-        val urgentCount = parsed.tasksToDo.size
-
-        // Bubble Container: 44dp compact circle with sleek indigo-purple gradient
+        // Bubble Container: 44dp compact circle
         val bubble = FrameLayout(this).apply {
             alpha = currentAlpha
             scaleX = currentScale
@@ -2470,15 +2467,6 @@ class FloatingBubbleService : Service() {
                 updateThinkingChipsVisibility?.invoke(false)
                 updateSendBtnState(false)
 
-                sendBtnRef?.text = "..."
-                sendBtnRef?.isClickable = false
-                sendBtnRef?.setTextColor(Color.parseColor("#94A3B8"))
-                sendBtnRef?.background = GradientDrawable().apply {
-                    setColor(Color.parseColor("#3327272A"))
-                    cornerRadius = dpToPx(8).toFloat()
-                    setStroke(dpToPx(1), Color.parseColor("#4DFFFFFF"))
-                }
-
                 taskBoardController.clearEmptyBox()
 
                 val targetAdviceTv = adviceTv
@@ -3430,10 +3418,34 @@ class FloatingBubbleService : Service() {
         }
     }
 
+    private fun syncExpandedCardContent(root: FrameLayout, shell: CardShellHolder) {
+        renderSessionChips(shell.sessionsLayout, shell.addSessionBtn, root)
+        shell.modelTv.text = if (latestModelInfo.isNotBlank()) latestModelInfo else "Trợ lý AI điều phối thông minh"
+
+        if (!isCallingAi) {
+            UserPreferences.getInstance(this).setHasUnreadSummary(false)
+            shell.notesContainer.removeAllViews()
+            shell.adviceTv.setOnClickListener(null)
+            shell.adviceTv.setTextColor(Color.WHITE)
+            val parsed = cachedParsedSummary ?: SummaryParser.parse(latestSummaryText).also { cachedParsedSummary = it }
+            val cleanAdvice = SummaryParser.cleanAdviceText(parsed.conciseAdvice)
+            val adviceText = if (cleanAdvice.isNotBlank()) cleanAdvice else parsed.conciseAdvice.ifBlank { latestSummaryText }
+            shell.adviceTv.text = adviceText
+            shell.adviceTv.isClickable = true
+            shell.sec1Box.visibility = if (adviceText.isNotBlank()) View.VISIBLE else View.GONE
+            taskBoardController.populateTaskBoard(shell.tasksBoardLayout, shell.cardLayout, hasAdvice = shell.sec1Box.visibility == View.VISIBLE)
+        }
+    }
+
     private fun updateBubbleContent() {
         val root = bubbleRootView as? FrameLayout ?: return
         if (isExpanded) {
-            expandFloatingCard(root, animate = false)
+            val shell = prewarmedCardShell
+            if (shell != null && shell.cardLayout.parent === root) {
+                syncExpandedCardContent(root, shell)
+            } else {
+                expandFloatingCard(root, animate = false)
+            }
         } else {
             renderCollapsedBubble(root)
             transitionToBubbleState(currentBubbleState, animate = false)
@@ -3489,6 +3501,7 @@ class FloatingBubbleService : Service() {
         sessionSwitchJob = null
         activeSummaryParseJob?.cancel()
         activeSummaryParseJob = null
+        stopTextShimmer(null)
         cleanupVoiceRecording()
         cancelActiveVoiceSession = null
         try {

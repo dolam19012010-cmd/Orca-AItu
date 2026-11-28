@@ -2,16 +2,21 @@ package com.orca.orcaauto.domain.prompt
 
 import com.orca.orcaauto.data.local.NotificationEntity
 import com.orca.orcaauto.data.local.SmartAlarmEntity
+import com.orca.orcaauto.domain.assistant.ContextPacker
 import com.orca.orcaauto.domain.assistant.MessageCoalescer
 import com.orca.orcaauto.domain.filter.PiiSanitizer
 import com.orca.orcaauto.ui.locale.AppLanguage
-import java.text.SimpleDateFormat
-import java.util.Date
+import java.time.ZonedDateTime
+import java.time.format.DateTimeFormatter
 import java.util.Locale
 
 object GeminiPromptBuilder {
 
-    private val timeFormat = SimpleDateFormat("HH:mm", Locale.getDefault())
+    private val VI_LOCALE = Locale("vi", "VN")
+    private val VI_DATE_FORMATTER: DateTimeFormatter =
+        DateTimeFormatter.ofPattern("EEEE, 'ngày' dd/MM/yyyy 'lúc' HH:mm", VI_LOCALE)
+    private val EN_DATE_FORMATTER: DateTimeFormatter =
+        DateTimeFormatter.ofPattern("EEEE, MMMM dd, yyyy 'at' HH:mm", Locale.US)
 
     /**
      * Builds a structured AI prompt supporting dynamic PromptPersonas (Gentle Assistant, Executive Secretary, etc.)
@@ -80,12 +85,9 @@ object GeminiPromptBuilder {
         notesSnippet: String,
         contextualMemorySnippet: String
     ): String {
-        val tz = try { java.util.TimeZone.getTimeZone(timezoneId) } catch (_: Exception) { java.util.TimeZone.getDefault() }
-        val localizedDateFormat = SimpleDateFormat("EEEE, 'ngày' dd/MM/yyyy 'lúc' HH:mm", Locale("vi", "VN")).apply {
-            timeZone = tz
-        }
-        val rawDateStr = localizedDateFormat.format(Date())
-        val nowFormatted = rawDateStr.replaceFirstChar { if (it.isLowerCase()) it.titlecase(Locale("vi", "VN")) else it.toString() }
+        val tz = ContextPacker.resolveTimeZone(timezoneId)
+        val rawDateStr = ZonedDateTime.now(tz.toZoneId()).format(VI_DATE_FORMATTER)
+        val nowFormatted = rawDateStr.replaceFirstChar { if (it.isLowerCase()) it.titlecase(VI_LOCALE) else it.toString() }
         val offsetHours = tz.rawOffset / (3600 * 1000)
         val offsetStr = if (offsetHours >= 0) "+$offsetHours" else "$offsetHours"
 
@@ -243,11 +245,8 @@ object GeminiPromptBuilder {
         notesSnippet: String,
         contextualMemorySnippet: String
     ): String {
-        val tz = try { java.util.TimeZone.getTimeZone(timezoneId) } catch (_: Exception) { java.util.TimeZone.getDefault() }
-        val localizedDateFormat = SimpleDateFormat("EEEE, MMMM dd, yyyy 'at' HH:mm", Locale.US).apply {
-            timeZone = tz
-        }
-        val nowFormatted = localizedDateFormat.format(Date())
+        val tz = ContextPacker.resolveTimeZone(timezoneId)
+        val nowFormatted = ZonedDateTime.now(tz.toZoneId()).format(EN_DATE_FORMATTER)
         val offsetHours = tz.rawOffset / (3600 * 1000)
         val offsetStr = if (offsetHours >= 0) "+$offsetHours" else "$offsetHours"
 

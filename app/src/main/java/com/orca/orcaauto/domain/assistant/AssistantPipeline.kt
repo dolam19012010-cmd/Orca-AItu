@@ -562,6 +562,8 @@ object CommandStripper {
 
     // Regex for pending/partial ChatRefId at the tail of a streaming string: [# or [#z or [#z4k9m
     private val pendingTailChatRefRegex = Regex("""\[#(?:[ztmo][0-9a-z]{0,4})?$""", RegexOption.IGNORE_CASE)
+    private val MULTI_NEWLINE_REGEX = Regex("""\n{3,}""")
+    private val DIGITS_REGEX = Regex("""\d+""")
 
     /**
      * Strips fully completed command tags AND temporarily suppresses unclosed trailing command tags
@@ -587,7 +589,7 @@ object CommandStripper {
         stripped = completedChatRefRegex.replace(stripped, "")
         val cleanTail = pendingTailCommandRegex.replace(stripped, "")
         val cleanRefTail = pendingTailChatRefRegex.replace(cleanTail, "")
-        return cleanRefTail.replace(Regex("""\n{3,}"""), "\n\n").trim()
+        return cleanRefTail.replace(MULTI_NEWLINE_REGEX, "\n\n").trim()
     }
 
     /**
@@ -643,7 +645,7 @@ object CommandStripper {
     }
 
     private fun extractFirstLong(text: String): Long? {
-        val match = Regex("""\d+""").find(text)
+        val match = DIGITS_REGEX.find(text)
         return match?.value?.toLongOrNull()
     }
 

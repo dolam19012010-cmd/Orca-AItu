@@ -171,6 +171,10 @@ class VoiceBriefingManager private constructor(context: Context) : TextToSpeech.
 
     companion object {
         private const val TAG = "VoiceBriefingManager"
+        private val MD_SYMBOL_REGEX = Regex("""[*#_~`>]""")
+        private val MD_CHECKBOX_REGEX = Regex("""-?\s*\[[ xX]?\]""")
+        private val MD_BRACKETS_REGEX = Regex("""[\[\]]""")
+        private val MULTI_SPACE_REGEX = Regex("""\s+""")
 
         @Volatile
         private var INSTANCE: VoiceBriefingManager? = null
@@ -247,10 +251,10 @@ class VoiceBriefingManager private constructor(context: Context) : TextToSpeech.
 
         fun cleanMarkdown(text: String): String {
             return text
-                .replace(Regex("""[*#_~`>]"""), "")
-                .replace(Regex("""-?\s*\[[ xX]?\]"""), "")
-                .replace(Regex("""[\[\]]"""), "")
-                .replace(Regex("""\s+"""), " ")
+                .replace(MD_SYMBOL_REGEX, "")
+                .replace(MD_CHECKBOX_REGEX, "")
+                .replace(MD_BRACKETS_REGEX, "")
+                .replace(MULTI_SPACE_REGEX, " ")
                 .trim()
         }
     }

@@ -146,7 +146,6 @@ class BubbleWallpaperManager(
 
     fun release() {
         synchronized(this) {
-            cachedWallpaperBmp?.recycle()
             cachedWallpaperBmp = null
             lastWallpaperPath = null
             lastWallpaperModified = 0L

@@ -144,9 +144,10 @@ import com.orca.orcaauto.domain.filter.TaskStatus
 import com.orca.orcaauto.ui.locale.AppLanguage
 import com.orca.orcaauto.ui.locale.LocalAppStrings
 import kotlinx.coroutines.launch
-import java.text.SimpleDateFormat
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 import java.util.Calendar
-import java.util.Date
 import java.util.Locale
 import com.orca.orcaauto.ui.theme.AccentCyan
 import com.orca.orcaauto.ui.theme.AccentEmerald
@@ -2230,14 +2231,18 @@ fun TaskAlarmConfigDialog(
     )
 }
 
+private val RAW_NOTIF_TIME_FORMATTER: DateTimeFormatter =
+    DateTimeFormatter.ofPattern("HH:mm • dd/MM", Locale.getDefault())
+
 @Composable
 fun RawNotificationCard(
     notification: NotificationEntity,
     onCopy: () -> Unit
 ) {
     val timeFormatted = remember(notification.timestamp) {
-        val sdf = SimpleDateFormat("HH:mm • dd/MM", Locale.getDefault())
-        sdf.format(Date(notification.timestamp))
+        Instant.ofEpochMilli(notification.timestamp)
+            .atZone(ZoneId.systemDefault())
+            .format(RAW_NOTIF_TIME_FORMATTER)
     }
 
     var isExpanded by remember { mutableStateOf(false) }

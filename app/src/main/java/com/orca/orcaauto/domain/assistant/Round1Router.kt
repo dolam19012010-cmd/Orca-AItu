@@ -30,9 +30,18 @@ open class Round1Router(
 
     companion object {
         private const val TAG = "Round1Router"
+        private val COMBINING_MARKS_REGEX = Regex("\\p{InCombiningDiacriticalMarks}+")
+        private val DELETE_MSG_TAG_REGEX = Regex("""\[DELETE_MSG\s*[:|]\s*([0-9,\s|]+)\]""", RegexOption.IGNORE_CASE)
+        private val DELETE_FUNC_REGEX = Regex("""delete_spam\s*\(\s*(?:ids\s*=\s*)?\[?([0-9,\s]+)\]?\s*\)""", RegexOption.IGNORE_CASE)
+        private val SPLIT_PIPE_COMMA_SPACE_REGEX = Regex("""[,\s|]+""")
+        private val SPLIT_COMMA_SPACE_REGEX = Regex("""[,\s]+""")
+        private val LOOSE_NOTE_ID_REGEX = Regex("""(?:id|ghi chú|note)\s*[:#]?\s*(\d+)""", RegexOption.IGNORE_CASE)
+        private val NON_ALNUM_SPACE_REGEX = Regex("""[^\p{L}\p{N}\s]""")
+        private val MULTI_SPACE_REGEX = Regex("""\s+""")
+
         fun normalizeVietnamese(text: String): String {
             val nfd = java.text.Normalizer.normalize(text.lowercase(), java.text.Normalizer.Form.NFD)
-            return nfd.replace(Regex("\\p{InCombiningDiacriticalMarks}+"), "")
+            return nfd.replace(COMBINING_MARKS_REGEX, "")
                 .replace('đ', 'd').replace('Đ', 'D')
                 .trim()
         }
@@ -231,10 +240,9 @@ open class Round1Router(
 
         // 2. Fallback: Tag-based [DELETE_MSG: 1, 2] or [DELETE_MSG: 1 | 2]
         if (deleteSpamIds.isEmpty()) {
-            val tagRegex = Regex("""\[DELETE_MSG\s*[:|]\s*([0-9,\s|]+)\]""", RegexOption.IGNORE_CASE)
-            for (match in tagRegex.findAll(rawResponse)) {
+            for (match in DELETE_MSG_TAG_REGEX.findAll(rawResponse)) {
                 val rawIds = match.groupValues[1]
-                rawIds.split(Regex("""[,\s|]+""")).mapNotNull { it.toIntOrNull() }.filter { it > 0 }.forEach { id ->
+                rawIds.split(SPLIT_PIPE_COMMA_SPACE_REGEX).mapNotNull { it.toIntOrNull() }.filter { it > 0 }.forEach { id ->
                     deleteSpamIds.add(id)
                 }
             }
@@ -242,10 +250,9 @@ open class Round1Router(
 
         // 3. Fallback: Function-calling style delete_spam(ids=[1, 2]) or delete_spam([1, 2])
         if (deleteSpamIds.isEmpty()) {
-            val funcRegex = Regex("""delete_spam\s*\(\s*(?:ids\s*=\s*)?\[?([0-9,\s]+)\]?\s*\)""", RegexOption.IGNORE_CASE)
-            for (match in funcRegex.findAll(rawResponse)) {
+            for (match in DELETE_FUNC_REGEX.findAll(rawResponse)) {
                 val rawIds = match.groupValues[1]
-                rawIds.split(Regex("""[,\s]+""")).mapNotNull { it.toIntOrNull() }.filter { it > 0 }.forEach { id ->
+                rawIds.split(SPLIT_COMMA_SPACE_REGEX).mapNotNull { it.toIntOrNull() }.filter { it > 0 }.forEach { id ->
                     deleteSpamIds.add(id)
                 }
             }
@@ -284,8 +291,7 @@ open class Round1Router(
         val extractedIds = mutableListOf<Long>()
 
         // Scan regex for note ID patterns like "ID: 4", "note #4", "ghi chú 4"
-        val idRegex = Regex("""(?:id|ghi chú|note)\s*[:#]?\s*(\d+)""", RegexOption.IGNORE_CASE)
-        for (match in idRegex.findAll(rawResponse)) {
+        for (match in LOOSE_NOTE_ID_REGEX.findAll(rawResponse)) {
             val num = match.groupValues[1].toLongOrNull()
             if (num != null && validCatalogIds.contains(num)) {
                 extractedIds.add(num)
@@ -353,11 +359,11 @@ open class Round1Router(
     ): List<Long> {
         val promptNormalized = userPrompt.lowercase().trim()
         val promptNoAccent = normalizeVietnamese(userPrompt)
-        val cleanPrompt = promptNormalized.replace(Regex("""[^\p{L}\p{N}\s]"""), " ").replace(Regex("""\s+"""), " ").trim()
-        val cleanPromptNoAccent = promptNoAccent.replace(Regex("""[^\p{L}\p{N}\s]"""), " ").replace(Regex("""\s+"""), " ").trim()
+        val cleanPrompt = promptNormalized.replace(NON_ALNUM_SPACE_REGEX, " ").replace(MULTI_SPACE_REGEX, " ").trim()
+        val cleanPromptNoAccent = promptNoAccent.replace(NON_ALNUM_SPACE_REGEX, " ").replace(MULTI_SPACE_REGEX, " ").trim()
 
-        val promptTokens = cleanPrompt.split(Regex("""\s+""")).filter { it.length >= 2 }.toSet()
-        val promptTokensNoAccent = cleanPromptNoAccent.split(Regex("""\s+""")).filter { it.length >= 2 }.toSet()
+        val promptTokens = cleanPrompt.split(MULTI_SPACE_REGEX).filter { it.length >= 2 }.toSet()
+        val promptTokensNoAccent = cleanPromptNoAccent.split(MULTI_SPACE_REGEX).filter { it.length >= 2 }.toSet()
 
         val paddedPrompt = " $cleanPrompt "
         val paddedPromptNoAccent = " $cleanPromptNoAccent "
@@ -369,8 +375,8 @@ open class Round1Router(
 
             val titleNormalized = item.title.lowercase().trim()
             val titleNoAccent = normalizeVietnamese(item.title)
-            val cleanTitle = titleNormalized.replace(Regex("""[^\p{L}\p{N}\s]"""), " ").replace(Regex("""\s+"""), " ").trim()
-            val cleanTitleNoAccent = titleNoAccent.replace(Regex("""[^\p{L}\p{N}\s]"""), " ").replace(Regex("""\s+"""), " ").trim()
+            val cleanTitle = titleNormalized.replace(NON_ALNUM_SPACE_REGEX, " ").replace(MULTI_SPACE_REGEX, " ").trim()
+            val cleanTitleNoAccent = titleNoAccent.replace(NON_ALNUM_SPACE_REGEX, " ").replace(MULTI_SPACE_REGEX, " ").trim()
 
             if (cleanTitle.isNotBlank()) {
                 val paddedTitle = " $cleanTitle "
@@ -385,9 +391,9 @@ open class Round1Router(
                 }
 
                 // 2. Token-level matching: Keep words length >= 2, preserving Vietnamese 2-letter words
-                val titleWords = cleanTitle.split(Regex("""\s+"""))
+                val titleWords = cleanTitle.split(MULTI_SPACE_REGEX)
                     .filter { it.length >= 2 && it !in commonStopWords }
-                val titleWordsNoAccent = cleanTitleNoAccent.split(Regex("""\s+"""))
+                val titleWordsNoAccent = cleanTitleNoAccent.split(MULTI_SPACE_REGEX)
                     .filter { it.length >= 2 && it !in commonStopWordsNoAccent }
 
                 if (titleWords.isEmpty()) continue

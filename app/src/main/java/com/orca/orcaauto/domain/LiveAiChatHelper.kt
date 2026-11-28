@@ -26,8 +26,8 @@ import com.orca.orcaauto.domain.prompt.PromptPersona
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import java.text.SimpleDateFormat
-import java.util.Date
+import java.time.ZonedDateTime
+import java.time.format.DateTimeFormatter
 import java.util.Locale
 
 /**
@@ -48,6 +48,13 @@ data class SessionSummaryResult(
 object LiveAiChatHelper {
 
     private const val TAG = "LiveAiChatHelper"
+    private val DATE_FORMATTER: DateTimeFormatter = DateTimeFormatter.ofPattern("dd/MM", Locale.getDefault())
+    private val TIME_DATE_FORMATTER: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm - dd/MM", Locale.getDefault())
+    private val NUMBERED_BULLET_LINE_REGEX = Regex("""^\d+\..*""")
+    private val TASK_PREFIX_STRIP_REGEX = Regex("""^[\-*•\d.]+\s*""")
+    private val CHECKBOX_STRIP_REGEX = Regex("""^\[[ xX]?\]\s*""")
+    private val MARKDOWN_CHAR_STRIP_REGEX = Regex("""[*_`~]""")
+    private val TASK_TIME_SUFFIX_REGEX = Regex("""\s*\((?:[Hh]ạn|[Mm]ục tiêu|[Tt]hời gian):[^)]+\)""")
 
     /**
      * Executes an instant on-demand AI call from the Chat Bubble for the active session.
@@ -313,11 +320,11 @@ object LiveAiChatHelper {
             val modelInfo = "${usedKey.provider.displayName} • ${usedKey.modelName}"
 
             // Save clean record into Room DB summary_history
-            val dateStr = SimpleDateFormat("dd/MM", Locale.getDefault()).format(Date())
+            val now = ZonedDateTime.now()
             val timeSlot = if (!nominalShiftTag.isNullOrBlank()) {
-                "$nominalShiftTag - $dateStr [${session.name}]"
+                "$nominalShiftTag - ${now.format(DATE_FORMATTER)} [${session.name}]"
             } else {
-                SimpleDateFormat("HH:mm - dd/MM", Locale.getDefault()).format(Date()) + " [${session.name}]"
+                "${now.format(TIME_DATE_FORMATTER)} [${session.name}]"
             }
             val summaryRecord = SummaryHistoryEntity(
                 timestamp = System.currentTimeMillis(),
@@ -355,7 +362,7 @@ object LiveAiChatHelper {
             val trimmed = line.trim()
             val lower = trimmed.lowercase()
             val isBullet = trimmed.startsWith("-") || trimmed.startsWith("•") ||
-                trimmed.startsWith("*") || trimmed.startsWith("[") || trimmed.matches(Regex("""^\d+\..*"""))
+                trimmed.startsWith("*") || trimmed.startsWith("[") || trimmed.matches(NUMBERED_BULLET_LINE_REGEX)
 
             if (!isBullet) {
                 when {
@@ -373,10 +380,10 @@ object LiveAiChatHelper {
 
             val rawTitleSegment = trimmed.substringBefore("|")
             val cleanLineTitle = rawTitleSegment
-                .replace(Regex("""^[\-*•\d.]+\s*"""), "")
-                .replace(Regex("""^\[[ xX]?\]\s*"""), "")
-                .replace(Regex("""[*_`~]"""), "")
-                .replace(Regex("""\s*\((?:[Hh]ạn|[Mm]ục tiêu|[Tt]hời gian):[^)]+\)"""), "")
+                .replace(TASK_PREFIX_STRIP_REGEX, "")
+                .replace(CHECKBOX_STRIP_REGEX, "")
+                .replace(MARKDOWN_CHAR_STRIP_REGEX, "")
+                .replace(TASK_TIME_SUFFIX_REGEX, "")
                 .trim()
 
             val isCancelled = cleanLineTitle.isNotBlank() &&

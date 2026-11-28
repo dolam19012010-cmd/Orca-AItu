@@ -40,6 +40,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -167,6 +168,13 @@ import com.orca.orcaauto.worker.WorkScheduler
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.time.ZonedDateTime
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+
+private val HOUR_FORMAT_REGEX = Regex("^([01]?[0-9]|2[0-3]):[0-5][0-9]$")
+private val BACKUP_TIMESTAMP_FORMATTER: DateTimeFormatter =
+    DateTimeFormatter.ofPattern("yyyyMMdd_HHmmss", Locale.getDefault())
 
 @Composable
 private fun SettingsCategoryCard(
@@ -461,25 +469,40 @@ fun SettingsScreen(
     }
 
     val allPermissionsGranted = isNotificationAccessGranted && isBatteryOptIgnored && isOverlayGranted && isExactAlarmGranted
+    var expandedSectionIndex by rememberSaveable { mutableStateOf<Int?>(initialExpandedCategory) }
 
-    Column(
+    androidx.compose.runtime.LaunchedEffect(initialExpandedCategory) {
+        if (initialExpandedCategory != null) {
+            expandedSectionIndex = initialExpandedCategory
+            onInitialCategoryConsumed()
+        }
+    }
+
+    val appLanguage by preferences.appLanguageFlow.collectAsState()
+    val aiLanguage by preferences.aiLanguageFlow.collectAsState()
+    val currentSessionPersona = PromptPersona.fromId(currentSession.promptPersonaId) ?: PromptPersona.GENTLE_ASSISTANT
+    val listState = rememberLazyListState()
+
+    LazyColumn(
+        state = listState,
         modifier = Modifier
             .fillMaxSize()
-            .background(Color.Transparent)
-            .padding(16.dp)
-            .verticalScroll(rememberScrollState()),
+            .background(Color.Transparent),
+        contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        Text(
-            text = "Cấu Hình & Dự Phòng AI",
-            style = MaterialTheme.typography.titleLarge,
-            color = TextPrimaryDark,
-            fontWeight = FontWeight.Bold
-        )
+        item(key = "header") {
+            Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                Text(
+                    text = "Cấu Hình & Dự Phòng AI",
+                    style = MaterialTheme.typography.titleLarge,
+                    color = TextPrimaryDark,
+                    fontWeight = FontWeight.Bold
+                )
 
-        // Banner: Cấu hình đề xuất (Cấp quyền hệ thống) - Tự ẩn mượt mà khi cấp đủ hoặc khi người dùng bấm ẩn
-        AnimatedVisibility(
-            visible = !allPermissionsGranted && !isBannerDismissed,
+                // Banner: Cấu hình đề xuất (Cấp quyền hệ thống) - Tự ẩn mượt mà khi cấp đủ hoặc khi người dùng bấm ẩn
+                AnimatedVisibility(
+                    visible = !allPermissionsGranted && !isBannerDismissed,
             enter = fadeIn(tween(250)) + expandVertically(tween(250)),
             exit = fadeOut(tween(200)) + shrinkVertically(tween(200))
         ) {
@@ -493,9 +516,12 @@ fun SettingsScreen(
                     isBannerDismissed = true
                 }
             )
+                }
+            }
         }
 
         // Top-level Session Switcher Bar (App-Cloning Độc Lập)
+        item(key = "session_switcher") {
         Card(
             modifier = Modifier.fillMaxWidth(),
             shape = RoundedCornerShape(16.dp),
@@ -637,20 +663,10 @@ fun SettingsScreen(
                 }
             }
         }
-
-        var expandedSectionIndex by rememberSaveable { mutableStateOf<Int?>(initialExpandedCategory) }
-
-        androidx.compose.runtime.LaunchedEffect(initialExpandedCategory) {
-            if (initialExpandedCategory != null) {
-                expandedSectionIndex = initialExpandedCategory
-                onInitialCategoryConsumed()
-            }
         }
 
-        val appLanguage by preferences.appLanguageFlow.collectAsState()
-        val aiLanguage by preferences.aiLanguageFlow.collectAsState()
-
         // Category 11: Ngôn Ngữ & Bản Địa Hóa (Language & AI Localization)
+        item(key = "cat_11") {
         SettingsCategoryCard(
             isExpanded = expandedSectionIndex == 11,
             onToggle = { expandedSectionIndex = if (expandedSectionIndex == 11) null else 11 },
@@ -667,8 +683,10 @@ fun SettingsScreen(
                 onAiLanguageChange = { preferences.setAiLanguage(it) }
             )
         }
+        }
 
         // Category 0: Ứng dụng quét thông báo
+        item(key = "cat_0") {
         SettingsCategoryCard(
             isExpanded = expandedSectionIndex == 0,
             onToggle = { expandedSectionIndex = if (expandedSectionIndex == 0) null else 0 },
@@ -701,8 +719,10 @@ fun SettingsScreen(
                 onOpenFilterDialog = { pkg -> appForFilterDialog = pkg }
             )
         }
+        }
 
         // Category 1: Khung giờ tóm tắt tự động
+        item(key = "cat_1") {
         SettingsCategoryCard(
             isExpanded = expandedSectionIndex == 1,
             onToggle = { expandedSectionIndex = if (expandedSectionIndex == 1) null else 1 },
@@ -768,8 +788,10 @@ fun SettingsScreen(
                 }
             }
         }
+        }
 
         // Category 2: Universal AI Key & Mô hình AI
+        item(key = "cat_2") {
         SettingsCategoryCard(
             isExpanded = expandedSectionIndex == 2,
             onToggle = { expandedSectionIndex = if (expandedSectionIndex == 2) null else 2 },
@@ -811,8 +833,10 @@ fun SettingsScreen(
                 }
             )
         }
+        }
 
         // Category Quáº£n LÃ½ Äa PhiÃªn (App Cloning)
+        item(key = "cat_99") {
         SettingsCategoryCard(
             isExpanded = expandedSectionIndex == 99,
             onToggle = { expandedSectionIndex = if (expandedSectionIndex == 99) null else 99 },
@@ -854,9 +878,10 @@ fun SettingsScreen(
                 }
             )
         }
+        }
 
         // Category 3: Phong cách văn phong trợ lý AI
-        val currentSessionPersona = PromptPersona.fromId(currentSession.promptPersonaId) ?: PromptPersona.GENTLE_ASSISTANT
+        item(key = "cat_3") {
         SettingsCategoryCard(
             isExpanded = expandedSectionIndex == 3,
             onToggle = { expandedSectionIndex = if (expandedSectionIndex == 3) null else 3 },
@@ -876,8 +901,10 @@ fun SettingsScreen(
                 }
             )
         }
+        }
 
         // Category 4: Trí nhớ ngữ cảnh AI & Bối cảnh
+        item(key = "cat_4") {
         SettingsCategoryCard(
             isExpanded = expandedSectionIndex == 4,
             onToggle = { expandedSectionIndex = if (expandedSectionIndex == 4) null else 4 },
@@ -1063,8 +1090,10 @@ fun SettingsScreen(
                 }
             }
         }
+        }
 
         // Category 5: Hình nền & 3D Parallax
+        item(key = "cat_5") {
         SettingsCategoryCard(
             isExpanded = expandedSectionIndex == 5,
             onToggle = { expandedSectionIndex = if (expandedSectionIndex == 5) null else 5 },
@@ -1088,8 +1117,10 @@ fun SettingsScreen(
                 }
             )
         }
+        }
 
         // Category 6: Bong bóng chat AI thông minh AItu
+        item(key = "cat_6") {
         SettingsCategoryCard(
             isExpanded = expandedSectionIndex == 6,
             onToggle = { expandedSectionIndex = if (expandedSectionIndex == 6) null else 6 },
@@ -1141,8 +1172,10 @@ fun SettingsScreen(
                 }
             )
         }
+        }
 
         // Category 7: Quyền hệ thống & Bền bỉ chạy ngầm
+        item(key = "cat_7") {
         SettingsCategoryCard(
             isExpanded = expandedSectionIndex == 7,
             onToggle = { expandedSectionIndex = if (expandedSectionIndex == 7) null else 7 },
@@ -1160,8 +1193,10 @@ fun SettingsScreen(
                 isExactAlarmGranted = isExactAlarmGranted
             )
         }
+        }
 
         // Category 8: Múi giờ & Sao lưu dữ liệu
+        item(key = "cat_8") {
         SettingsCategoryCard(
             isExpanded = expandedSectionIndex == 8,
             onToggle = { expandedSectionIndex = if (expandedSectionIndex == 8) null else 8 },
@@ -1179,7 +1214,7 @@ fun SettingsScreen(
                 },
                 isBackingUp = isBackingUp,
                 onBackupClick = {
-                    val timeStamp = java.text.SimpleDateFormat("yyyyMMdd_HHmmss", java.util.Locale.getDefault()).format(java.util.Date())
+                    val timeStamp = ZonedDateTime.now().format(BACKUP_TIMESTAMP_FORMATTER)
                     backupExportLauncher.launch("AItu_Backup_$timeStamp.json")
                 },
                 onRestoreClick = {
@@ -1188,8 +1223,10 @@ fun SettingsScreen(
                 }
             )
         }
+        }
 
         // Category 9: Hướng dẫn sử dụng chi tiết
+        item(key = "cat_9") {
         SettingsCategoryCard(
             isExpanded = expandedSectionIndex == 9,
             onToggle = { expandedSectionIndex = if (expandedSectionIndex == 9) null else 9 },
@@ -1217,8 +1254,10 @@ fun SettingsScreen(
                 }
             }
         }
+        }
 
         // Category 10: Thông tin ứng dụng
+        item(key = "cat_10") {
         SettingsCategoryCard(
             isExpanded = expandedSectionIndex == 10,
             onToggle = { expandedSectionIndex = if (expandedSectionIndex == 10) null else 10 },
@@ -1228,6 +1267,7 @@ fun SettingsScreen(
             subtitle = strings.catAboutSubtitle
         ) {
             AppInfoSection()
+        }
         }
     }
 
@@ -1282,7 +1322,7 @@ fun SettingsScreen(
                 Button(
                     onClick = {
                         val formatted = newHourInput.trim()
-                        if (formatted.matches(Regex("^([01]?[0-9]|2[0-3]):[0-5][0-9]$"))) {
+                        if (formatted.matches(HOUR_FORMAT_REGEX)) {
                             val normalized = if (formatted.length == 4) "0$formatted" else formatted
                             val updatedHours = (currentSession.scheduledHours + normalized).distinct().sorted()
                             val updated = currentSession.copy(scheduledHours = updatedHours)

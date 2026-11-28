@@ -150,6 +150,8 @@ object ChatIntentManager {
     private val SENDER_PAREN_GROUP_REGEX = Regex("""^(.+?)\s*\((.+?)\)$""")
     private val GROUP_ARROW_SENDER_REGEX = Regex("""^(.+?)\s*>\s*(.+)$""")
     private val COUNT_IN_PAREN_REGEX = Regex("""\(\d+(\s*(tin nhắn|messages|msgs))?\)""", RegexOption.IGNORE_CASE)
+    private val NON_WORD_SPACE_REGEX = Regex("""[^\p{L}\p{N}\s]""")
+    private val MULTI_SPACE_REGEX = Regex("""\s+""")
 
     fun normalizeRoomKey(rawTitle: String): String {
         var title = rawTitle.trim()
@@ -179,8 +181,8 @@ object ChatIntentManager {
         }
 
         val nfc = Normalizer.normalize(title, Normalizer.Form.NFC)
-        return nfc.replace(Regex("""[^\p{L}\p{N}\s]"""), " ")
-            .replace(Regex("""\s+"""), " ")
+        return nfc.replace(NON_WORD_SPACE_REGEX, " ")
+            .replace(MULTI_SPACE_REGEX, " ")
             .trim()
             .lowercase()
     }

@@ -59,6 +59,15 @@ interface SummaryDao {
  */
 suspend fun SummaryDao.getBestSummaryForSession(sessionId: String): SummaryHistoryEntity? {
     val recents = getRecentSummariesForSession(sessionId, limit = 10).filter { it.summaryContent.isNotBlank() }
-    return recents.firstOrNull { com.orca.orcaauto.domain.filter.SummaryParser.parse(it.summaryContent).totalTaskCount > 0 }
-        ?: recents.firstOrNull()
+    if (recents.size <= 1) return recents.firstOrNull()
+    return recents.firstOrNull { entity ->
+        val content = entity.summaryContent
+        // Fast pre-check matching SummaryParser task bullet markers before full regex parse
+        val mightHaveTask = content.contains('-') ||
+            content.contains('•') ||
+            content.contains('*') ||
+            content.contains('[') ||
+            content.contains('.')
+        mightHaveTask && com.orca.orcaauto.domain.filter.SummaryParser.parse(content).totalTaskCount > 0
+    } ?: recents.firstOrNull()
 }

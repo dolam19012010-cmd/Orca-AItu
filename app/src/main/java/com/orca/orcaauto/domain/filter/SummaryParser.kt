@@ -97,6 +97,7 @@ object SummaryParser {
     private val QUESTION_BULLET_MID_REGEX = Regex("(?<=\\s)\\?\\s*")
     private val BRACKET_STRIP_REGEX = Regex("\\[(.*?)\\]")
     private val CHAT_REF_ID_REGEX = Regex("""\[#([ztmo][0-9a-z]{4})\]""", RegexOption.IGNORE_CASE)
+    private val MULTI_HSPACE_REGEX = Regex("""[ \t]{2,}""")
 
     private val ADVICE_BULLET_PREFIX_REGEX = Regex("""^([\\-•*]\s*|\d+\.\s*)""")
     private val ADVICE_BOLD_HEADER_REGEX = Regex("""^\*\*([^*]+)\*\*:?\s*""")
@@ -181,7 +182,7 @@ object SummaryParser {
             .replace(QUESTION_BULLET_START_REGEX, "")
             .replace(QUESTION_BULLET_MID_REGEX, "")
             .replace(BRACKET_STRIP_REGEX, "$1")
-            .replace(Regex("""[ \t]{2,}"""), " ")
+            .replace(MULTI_HSPACE_REGEX, " ")
             .trim()
     }
 

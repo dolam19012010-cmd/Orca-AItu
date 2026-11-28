@@ -6,8 +6,9 @@ import com.orca.orcaauto.domain.filter.NotificationFilter
 import com.orca.orcaauto.domain.notes.NoteCatalogItem
 import com.orca.orcaauto.domain.notes.SharedNoteRepository
 import com.orca.orcaauto.ui.locale.AppLanguage
-import java.text.SimpleDateFormat
-import java.util.Date
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 import java.util.Locale
 import java.util.TimeZone
 
@@ -25,13 +26,6 @@ class ContextPacker(
     private val notificationDao: NotificationDao
 ) {
 
-    private val dateFormat = SimpleDateFormat("dd/MM/yyyy HH:mm", Locale.getDefault()).apply {
-        timeZone = vnTimeZone
-    }
-    private val timeFormat = SimpleDateFormat("HH:mm", Locale.getDefault()).apply {
-        timeZone = vnTimeZone
-    }
-
     fun getRealTimeAnchorLine(timestamp: Long = System.currentTimeMillis()): String =
         Companion.getRealTimeAnchorLine(timestamp)
 
@@ -41,9 +35,7 @@ class ContextPacker(
         timezoneId: String = "Asia/Ho_Chi_Minh",
         language: AppLanguage = AppLanguage.VIETNAMESE
     ): PackagedContext {
-        val tz = resolveTimeZone(timezoneId)
-        dateFormat.timeZone = tz
-        timeFormat.timeZone = tz
+        val zoneId = resolveTimeZone(timezoneId).toZoneId()
 
         val catalogItems = try {
             noteRepository.getCatalogForAi()
@@ -61,8 +53,8 @@ class ContextPacker(
                 NotificationFilter.containsSystemCommandInjection(it.sender)
         }
 
-        val catalogText = buildCatalogSnippet(catalogItems)
-        val notificationSummaryText = buildNotificationSummarySnippet(notifications)
+        val catalogText = buildCatalogSnippet(catalogItems, zoneId)
+        val notificationSummaryText = buildNotificationSummarySnippet(notifications, zoneId)
 
         // Conditional Adaptive Message Compression (Round 1 only)
         val totalCount = notifications.size
@@ -116,28 +108,20 @@ class ContextPacker(
         )
     }
 
-    private fun buildCatalogSnippet(items: List<NoteCatalogItem>): String {
+    private fun buildCatalogSnippet(items: List<NoteCatalogItem>, zoneId: ZoneId): String {
         if (items.isEmpty()) {
             return "(Kho ghi chú hiện tại đang trống)"
         }
 
         return items.joinToString("\n") { item ->
             val privacyTag = if (item.isPrivate) "[🔒 RIÊNG TƯ - CHỈ POINTER CỤC BỘ]" else "[Thường]"
-            val createdStr = try {
-                dateFormat.format(Date(item.createdAt))
-            } catch (e: Exception) {
-                "${item.createdAt}"
-            }
-            val updatedStr = try {
-                dateFormat.format(Date(item.updatedAt))
-            } catch (e: Exception) {
-                "${item.updatedAt}"
-            }
+            val createdStr = formatDateTime(item.createdAt, zoneId)
+            val updatedStr = formatDateTime(item.updatedAt, zoneId)
             "- [ID: ${item.id}] ${if (item.isPinned) "[📌 ĐÃ GHIM] " else ""}\"${item.title}\" $privacyTag | Tạo: $createdStr | Cập nhật: $updatedStr"
         }
     }
 
-    private fun buildNotificationSummarySnippet(notifications: List<NotificationEntity>): String {
+    private fun buildNotificationSummarySnippet(notifications: List<NotificationEntity>, zoneId: ZoneId): String {
         if (notifications.isEmpty()) {
             return "(Không có thông báo/tin nhắn mới trong 24 giờ qua)"
         }
@@ -151,13 +135,7 @@ class ContextPacker(
 
         return grouped.entries.joinToString("\n") { (key, list) ->
             val latest = list.maxByOrNull { it.timestamp }
-            val latestTime = latest?.let {
-                try {
-                    timeFormat.format(Date(it.timestamp))
-                } catch (e: Exception) {
-                    ""
-                }
-            }.orEmpty()
+            val latestTime = latest?.let { formatTime(it.timestamp, zoneId) }.orEmpty()
             val timeSuffix = if (latestTime.isNotBlank()) " (Gần nhất lúc $latestTime)" else ""
             "- $key: ${list.size} tin nhắn$timeSuffix"
         }
@@ -166,6 +144,44 @@ class ContextPacker(
     companion object {
         val vnLocale = Locale("vi", "VN")
         val vnTimeZone: TimeZone = TimeZone.getTimeZone("Asia/Ho_Chi_Minh")
+        private val CATALOG_DATE_FORMATTER: DateTimeFormatter = DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm")
+        private val TIME_FORMATTER: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm")
+        private val EN_ANCHOR_FORMATTER: DateTimeFormatter =
+            DateTimeFormatter.ofPattern("EEEE, MMMM dd, yyyy 'at' HH:mm", Locale.US)
+        private val VI_DAY_FORMATTER: DateTimeFormatter = DateTimeFormatter.ofPattern("EEEE", vnLocale)
+        private val VI_REST_FORMATTER: DateTimeFormatter =
+            DateTimeFormatter.ofPattern("'ngày' dd/MM/yyyy 'lúc' HH:mm", vnLocale)
+
+        private val GREETING_PREFIX_REGEX = Regex(
+            """^(?:dạ\s+|vâng\s+|alo\s+|xin\s+chào\s+|chào\s+(?:bạn|anh|chị|em|cả\s+nhà|mọi\s+người|mn)\s*[,.-]?\s*)+""",
+            RegexOption.IGNORE_CASE
+        )
+        private val LEAD_IN_REGEX = Regex(
+            """^(?:cho\s+em\s+hỏi\s+(?:là\s+)?|cho\s+mình\s+hỏi\s+(?:là\s+)?|bạn\s+cho\s+mình\s+hỏi\s+|em\s+báo\s+(?:với\s+)?(?:anh|chị)\s+(?:là\s+)?|anh\s+ơi\s+|chị\s+ơi\s+|em\s+ơi\s+)""",
+            RegexOption.IGNORE_CASE
+        )
+        private val CLOSING_PARTICLE_REGEX = Regex(
+            """\s+(?:nhé|nha|nhá|nhe|ạ|với\s+ạ|giúp\s+em\s+với\s+ạ|giúp\s+em\s+nhé|đó\s+ạ|nhe\s+bạn)\s*([.!?]*)$""",
+            RegexOption.IGNORE_CASE
+        )
+        private val MULTI_HSPACE_REGEX = Regex("""[ \t]+""")
+        private val MULTI_NEWLINE_REGEX = Regex("""\n{2,}""")
+
+        fun formatDateTime(timestamp: Long, zoneId: ZoneId): String {
+            return try {
+                Instant.ofEpochMilli(timestamp).atZone(zoneId).format(CATALOG_DATE_FORMATTER)
+            } catch (_: Exception) {
+                "$timestamp"
+            }
+        }
+
+        fun formatTime(timestamp: Long, zoneId: ZoneId): String {
+            return try {
+                Instant.ofEpochMilli(timestamp).atZone(zoneId).format(TIME_FORMATTER)
+            } catch (_: Exception) {
+                ""
+            }
+        }
 
         fun resolveTimeZone(timezoneId: String): TimeZone {
             val clean = timezoneId.trim()
@@ -188,19 +204,15 @@ class ContextPacker(
             language: AppLanguage = AppLanguage.VIETNAMESE
         ): String {
             val tz = resolveTimeZone(timezoneId)
-            val date = Date(timestamp)
+            val zoned = Instant.ofEpochMilli(timestamp).atZone(tz.toZoneId())
             return if (language == AppLanguage.ENGLISH) {
-                val enFormat = SimpleDateFormat("EEEE, MMMM dd, yyyy 'at' HH:mm", Locale.US).apply { timeZone = tz }
-                "⏰ Current Time: ${enFormat.format(date)} (Timezone: ${tz.id})"
+                "⏰ Current Time: ${zoned.format(EN_ANCHOR_FORMATTER)} (Timezone: ${tz.id})"
             } else {
-                val dayFormat = SimpleDateFormat("EEEE", vnLocale).apply { timeZone = tz }
-                val restFormat = SimpleDateFormat("'ngày' dd/MM/yyyy 'lúc' HH:mm", vnLocale).apply { timeZone = tz }
-
-                val rawDay = dayFormat.format(date)
+                val rawDay = zoned.format(VI_DAY_FORMATTER)
                 val capitalizedDay = rawDay.split(" ").joinToString(" ") { word ->
                     word.replaceFirstChar { if (it.isLowerCase()) it.titlecase(vnLocale) else it.toString() }
                 }
-                val rest = restFormat.format(date)
+                val rest = zoned.format(VI_REST_FORMATTER)
                 "⏰ Thời điểm hiện tại: $capitalizedDay, $rest (Múi giờ: ${tz.id})"
             }
         }
@@ -213,32 +225,11 @@ class ContextPacker(
             val trimmed = raw.trim()
             if (trimmed.length <= 25) return trimmed
 
-            var text = trimmed
-
-            // Strip conversational greeting prefixes
-            val greetingPrefixRegex = Regex(
-                """^(?:dạ\s+|vâng\s+|alo\s+|xin\s+chào\s+|chào\s+(?:bạn|anh|chị|em|cả\s+nhà|mọi\s+người|mn)\s*[,.-]?\s*)+""",
-                RegexOption.IGNORE_CASE
-            )
-            text = greetingPrefixRegex.replace(text, "")
-
-            // Strip conversational filler question lead-ins
-            val leadInRegex = Regex(
-                """^(?:cho\s+em\s+hỏi\s+(?:là\s+)?|cho\s+mình\s+hỏi\s+(?:là\s+)?|bạn\s+cho\s+mình\s+hỏi\s+|em\s+báo\s+(?:với\s+)?(?:anh|chị)\s+(?:là\s+)?|anh\s+ơi\s+|chị\s+ơi\s+|em\s+ơi\s+)""",
-                RegexOption.IGNORE_CASE
-            )
-            text = leadInRegex.replace(text, "")
-
-            // Strip polite conversational endings and particles
-            val closingParticleRegex = Regex(
-                """\s+(?:nhé|nha|nhá|nhe|ạ|với\s+ạ|giúp\s+em\s+với\s+ạ|giúp\s+em\s+nhé|đó\s+ạ|nhe\s+bạn)\s*([.!?]*)$""",
-                RegexOption.IGNORE_CASE
-            )
-            text = closingParticleRegex.replace(text, "$1")
-
-            // Normalize multiple spaces and multiple newlines
-            text = text.replace(Regex("""[ \t]+"""), " ")
-                .replace(Regex("""\n{2,}"""), "\n")
+            var text = GREETING_PREFIX_REGEX.replace(trimmed, "")
+            text = LEAD_IN_REGEX.replace(text, "")
+            text = CLOSING_PARTICLE_REGEX.replace(text, "$1")
+            text = text.replace(MULTI_HSPACE_REGEX, " ")
+                .replace(MULTI_NEWLINE_REGEX, "\n")
                 .trim()
 
             return if (text.isNotBlank()) text else trimmed

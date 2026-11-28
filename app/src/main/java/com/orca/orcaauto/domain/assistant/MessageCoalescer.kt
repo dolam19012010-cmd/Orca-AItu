@@ -4,8 +4,9 @@ import androidx.compose.runtime.Immutable
 import com.orca.orcaauto.data.local.NotificationEntity
 import com.orca.orcaauto.domain.filter.PiiSanitizer
 import com.orca.orcaauto.service.ChatIntentManager
-import java.text.SimpleDateFormat
-import java.util.Date
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 import java.util.Locale
 
 /**
@@ -66,6 +67,7 @@ object MessageCoalescer {
     private val SENDER_PAREN_GROUP_REGEX = Regex("""^(.+?)\s*\((.+?)\)$""")
     private val GROUP_ARROW_SENDER_REGEX = Regex("""^(.+?)\s*>\s*(.+)$""")
     private val GROUP_CONTENT_PREFIX_REGEX = Regex("""^((?=.*\p{L})[\p{L}0-9_ ]{2,25}):\s+(.*)""", RegexOption.DOT_MATCHES_ALL)
+    private val TIME_FORMATTER: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm", Locale.getDefault())
 
     /**
      * Resolves conversation title from notification entity.
@@ -333,8 +335,7 @@ object MessageCoalescer {
 
     private fun formatTimestamp(timestamp: Long): String {
         return try {
-            val sdf = SimpleDateFormat("HH:mm", Locale.getDefault())
-            sdf.format(Date(timestamp))
+            Instant.ofEpochMilli(timestamp).atZone(ZoneId.systemDefault()).format(TIME_FORMATTER)
         } catch (e: Exception) {
             ""
         }

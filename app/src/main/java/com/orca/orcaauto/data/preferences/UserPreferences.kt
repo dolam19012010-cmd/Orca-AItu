@@ -274,7 +274,7 @@ class UserPreferences private constructor(context: Context) {
     }
 
     fun setScheduledHours(hours: List<String>) {
-        val sorted = hours.map { it.trim() }.filter { it.matches(Regex("^([01]?[0-9]|2[0-3]):[0-5][0-9]$")) }.sorted()
+        val sorted = hours.map { it.trim() }.filter { it.matches(HOUR_FORMAT_REGEX) }.sorted()
         try {
             prefs.edit().putString(KEY_SCHEDULED_HOURS, gson.toJson(sorted)).apply()
             scheduleAutoSnapshot()
@@ -286,7 +286,7 @@ class UserPreferences private constructor(context: Context) {
 
     fun addScheduledHour(hourStr: String): Boolean {
         val formatted = hourStr.trim()
-        if (!formatted.matches(Regex("^([01]?[0-9]|2[0-3]):[0-5][0-9]$"))) return false
+        if (!formatted.matches(HOUR_FORMAT_REGEX)) return false
         val current = getScheduledHours().toMutableList()
         val normalized = if (formatted.length == 4) "0$formatted" else formatted
         if (current.contains(normalized)) return false
@@ -954,6 +954,7 @@ class UserPreferences private constructor(context: Context) {
     }
 
     companion object {
+        private val HOUR_FORMAT_REGEX = Regex("^([01]?[0-9]|2[0-3]):[0-5][0-9]$")
         private const val PREFS_FILENAME = "orca_secure_prefs"
         private const val KEY_APP_LANGUAGE = "key_app_language"
         private const val KEY_AI_LANGUAGE = "key_ai_language"

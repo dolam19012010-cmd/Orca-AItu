@@ -276,11 +276,15 @@ fun NotesScreen(
             Spacer(modifier = Modifier.height(10.dp))
 
             // Filter Chips
+            val (privateCount, normalCount) = androidx.compose.runtime.remember(activeNotes) {
+                val priv = activeNotes.count { it.isPrivate }
+                priv to (activeNotes.size - priv)
+            }
             NotesFilterChipsRow(
                 currentMode = filterMode,
                 allCount = activeNotes.size,
-                privateCount = activeNotes.count { it.isPrivate },
-                normalCount = activeNotes.count { !it.isPrivate },
+                privateCount = privateCount,
+                normalCount = normalCount,
                 trashCount = trashNotes.size,
                 onModeSelected = { setFilterMode(it) }
             )
