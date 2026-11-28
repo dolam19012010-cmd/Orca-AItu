@@ -18,6 +18,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import android.util.LruCache
+import java.util.concurrent.atomic.AtomicLong
 
 class NotificationMonitorService : NotificationListenerService() {
 
@@ -122,12 +123,14 @@ class NotificationMonitorService : NotificationListenerService() {
                     database.notificationDao().enforceMaxCapacity(maxCapacity = 150)
                 }
 
-                // 3. Auto-Spillover Trigger: if unread messages accumulate to >= 80 between shifts
-                val unprocessed = database.notificationDao().getUnprocessedCount()
-                if (unprocessed >= BURST_UNPROCESSED_THRESHOLD && (now - lastBurstTriggerTime) >= BURST_COOLDOWN_MS) {
-                    lastBurstTriggerTime = now
-                    Log.i(TAG, "Phát hiện dồn ứ $unprocessed tin nhắn giữa 2 ca! Tự động xả đệm & tóm tắt khẩn cấp...")
-                    com.orca.orcaauto.worker.WorkScheduler.triggerImmediateSummary(applicationContext)
+                // 3. Auto-Spillover Trigger: skip SQLite COUNT(*) during 15-minute cooldown; CAS prevents burst duplicate triggers
+                val prevBurst = lastBurstTriggerTime.get()
+                if ((now - prevBurst) >= BURST_COOLDOWN_MS) {
+                    val unprocessed = database.notificationDao().getUnprocessedCount()
+                    if (unprocessed >= BURST_UNPROCESSED_THRESHOLD && lastBurstTriggerTime.compareAndSet(prevBurst, now)) {
+                        Log.i(TAG, "Phát hiện dồn ứ $unprocessed tin nhắn giữa 2 ca! Tự động xả đệm & tóm tắt khẩn cấp...")
+                        com.orca.orcaauto.worker.WorkScheduler.triggerImmediateSummary(applicationContext)
+                    }
                 }
             } catch (e: Exception) {
                 Log.e(TAG, "Lỗi khi lưu thông báo vào Room DB: ${e.message}", e)
@@ -200,7 +203,8 @@ class NotificationMonitorService : NotificationListenerService() {
         private const val BURST_UNPROCESSED_THRESHOLD = 80 // When unread messages hit 80 between shifts (max 100)
         private const val BURST_COOLDOWN_MS = 15 * 60 * 1000L // 15-minute cooldown between auto-burst summaries
         private const val MAINTENANCE_INTERVAL_MS = 15 * 60 * 1000L // Run DB purge at most once every 15 mins to save battery
-        private var lastBurstTriggerTime = 0L
+        private val lastBurstTriggerTime = AtomicLong(0L)
+        @Volatile
         private var lastMaintenanceTime = 0L
 
         // In-memory O(1) LRU cache for rapid deduplication (sub-millisecond O(1) checks)

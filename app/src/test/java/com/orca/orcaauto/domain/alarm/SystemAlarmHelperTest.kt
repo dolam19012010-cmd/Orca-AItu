@@ -524,4 +524,35 @@ class SystemAlarmHelperTest {
         assertEquals(2029, jan1?.calendar?.get(java.util.Calendar.YEAR))
         assertTrue("Phải là Ngày mai chứ không phải Hôm nay", jan1?.dateLabel?.startsWith("Ngày mai") == true)
     }
+
+    @Test
+    fun testFindMatchingAlarmFast_prefixFallbackPicksNewestUpdatedAtRegardlessOfMapOrder() {
+        val now = System.currentTimeMillis()
+        val olderActive = com.orca.orcaauto.data.local.SmartAlarmEntity(
+            alarmId = "ALM_PREFIX_OLD",
+            taskTitle = "Kiem tra hop dong AB",
+            targetTimeMillis = now + 3600_000L,
+            targetDateLabel = "15:00",
+            status = com.orca.orcaauto.data.local.SmartAlarmStatus.ACTIVE,
+            updatedAt = now - 5_000L
+        )
+        val newerCompleted = com.orca.orcaauto.data.local.SmartAlarmEntity(
+            alarmId = "ALM_PREFIX_NEW",
+            taskTitle = "Kiem tra hop dong ABCD",
+            targetTimeMillis = now + 3600_000L,
+            targetDateLabel = "Đã xong",
+            status = com.orca.orcaauto.data.local.SmartAlarmStatus.COMPLETED,
+            updatedAt = now
+        )
+        val mapForward = SystemAlarmHelper.buildNormalizedTitleMap(listOf(olderActive, newerCompleted), now = now)
+        val mapReverse = linkedMapOf(
+            SystemAlarmHelper.normalizeTitle(newerCompleted.taskTitle) to newerCompleted,
+            SystemAlarmHelper.normalizeTitle(olderActive.taskTitle) to olderActive
+        )
+
+        val resForward = SystemAlarmHelper.findMatchingAlarmFast("Kiem tra hop dong", mapForward)
+        val resReverse = SystemAlarmHelper.findMatchingAlarmFast("Kiem tra hop dong", mapReverse)
+        assertEquals("ALM_PREFIX_NEW", resForward?.alarmId)
+        assertEquals("ALM_PREFIX_NEW", resReverse?.alarmId)
+    }
 }

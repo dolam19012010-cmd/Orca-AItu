@@ -8,14 +8,13 @@ import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
 import android.hardware.SensorManager
 import android.os.Build
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.FloatState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -162,18 +161,7 @@ fun AppWallpaperBackground(
 
 @Composable
 private fun DynamicWallpaperLayer(imageBitmap: ImageBitmap) {
-    val (rawTiltX, rawTiltY) = rememberGyroscopeTilt(enabled = true)
-
-    val smoothTiltX by animateFloatAsState(
-        targetValue = rawTiltX,
-        animationSpec = spring(stiffness = 260f, dampingRatio = 0.72f),
-        label = "TiltX"
-    )
-    val smoothTiltY by animateFloatAsState(
-        targetValue = rawTiltY,
-        animationSpec = spring(stiffness = 260f, dampingRatio = 0.72f),
-        label = "TiltY"
-    )
+    val (tiltXState, tiltYState) = rememberGyroscopeTiltStates(enabled = true)
 
     Image(
         bitmap = imageBitmap,
@@ -182,6 +170,10 @@ private fun DynamicWallpaperLayer(imageBitmap: ImageBitmap) {
         modifier = Modifier
             .fillMaxSize()
             .graphicsLayer {
+                // Deferred state read inside graphicsLayer phase -> 0 recompositions during gyro motion
+                val smoothTiltX = tiltXState.floatValue
+                val smoothTiltY = tiltYState.floatValue
+
                 // Subtle baseline zoom (1.10x) - fixed scale, zero sudden zoom pop on launch
                 scaleX = 1.10f
                 scaleY = 1.10f
@@ -212,7 +204,7 @@ private fun DynamicWallpaperLayer(imageBitmap: ImageBitmap) {
 }
 
 @Composable
-private fun rememberGyroscopeTilt(enabled: Boolean): Pair<Float, Float> {
+private fun rememberGyroscopeTiltStates(enabled: Boolean): Pair<FloatState, FloatState> {
     val context = LocalContext.current
     val lifecycleOwner = androidx.compose.ui.platform.LocalLifecycleOwner.current
     var isAppResumed by remember { mutableStateOf(true) }
@@ -231,8 +223,8 @@ private fun rememberGyroscopeTilt(enabled: Boolean): Pair<Float, Float> {
         }
     }
 
-    var tiltX by remember { mutableFloatStateOf(0f) }
-    var tiltY by remember { mutableFloatStateOf(0f) }
+    val tiltXState = remember { mutableFloatStateOf(0f) }
+    val tiltYState = remember { mutableFloatStateOf(0f) }
 
     val shouldListen = enabled && isAppResumed
 
@@ -288,8 +280,8 @@ private fun rememberGyroscopeTilt(enabled: Boolean): Pair<Float, Float> {
                     hasInit = true
                     refX = rawX
                     refY = rawY
-                    tiltX = 0f
-                    tiltY = 0f
+                    tiltXState.floatValue = 0f
+                    tiltYState.floatValue = 0f
                     return
                 }
 
@@ -309,8 +301,13 @@ private fun rememberGyroscopeTilt(enabled: Boolean): Pair<Float, Float> {
                 currentTiltX += (targetX - currentTiltX) * 0.45f
                 currentTiltY += (targetY - currentTiltY) * 0.45f
 
-                tiltX = currentTiltX
-                tiltY = currentTiltY
+                // Dead-zone guard avoids invalidating GPU layer on micro-sensor noise at rest
+                if (kotlin.math.abs(currentTiltX - tiltXState.floatValue) > 0.001f ||
+                    kotlin.math.abs(currentTiltY - tiltYState.floatValue) > 0.001f
+                ) {
+                    tiltXState.floatValue = currentTiltX
+                    tiltYState.floatValue = currentTiltY
+                }
             }
 
             override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {}
@@ -323,5 +320,5 @@ private fun rememberGyroscopeTilt(enabled: Boolean): Pair<Float, Float> {
         }
     }
 
-    return Pair(tiltX, tiltY)
+    return Pair(tiltXState, tiltYState)
 }

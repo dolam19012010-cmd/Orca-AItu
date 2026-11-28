@@ -96,8 +96,12 @@ class BubbleWallpaperManager(
             val boundsOpts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
             BitmapFactory.decodeFile(file.absolutePath, boundsOpts)
             var sample = 1
-            while (boundsOpts.outWidth / sample > maxWidth * 2 || boundsOpts.outHeight / sample > maxHeight * 2) {
-                sample *= 2
+            if (maxWidth > 0 && maxHeight > 0 && (boundsOpts.outHeight > maxHeight || boundsOpts.outWidth > maxWidth)) {
+                val halfHeight = boundsOpts.outHeight / 2
+                val halfWidth = boundsOpts.outWidth / 2
+                while (halfHeight / sample >= maxHeight && halfWidth / sample >= maxWidth) {
+                    sample *= 2
+                }
             }
             val decodeOpts = BitmapFactory.Options().apply {
                 inSampleSize = sample

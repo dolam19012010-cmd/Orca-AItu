@@ -35,6 +35,13 @@ object NotificationFilter {
     )
 
     private val WHITESPACE_REGEX = Regex("\\s+")
+    private const val GLOB_REGEX_CACHE_CAPACITY = 128
+    private val globRegexCacheLock = Any()
+    private val globRegexCache = object : LinkedHashMap<String, Regex>(64, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Regex>?): Boolean {
+            return size > GLOB_REGEX_CACHE_CAPACITY
+        }
+    }
 
     /**
      * Checks if a given text contains system command syntax or prompt injection attempts.
@@ -197,9 +204,14 @@ object NotificationFilter {
         if (rawClean.isBlank()) return false // Pattern was just "*" or "***"
 
         return try {
-            val parts = pattern.split('*')
-            val regexPattern = parts.joinToString(separator = ".*") { Regex.escape(it) }
-            Regex(regexPattern, setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL)).matches(text)
+            val compiled = synchronized(globRegexCacheLock) { globRegexCache[pattern] } ?: run {
+                val parts = pattern.split('*')
+                val regexPattern = parts.joinToString(separator = ".*") { Regex.escape(it) }
+                Regex(regexPattern, setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL)).also { regex ->
+                    synchronized(globRegexCacheLock) { globRegexCache[pattern] = regex }
+                }
+            }
+            compiled.matches(text)
         } catch (_: Throwable) {
             text.contains(rawClean, ignoreCase = true)
         }

@@ -139,6 +139,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
@@ -239,11 +240,17 @@ fun AssistantChatSheet(
             )
             messages.add(initialAssistantMsg)
 
+            val assistantMsgIndexHint = messages.lastIndex
             activeJob = scope.launch {
+                val activeParentScope = this
                 fun updateAssistantMessage(transform: (AssistantChatMessage) -> AssistantChatMessage) {
-                    val index = messages.indexOfFirst { it.id == assistantMsgId }
-                    if (index != -1) {
-                        messages[index] = transform(messages[index])
+                    val idx = if (assistantMsgIndexHint in messages.indices && messages[assistantMsgIndexHint].id == assistantMsgId) {
+                        assistantMsgIndexHint
+                    } else {
+                        messages.indexOfFirst { it.id == assistantMsgId }
+                    }
+                    if (idx != -1) {
+                        messages[idx] = transform(messages[idx])
                     }
                 }
 
@@ -264,6 +271,13 @@ fun AssistantChatSheet(
                         val lastEmitMs = AtomicLong(0L)
                         val throttleJobRef = AtomicReference<Job?>(null)
 
+                        fun extractCleanPreview(): String = synchronized(bufferLock) {
+                            SummaryParser.extractLiveAdvicePreview(
+                                CommandStripper.cleanLive(liveBuffer.toString()),
+                                isEnglish = isEn
+                            )
+                        }
+
                         val summaryResult = try {
                             withContext(Dispatchers.IO) {
                                 LiveAiChatHelper.summarizeSession(
@@ -272,19 +286,16 @@ fun AssistantChatSheet(
                                     userQueryOrInstruction = trimmed,
                                     onTokenDelta = { delta ->
                                         if (!isStreamActive.get()) return@summarizeSession
-                                        val cleanLive = synchronized(bufferLock) {
+                                        synchronized(bufferLock) {
                                             liveBuffer.append(delta)
-                                            SummaryParser.extractLiveAdvicePreview(
-                                                CommandStripper.cleanLive(liveBuffer.toString()),
-                                                isEnglish = isEn
-                                            )
                                         }
                                         val now = System.currentTimeMillis()
                                         val prev = lastEmitMs.get()
                                         if (now - prev >= 60L && lastEmitMs.compareAndSet(prev, now)) {
+                                            val cleanLive = extractCleanPreview()
                                             throttleJobRef.getAndSet(null)?.cancel()
-                                            scope.launch(Dispatchers.Main.immediate) {
-                                                if (!isStreamActive.get()) return@launch
+                                            activeParentScope.launch(Dispatchers.Main.immediate) {
+                                                if (!isStreamActive.get() || !isActive) return@launch
                                                 updateAssistantMessage { msg ->
                                                     msg.copy(
                                                         text = cleanLive,
@@ -298,16 +309,12 @@ fun AssistantChatSheet(
                                                 }
                                             }
                                         } else if (isStreamActive.get() && throttleJobRef.get()?.isActive != true) {
-                                            val scheduled = scope.launch(Dispatchers.Main) {
+                                            val scheduled = activeParentScope.launch(Dispatchers.Main) {
                                                 delay(60L)
-                                                if (!isStreamActive.get()) return@launch
+                                                if (!isStreamActive.get() || !isActive) return@launch
                                                 lastEmitMs.set(System.currentTimeMillis())
-                                                val latestClean = synchronized(bufferLock) {
-                                                    SummaryParser.extractLiveAdvicePreview(
-                                                        CommandStripper.cleanLive(liveBuffer.toString()),
-                                                        isEnglish = isEn
-                                                    )
-                                                }
+                                                val latestClean = withContext(Dispatchers.Default) { extractCleanPreview() }
+                                                if (!isStreamActive.get() || !isActive) return@launch
                                                 updateAssistantMessage { msg ->
                                                     msg.copy(
                                                         text = latestClean,
@@ -330,8 +337,9 @@ fun AssistantChatSheet(
                                         synchronized(bufferLock) {
                                             liveBuffer.setLength(0)
                                         }
-                                        scope.launch(Dispatchers.Main.immediate) {
-                                            if (!isStreamActive.get()) return@launch
+                                        throttleJobRef.getAndSet(null)?.cancel()
+                                        activeParentScope.launch(Dispatchers.Main.immediate) {
+                                            if (!isStreamActive.get() || !isActive) return@launch
                                             updateAssistantMessage { msg ->
                                                 msg.copy(
                                                     state = AssistantUiState(
@@ -379,10 +387,15 @@ fun AssistantChatSheet(
                         }
                     } else {
                         val pipeline = AssistantPipeline.create(context)
-                        pipeline.askStreaming(trimmed).collect { uiState ->
+                        var lastUiUpdateMs = 0L
+                        var lastFlushedStep: AssistantStep? = null
+                        var lastFlushedDesc: String? = null
+                        val latestPendingState = AtomicReference<AssistantUiState?>(null)
+                        var pendingFlushJob: Job? = null
+
+                        fun applyUiState(uiState: AssistantUiState) {
                             val isStillStreaming = uiState.step != AssistantStep.COMPLETED &&
                                 uiState.step != AssistantStep.ERROR
-
                             updateAssistantMessage { msg ->
                                 msg.copy(
                                     text = uiState.streamedContentClean,
@@ -391,6 +404,42 @@ fun AssistantChatSheet(
                                     isStreaming = isStillStreaming
                                 )
                             }
+                        }
+
+                        try {
+                            pipeline.askStreaming(trimmed).collect { uiState ->
+                                if (!activeParentScope.isActive) return@collect
+                                val isTerminalOrStepShift = uiState.step != AssistantStep.STAGE_4_STREAMING_ANSWER ||
+                                    uiState.step != lastFlushedStep ||
+                                    uiState.stepDescription != lastFlushedDesc
+                                val now = android.os.SystemClock.uptimeMillis()
+                                if (isTerminalOrStepShift || (now - lastUiUpdateMs) >= 60L) {
+                                    pendingFlushJob?.cancel()
+                                    pendingFlushJob = null
+                                    latestPendingState.set(null)
+                                    lastUiUpdateMs = now
+                                    lastFlushedStep = uiState.step
+                                    lastFlushedDesc = uiState.stepDescription
+                                    applyUiState(uiState)
+                                } else {
+                                    latestPendingState.set(uiState)
+                                    if (pendingFlushJob?.isActive != true) {
+                                        pendingFlushJob = activeParentScope.launch {
+                                            delay(60L)
+                                            if (!isActive) return@launch
+                                            val buffered = latestPendingState.getAndSet(null) ?: return@launch
+                                            lastUiUpdateMs = android.os.SystemClock.uptimeMillis()
+                                            lastFlushedStep = buffered.step
+                                            lastFlushedDesc = buffered.stepDescription
+                                            applyUiState(buffered)
+                                        }
+                                    }
+                                }
+                            }
+                        } finally {
+                            pendingFlushJob?.cancel()
+                            pendingFlushJob = null
+                            latestPendingState.set(null)
                         }
                     }
                 } catch (e: CancellationException) {

@@ -274,15 +274,6 @@ class FloatingBubbleService : Service() {
         }
     }
 
-    private fun extractLiveStreamSnippet(raw: String): String {
-        val isEn = try {
-            UserPreferences.getInstance(this).getAppLanguage() == com.orca.orcaauto.ui.locale.AppLanguage.ENGLISH
-        } catch (_: Exception) {
-            false
-        }
-        return SummaryParser.extractLiveAdvicePreview(raw, isEnglish = isEn)
-    }
-
     private enum class SendBtnState {
         CALLING_AI,
         HAS_TEXT,
@@ -2536,7 +2527,9 @@ class FloatingBubbleService : Service() {
                 }
 
                 activeStreamingJob = serviceScope.launch(Dispatchers.Main) {
-                    var streamThrottleJob: Job? = null
+                    val streamParentScope = this
+                    val streamThrottleJobRef = AtomicReference<Job?>(null)
+                    val isStreamActive = AtomicBoolean(true)
                     try {
                         val allSessions = prefs.loadSessions()
                         val selectedSession = prefs.getSelectedSession()
@@ -2552,59 +2545,78 @@ class FloatingBubbleService : Service() {
                             }
                         }
                         val accumulatedLive = StringBuilder()
-                        var lastStreamUpdateMs = 0L
-                        val latestLiveText = AtomicReference("")
+                        val lastStreamUpdateMs = AtomicLong(0L)
+                        val liveIsEn = UserPreferences.getInstance(this@FloatingBubbleService).getAppLanguage() ==
+                            com.orca.orcaauto.ui.locale.AppLanguage.ENGLISH
 
-                        val result = withContext(Dispatchers.IO) {
-                            LiveAiChatHelper.summarizeSession(
-                                context = this@FloatingBubbleService,
-                                session = currentSession,
-                                userQueryOrInstruction = promptToSend,
-                                onTokenDelta = { delta ->
-                                    hasReceivedFirstToken.set(true)
-                                    lastTokenReceivedAt.set(System.currentTimeMillis())
-                                    val raw = synchronized(accumulatedLive) {
-                                        accumulatedLive.append(delta)
-                                        accumulatedLive.toString()
-                                    }
-                                    val liveSnippet = extractLiveStreamSnippet(raw)
-                                    val cleanLive = CommandStripper.cleanLive(liveSnippet)
-                                    val displayText = if (cleanLive.isNotBlank()) cleanLive else "..."
-                                    latestLiveText.set(displayText)
-
-                                    val now = android.os.SystemClock.uptimeMillis()
-                                    if (now - lastStreamUpdateMs >= 70L) {
-                                        lastStreamUpdateMs = now
-                                        streamThrottleJob?.cancel()
-                                        streamThrottleJob = null
-                                        serviceScope.launch(Dispatchers.Main) {
-                                            stopTextShimmer(targetAdviceTv)
-                                            targetAdviceTv.text = "${latestLiveText.get()} ▌"
-                                        }
-                                    } else if (streamThrottleJob == null || !streamThrottleJob!!.isActive) {
-                                        streamThrottleJob = serviceScope.launch(Dispatchers.Main) {
-                                            delay(70L)
-                                            stopTextShimmer(targetAdviceTv)
-                                            targetAdviceTv.text = "${latestLiveText.get()} ▌"
-                                        }
-                                    }
-                                },
-                                onStatusUpdate = { statusMsg ->
-                                    requestStartedAt.set(System.currentTimeMillis())
-                                    hasReceivedFirstToken.set(false)
-                                    lastTokenReceivedAt.set(0L)
-                                    synchronized(accumulatedLive) {
-                                        accumulatedLive.setLength(0)
-                                    }
-                                    serviceScope.launch(Dispatchers.Main) {
-                                        targetAdviceTv.text = statusMsg
-                                        startTextShimmer(targetAdviceTv)
-                                    }
-                                }
-                            )
+                        fun buildDisplayPreview(): String {
+                            val raw = synchronized(accumulatedLive) { accumulatedLive.toString() }
+                            val liveSnippet = SummaryParser.extractLiveAdvicePreview(raw, isEnglish = liveIsEn)
+                            val cleanLive = CommandStripper.cleanLive(liveSnippet)
+                            return if (cleanLive.isNotBlank()) cleanLive else "..."
                         }
-                        streamThrottleJob?.cancel()
-                        streamThrottleJob = null
+
+                        val result = try {
+                            withContext(Dispatchers.IO) {
+                                LiveAiChatHelper.summarizeSession(
+                                    context = this@FloatingBubbleService,
+                                    session = currentSession,
+                                    userQueryOrInstruction = promptToSend,
+                                    onTokenDelta = { delta ->
+                                        if (!isStreamActive.get()) return@summarizeSession
+                                        hasReceivedFirstToken.set(true)
+                                        lastTokenReceivedAt.set(System.currentTimeMillis())
+                                        synchronized(accumulatedLive) {
+                                            accumulatedLive.append(delta)
+                                        }
+
+                                        val now = android.os.SystemClock.uptimeMillis()
+                                        val prev = lastStreamUpdateMs.get()
+                                        if (now - prev >= 70L && lastStreamUpdateMs.compareAndSet(prev, now)) {
+                                            val displayText = buildDisplayPreview()
+                                            streamThrottleJobRef.getAndSet(null)?.cancel()
+                                            streamParentScope.launch(Dispatchers.Main.immediate) {
+                                                if (!isStreamActive.get() || !isActive) return@launch
+                                                stopTextShimmer(targetAdviceTv)
+                                                targetAdviceTv.text = "$displayText ▌"
+                                            }
+                                        } else if (isStreamActive.get() && streamThrottleJobRef.get()?.isActive != true) {
+                                            val scheduled = streamParentScope.launch(Dispatchers.Main) {
+                                                delay(70L)
+                                                if (!isStreamActive.get() || !isActive) return@launch
+                                                lastStreamUpdateMs.set(android.os.SystemClock.uptimeMillis())
+                                                val displayText = withContext(Dispatchers.Default) { buildDisplayPreview() }
+                                                if (!isStreamActive.get() || !isActive) return@launch
+                                                stopTextShimmer(targetAdviceTv)
+                                                targetAdviceTv.text = "$displayText ▌"
+                                            }
+                                            streamThrottleJobRef.getAndSet(scheduled)?.cancel()
+                                            if (!isStreamActive.get()) {
+                                                streamThrottleJobRef.getAndSet(null)?.cancel()
+                                            }
+                                        }
+                                    },
+                                    onStatusUpdate = { statusMsg ->
+                                        if (!isStreamActive.get()) return@summarizeSession
+                                        requestStartedAt.set(System.currentTimeMillis())
+                                        hasReceivedFirstToken.set(false)
+                                        lastTokenReceivedAt.set(0L)
+                                        synchronized(accumulatedLive) {
+                                            accumulatedLive.setLength(0)
+                                        }
+                                        streamThrottleJobRef.getAndSet(null)?.cancel()
+                                        streamParentScope.launch(Dispatchers.Main.immediate) {
+                                            if (!isStreamActive.get() || !isActive) return@launch
+                                            targetAdviceTv.text = statusMsg
+                                            startTextShimmer(targetAdviceTv)
+                                        }
+                                    }
+                                )
+                            }
+                        } finally {
+                            isStreamActive.set(false)
+                            streamThrottleJobRef.getAndSet(null)?.cancel()
+                        }
                         stopTextShimmer(targetAdviceTv)
                         if (result.isSuccess) {
                             val (cleanSummary, usedKey, shownCards) = result.getOrThrow()
@@ -2640,8 +2652,8 @@ class FloatingBubbleService : Service() {
                         val (title, detail) = buildAiErrorMessage(this@FloatingBubbleService, t, isWatchdogTimedOut.get())
                         renderAiErrorUi(targetAdviceTv, targetNotesContainer, title, detail, promptToSend, executeAiCall)
                     } finally {
-                        streamThrottleJob?.cancel()
-                        streamThrottleJob = null
+                        isStreamActive.set(false)
+                        streamThrottleJobRef.getAndSet(null)?.cancel()
                         stopTextShimmer(targetAdviceTv)
                         activeWatchdogJob?.cancel()
                         activeWatchdogJob = null

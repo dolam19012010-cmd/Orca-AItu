@@ -140,6 +140,13 @@ class UserPreferences private constructor(context: Context) {
     private val _contextualMemoryEnabledFlow = MutableStateFlow(isContextualMemoryRollupEnabled())
     val contextualMemoryEnabledFlow: StateFlow<Boolean> = _contextualMemoryEnabledFlow.asStateFlow()
 
+    private val taskPrefsLock = Any()
+    @Volatile private var cachedTaskNotes: Map<String, String>? = null
+    @Volatile private var cachedPinnedTasks: Set<String>? = null
+
+    private val _pinnedTaskTitlesFlow = MutableStateFlow(getPinnedTaskTitles())
+    val pinnedTaskTitlesFlow: StateFlow<Set<String>> = _pinnedTaskTitlesFlow.asStateFlow()
+
     private fun loadKeyPool(): List<ApiKeyConfig> {
         val json = try {
             prefs.getString(KEY_API_KEY_POOL, null)
@@ -562,41 +569,52 @@ class UserPreferences private constructor(context: Context) {
     }
 
     fun getTaskNotes(): Map<String, String> {
-        val json = try {
-            prefs.getString(KEY_TASK_NOTES, null)
-        } catch (_: Throwable) {
-            null
-        }
-        if (!json.isNullOrBlank()) {
-            val type = object : TypeToken<Map<String, String>>() {}.type
-            return try {
-                gson.fromJson<Map<String, String>>(json, type) ?: emptyMap()
+        cachedTaskNotes?.let { return it }
+        return synchronized(taskPrefsLock) {
+            cachedTaskNotes?.let { return@synchronized it }
+            val json = try {
+                prefs.getString(KEY_TASK_NOTES, null)
             } catch (_: Throwable) {
+                null
+            }
+            val loaded: Map<String, String> = if (!json.isNullOrBlank()) {
+                val type = object : TypeToken<Map<String, String>>() {}.type
+                try {
+                    gson.fromJson<Map<String, String>>(json, type)?.toMap() ?: emptyMap()
+                } catch (_: Throwable) {
+                    emptyMap()
+                }
+            } else {
                 emptyMap()
             }
+            cachedTaskNotes = loaded
+            loaded
         }
-        return emptyMap()
     }
 
     fun getTaskNote(taskTitle: String): String? {
-        val clean = taskTitle.replace(Regex("""^[\[\(\-•*\d.]+\s*"""), "").trim()
+        val clean = SystemAlarmHelper.cleanTaskTitle(taskTitle)
         val notes = getTaskNotes()
         return notes[clean] ?: notes[taskTitle.trim()]
     }
 
     fun setTaskNote(taskTitle: String, note: String) {
-        val clean = taskTitle.replace(Regex("""^[\[\(\-•*\d.]+\s*"""), "").trim()
-        val current = getTaskNotes().toMutableMap()
-        if (note.isBlank()) {
-            current.remove(clean)
-            current.remove(taskTitle.trim())
-        } else {
-            current[clean] = note.trim()
-        }
-        try {
-            prefs.edit().putString(KEY_TASK_NOTES, gson.toJson(current)).apply()
-        } catch (e: Throwable) {
-            android.util.Log.e("UserPreferences", "Lỗi setTaskNote: ${e.message}")
+        val clean = SystemAlarmHelper.cleanTaskTitle(taskTitle)
+        synchronized(taskPrefsLock) {
+            val current = getTaskNotes().toMutableMap()
+            if (note.isBlank()) {
+                current.remove(clean)
+                current.remove(taskTitle.trim())
+            } else {
+                current[clean] = note.trim()
+            }
+            val immutable = current.toMap()
+            cachedTaskNotes = immutable
+            try {
+                prefs.edit().putString(KEY_TASK_NOTES, gson.toJson(immutable)).apply()
+            } catch (e: Throwable) {
+                android.util.Log.e("UserPreferences", "Lỗi setTaskNote: ${e.message}")
+            }
         }
     }
 
@@ -605,40 +623,53 @@ class UserPreferences private constructor(context: Context) {
     }
 
     fun getPinnedTaskTitles(): Set<String> {
-        val json = try {
-            prefs.getString(KEY_PINNED_TASKS, null)
-        } catch (_: Throwable) {
-            null
-        }
-        if (!json.isNullOrBlank()) {
-            val type = object : TypeToken<Set<String>>() {}.type
-            return try {
-                gson.fromJson<Set<String>>(json, type) ?: emptySet()
+        cachedPinnedTasks?.let { return it }
+        return synchronized(taskPrefsLock) {
+            cachedPinnedTasks?.let { return@synchronized it }
+            val json = try {
+                prefs.getString(KEY_PINNED_TASKS, null)
             } catch (_: Throwable) {
+                null
+            }
+            val loaded: Set<String> = if (!json.isNullOrBlank()) {
+                val type = object : TypeToken<Set<String>>() {}.type
+                try {
+                    gson.fromJson<Set<String>>(json, type)?.toSet() ?: emptySet()
+                } catch (_: Throwable) {
+                    emptySet()
+                }
+            } else {
                 emptySet()
             }
+            cachedPinnedTasks = loaded
+            loaded
         }
-        return emptySet()
     }
 
     fun isTaskPinned(taskTitle: String): Boolean {
         val clean = SystemAlarmHelper.cleanTaskTitle(taskTitle)
         val pinned = getPinnedTaskTitles()
+        if (pinned.isEmpty()) return false
         return pinned.any { SystemAlarmHelper.isTitleMatching(clean, it) || clean.equals(it, ignoreCase = true) }
     }
 
     fun setTaskPinned(taskTitle: String, pinned: Boolean) {
         val clean = SystemAlarmHelper.cleanTaskTitle(taskTitle)
-        val current = getPinnedTaskTitles().toMutableSet()
-        if (pinned) {
-            current.add(clean)
-        } else {
-            current.removeAll { SystemAlarmHelper.isTitleMatching(clean, it) || clean.equals(it, ignoreCase = true) }
-        }
-        try {
-            prefs.edit().putString(KEY_PINNED_TASKS, gson.toJson(current)).apply()
-        } catch (e: Throwable) {
-            android.util.Log.e("UserPreferences", "Lỗi setTaskPinned: ${e.message}")
+        synchronized(taskPrefsLock) {
+            val current = getPinnedTaskTitles().toMutableSet()
+            if (pinned) {
+                current.add(clean)
+            } else {
+                current.removeAll { SystemAlarmHelper.isTitleMatching(clean, it) || clean.equals(it, ignoreCase = true) }
+            }
+            val immutable = current.toSet()
+            cachedPinnedTasks = immutable
+            _pinnedTaskTitlesFlow.value = immutable
+            try {
+                prefs.edit().putString(KEY_PINNED_TASKS, gson.toJson(immutable)).apply()
+            } catch (e: Throwable) {
+                android.util.Log.e("UserPreferences", "Lỗi setTaskPinned: ${e.message}")
+            }
         }
     }
 
@@ -669,15 +700,24 @@ class UserPreferences private constructor(context: Context) {
     }
 
     fun setTaskNotesMap(notes: Map<String, String>) {
-        try {
-            prefs.edit().putString(KEY_TASK_NOTES, gson.toJson(notes)).apply()
-        } catch (_: Throwable) {}
+        synchronized(taskPrefsLock) {
+            val immutable = notes.toMap()
+            cachedTaskNotes = immutable
+            try {
+                prefs.edit().putString(KEY_TASK_NOTES, gson.toJson(immutable)).apply()
+            } catch (_: Throwable) {}
+        }
     }
 
     fun setPinnedTaskTitles(titles: Set<String>) {
-        try {
-            prefs.edit().putString(KEY_PINNED_TASKS, gson.toJson(titles)).apply()
-        } catch (_: Throwable) {}
+        synchronized(taskPrefsLock) {
+            val immutable = titles.toSet()
+            cachedPinnedTasks = immutable
+            _pinnedTaskTitlesFlow.value = immutable
+            try {
+                prefs.edit().putString(KEY_PINNED_TASKS, gson.toJson(immutable)).apply()
+            } catch (_: Throwable) {}
+        }
     }
 
     fun getAllFilterRules(): Map<String, AppFilterRule> = _filterRulesFlow.value

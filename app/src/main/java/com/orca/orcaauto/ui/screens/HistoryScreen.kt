@@ -137,6 +137,7 @@ import com.orca.orcaauto.data.local.getBestSummaryForSession
 import com.orca.orcaauto.data.preferences.UserPreferences
 import com.orca.orcaauto.domain.alarm.AlarmCascadeMode
 import com.orca.orcaauto.domain.alarm.SystemAlarmHelper
+import com.orca.orcaauto.domain.filter.ParsedSummary
 import com.orca.orcaauto.domain.filter.SummaryParser
 import com.orca.orcaauto.domain.filter.TaskItem
 import com.orca.orcaauto.domain.filter.TaskStatus
@@ -186,6 +187,10 @@ fun HistoryScreen() {
     val allAlarmMap = remember(smartAlarms) {
         smartAlarms.associateBy { it.alarmId }
     }
+    val normalizedAlarmMap = remember(smartAlarms) {
+        SystemAlarmHelper.buildNormalizedTitleMap(smartAlarms)
+    }
+    val pinnedTitles by preferences.pinnedTaskTitlesFlow.collectAsState()
 
     val sessions by preferences.sessionsFlow.collectAsState()
     val selectedSessionId by preferences.selectedSessionIdFlow.collectAsState()
@@ -338,11 +343,13 @@ fun HistoryScreen() {
                                     TwoPartSummaryCard(
                                         item = item,
                                         allAlarmMap = allAlarmMap,
-                                        onCopy = {
+                                        normalizedAlarmMap = normalizedAlarmMap,
+                                        pinnedTitles = pinnedTitles,
+                                        onCopy = { parsedSummary ->
                                             copyToClipboard(
                                                 context,
                                                 SummaryParser.formatForClipboard(
-                                                    SummaryParser.parse(item.summaryContent),
+                                                    parsedSummary,
                                                     isEn
                                                 )
                                             )
@@ -794,27 +801,36 @@ private fun HistoryThinkingChip(
     }
 }
 
+private data class ResolvedTaskAlarmInfo(
+    val alarmId: String,
+    val alarmEntity: SmartAlarmEntity?,
+    val parsedDeadline: com.orca.orcaauto.domain.alarm.ParsedDateTime?
+)
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun TwoPartSummaryCard(
     item: SummaryHistoryEntity,
     allAlarmMap: Map<String, SmartAlarmEntity>,
-    onCopy: () -> Unit
+    normalizedAlarmMap: Map<String, SmartAlarmEntity> = remember(allAlarmMap) {
+        SystemAlarmHelper.buildNormalizedTitleMap(allAlarmMap.values)
+    },
+    pinnedTitles: Set<String> = emptySet(),
+    onCopy: (ParsedSummary) -> Unit
 ) {
     val context = LocalContext.current
     val prefs = remember { UserPreferences.getInstance(context) }
     val parsed = remember(item.summaryContent) { SummaryParser.parse(item.summaryContent) }
     var showRawText by remember { mutableStateOf(false) }
-    var pinVersion by remember { mutableIntStateOf(0) }
     var selectedTaskForAlarm by remember { mutableStateOf<TaskItem?>(null) }
     var taskToConfirmCancel by remember { mutableStateOf<Pair<TaskItem, String>?>(null) }
     var taskToConfirmRestore by remember { mutableStateOf<Pair<TaskItem, String>?>(null) }
     var taskToConfirmUncomplete by remember { mutableStateOf<Pair<TaskItem, String>?>(null) }
     val localStatusOverrides = remember { mutableStateMapOf<String, SmartAlarmStatus>() }
 
-    LaunchedEffect(allAlarmMap) {
+    LaunchedEffect(normalizedAlarmMap) {
         val settled = localStatusOverrides.entries.filter { (title, overrideStatus) ->
-            SystemAlarmHelper.findMatchingAlarm(title, allAlarmMap)?.status == overrideStatus
+            SystemAlarmHelper.findMatchingAlarmFast(title, normalizedAlarmMap)?.status == overrideStatus
         }.map { it.key }
         settled.forEach { localStatusOverrides.remove(it) }
     }
@@ -827,26 +843,78 @@ fun TwoPartSummaryCard(
     val strings = LocalAppStrings.current
     val isEn = strings.language == AppLanguage.ENGLISH
 
-    fun getAlarmInfoForTask(task: TaskItem): Pair<String, SmartAlarmEntity?> {
-        val parsedDt = SystemAlarmHelper.parseDateTimeFromText(task.deadline)
-        val taskCal = parsedDt?.calendar ?: Calendar.getInstance().apply { add(Calendar.HOUR_OF_DAY, 1) }
-        val generatedAlarmId = SystemAlarmHelper.generateAlarmId(task.title, taskCal)
-        val matchingAlarm = allAlarmMap[generatedAlarmId] ?: SystemAlarmHelper.findMatchingAlarm(task.title, allAlarmMap)
-        val finalAlarmId = matchingAlarm?.alarmId ?: generatedAlarmId
-        val overrideStatus = localStatusOverrides[task.title]
-        val effectiveAlarm = if (overrideStatus != null) {
-            matchingAlarm?.copy(status = overrideStatus, updatedAt = System.currentTimeMillis()) ?: SmartAlarmEntity(
-                alarmId = finalAlarmId,
-                taskTitle = task.title,
-                targetTimeMillis = System.currentTimeMillis(),
-                targetDateLabel = if (overrideStatus == SmartAlarmStatus.COMPLETED) "Đã xong" else "Đã hủy",
-                status = overrideStatus,
-                updatedAt = System.currentTimeMillis()
-            )
-        } else {
-            matchingAlarm
+    val overridesSnapshot = localStatusOverrides.toMap()
+    val resolvedTaskInfoMap = remember(parsed, allAlarmMap, normalizedAlarmMap, overridesSnapshot) {
+        val map = java.util.IdentityHashMap<TaskItem, ResolvedTaskAlarmInfo>(parsed.totalTaskCount + 2)
+        val fallbackNow = Calendar.getInstance().apply { add(Calendar.HOUR_OF_DAY, 1) }
+
+        fun computeInfo(task: TaskItem): ResolvedTaskAlarmInfo {
+            val parsedDt = SystemAlarmHelper.parseDateTimeFromText(task.deadline)
+            val taskCal = parsedDt?.calendar ?: fallbackNow
+            val generatedAlarmId = SystemAlarmHelper.generateAlarmId(task.title, taskCal)
+            val matchingAlarm = allAlarmMap[generatedAlarmId]
+                ?: SystemAlarmHelper.findMatchingAlarmFast(task.title, normalizedAlarmMap)
+            val finalAlarmId = matchingAlarm?.alarmId ?: generatedAlarmId
+            val overrideStatus = overridesSnapshot[task.title]
+            val effectiveAlarm = if (overrideStatus != null) {
+                matchingAlarm?.copy(status = overrideStatus, updatedAt = System.currentTimeMillis()) ?: SmartAlarmEntity(
+                    alarmId = finalAlarmId,
+                    taskTitle = task.title,
+                    targetTimeMillis = System.currentTimeMillis(),
+                    targetDateLabel = if (overrideStatus == SmartAlarmStatus.COMPLETED) "Đã xong" else "Đã hủy",
+                    status = overrideStatus,
+                    updatedAt = System.currentTimeMillis()
+                )
+            } else {
+                matchingAlarm
+            }
+            return ResolvedTaskAlarmInfo(finalAlarmId, effectiveAlarm, parsedDt)
         }
-        return Pair(finalAlarmId, effectiveAlarm)
+
+        parsed.tasksToDo.forEach { map[it] = computeInfo(it) }
+        parsed.tasksPlanned.forEach { map[it] = computeInfo(it) }
+        parsed.tasksDone.forEach { map[it] = computeInfo(it) }
+        map
+    }
+
+    fun getResolvedInfo(task: TaskItem): ResolvedTaskAlarmInfo {
+        return resolvedTaskInfoMap[task] ?: run {
+            val parsedDt = SystemAlarmHelper.parseDateTimeFromText(task.deadline)
+            val taskCal = parsedDt?.calendar ?: Calendar.getInstance().apply { add(Calendar.HOUR_OF_DAY, 1) }
+            val generatedAlarmId = SystemAlarmHelper.generateAlarmId(task.title, taskCal)
+            val matchingAlarm = allAlarmMap[generatedAlarmId]
+                ?: SystemAlarmHelper.findMatchingAlarmFast(task.title, normalizedAlarmMap)
+            ResolvedTaskAlarmInfo(matchingAlarm?.alarmId ?: generatedAlarmId, matchingAlarm, parsedDt)
+        }
+    }
+
+    fun getAlarmInfoForTask(task: TaskItem): Pair<String, SmartAlarmEntity?> {
+        val info = getResolvedInfo(task)
+        return Pair(info.alarmId, info.alarmEntity)
+    }
+
+    val isPinnedLookup = remember(pinnedTitles) {
+        val rawLower = pinnedTitles.map { SystemAlarmHelper.cleanTaskTitle(it).lowercase() }.toSet()
+        val normSet = pinnedTitles.map { SystemAlarmHelper.normalizeTitle(it) }.filter { it.isNotEmpty() }.toSet()
+        Pair(rawLower, normSet)
+    }
+
+    fun isTaskPinnedFast(title: String): Boolean {
+        val (rawLower, normSet) = isPinnedLookup
+        if (rawLower.isEmpty() && normSet.isEmpty()) return false
+        val cleanLower = SystemAlarmHelper.cleanTaskTitle(title).lowercase()
+        if (cleanLower in rawLower) return true
+        val norm = SystemAlarmHelper.normalizeTitle(title)
+        if (norm.isEmpty()) return false
+        if (norm in normSet) return true
+        if (norm.length >= 8) {
+            return normSet.any { p ->
+                val minLen = minOf(norm.length, p.length)
+                val maxLen = maxOf(norm.length, p.length)
+                minLen >= 8 && (maxLen - minLen) <= 4 && (norm.startsWith(p) || p.startsWith(norm))
+            }
+        }
+        return false
     }
 
     fun handleQuickAlarmToggle(task: TaskItem, alarmId: String, existingAlarm: SmartAlarmEntity?) {
@@ -926,7 +994,7 @@ fun TwoPartSummaryCard(
                 }
 
                 Row {
-                    IconButton(onClick = onCopy) {
+                    IconButton(onClick = { onCopy(parsed) }) {
                         Icon(
                             imageVector = Icons.Default.ContentCopy,
                             contentDescription = "Sao chép",
@@ -983,7 +1051,7 @@ fun TwoPartSummaryCard(
                             },
                             onLongClick = {
                                 haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                val speakableParsed = SystemAlarmHelper.filterOutCancelled(parsed, allAlarmMap)
+                                val speakableParsed = SystemAlarmHelper.filterOutCancelledFast(parsed, normalizedAlarmMap)
                                 voiceManager.speakSummary(item.id, speakableParsed, isEnglish = isEn)
                             }
                         ),
@@ -1064,35 +1132,29 @@ fun TwoPartSummaryCard(
                 }
 
                 // ================= PHẦN 2: BẢNG NHIỆM VỤ =================
-                val isTaskEffectivelyCompleted: (TaskItem) -> Boolean = { t ->
-                    val (_, alarm) = getAlarmInfoForTask(t)
-                    alarm?.status == SmartAlarmStatus.COMPLETED || t.status == TaskStatus.DONE
-                }
-                val isTaskEffectivelyCancelled: (TaskItem) -> Boolean = { t ->
-                    val (_, alarm) = getAlarmInfoForTask(t)
-                    alarm?.status == SmartAlarmStatus.CANCELLED
-                }
+                val (sortedToDo, sortedPlanned, allTasksDone, cancelledTasks) = remember(resolvedTaskInfoMap, isPinnedLookup) {
+                    fun isCompleted(t: TaskItem): Boolean {
+                        val info = getResolvedInfo(t)
+                        return info.alarmEntity?.status == SmartAlarmStatus.COMPLETED || t.status == TaskStatus.DONE
+                    }
+                    fun isCancelled(t: TaskItem): Boolean {
+                        return getResolvedInfo(t).alarmEntity?.status == SmartAlarmStatus.CANCELLED
+                    }
 
-                val sortedToDo = remember(parsed.tasksToDo, allAlarmMap, pinVersion) {
-                    parsed.tasksToDo
-                        .filterNot { isTaskEffectivelyCompleted(it) || isTaskEffectivelyCancelled(it) }
-                        .sortedByDescending { prefs.isTaskPinned(it.title) }
-                }
-                val sortedPlanned = remember(parsed.tasksPlanned, allAlarmMap, pinVersion) {
-                    parsed.tasksPlanned
-                        .filterNot { isTaskEffectivelyCompleted(it) || isTaskEffectivelyCancelled(it) }
-                        .sortedByDescending { prefs.isTaskPinned(it.title) }
-                }
-                val allTasksDone = remember(parsed, allAlarmMap, pinVersion) {
-                    val fromDone = parsed.tasksDone.filterNot { isTaskEffectivelyCancelled(it) }
-                    val completedFromToDo = parsed.tasksToDo.filter { isTaskEffectivelyCompleted(it) && !isTaskEffectivelyCancelled(it) }
-                    val completedFromPlanned = parsed.tasksPlanned.filter { isTaskEffectivelyCompleted(it) && !isTaskEffectivelyCancelled(it) }
-                    (fromDone + completedFromToDo + completedFromPlanned).distinctBy { it.title }
-                }
-                val cancelledTasks = remember(parsed, allAlarmMap, pinVersion) {
-                    (parsed.tasksToDo + parsed.tasksPlanned + parsed.tasksDone)
-                        .filter { isTaskEffectivelyCancelled(it) }
+                    val todo = parsed.tasksToDo
+                        .filterNot { isCompleted(it) || isCancelled(it) }
+                        .sortedByDescending { isTaskPinnedFast(it.title) }
+                    val planned = parsed.tasksPlanned
+                        .filterNot { isCompleted(it) || isCancelled(it) }
+                        .sortedByDescending { isTaskPinnedFast(it.title) }
+                    val done = (parsed.tasksDone.filterNot { isCancelled(it) } +
+                        parsed.tasksToDo.filter { isCompleted(it) && !isCancelled(it) } +
+                        parsed.tasksPlanned.filter { isCompleted(it) && !isCancelled(it) })
                         .distinctBy { it.title }
+                    val cancelled = (parsed.tasksToDo + parsed.tasksPlanned + parsed.tasksDone)
+                        .filter { isCancelled(it) }
+                        .distinctBy { it.title }
+                    listOf(todo, planned, done, cancelled)
                 }
                 var showCancelledTasks by remember(item.id) { mutableStateOf(false) }
 
@@ -1122,128 +1184,145 @@ fun TwoPartSummaryCard(
                             }
 
                             sortedToDo.forEach { task ->
-                            val (alarmId, alarmEntity) = getAlarmInfoForTask(task)
-                            val isTaskPinned = remember(task.title, pinVersion) { prefs.isTaskPinned(task.title) }
-                            SwipeableTaskItemRow(
-                                task = task,
-                                badgeColor = AccentRose,
-                                alarmEntity = alarmEntity,
-                                isPinned = isTaskPinned,
-                                onQuickAlarmToggle = { handleQuickAlarmToggle(task, alarmId, alarmEntity) },
-                                onOpenAlarmDetail = { selectedTaskForAlarm = task },
-                                onComplete = {
-                                    localStatusOverrides[task.title] = SmartAlarmStatus.COMPLETED
-                                    prefs.setTaskPinned(task.title, false)
-                                    pinVersion++
-                                    SystemAlarmHelper.markTaskCompleted(context, task.title, alarmId)
-                                    Toast.makeText(context, "✓ Đã hoàn thành: ${task.title.take(20)}...", Toast.LENGTH_SHORT).show()
-                                },
-                                onRequestCancel = {
-                                    taskToConfirmCancel = Pair(task, alarmId)
-                                },
-                                onRequestRestore = {
-                                    taskToConfirmRestore = Pair(task, alarmId)
-                                },
-                                onRequestUncomplete = {
-                                    taskToConfirmUncomplete = Pair(task, alarmId)
-                                }
-                            )
-                        }
-
-                        sortedPlanned.forEach { task ->
-                            val (alarmId, alarmEntity) = getAlarmInfoForTask(task)
-                            val isTaskPinned = remember(task.title, pinVersion) { prefs.isTaskPinned(task.title) }
-                            SwipeableTaskItemRow(
-                                task = task,
-                                badgeColor = Color(0xFFF59E0B),
-                                alarmEntity = alarmEntity,
-                                isPinned = isTaskPinned,
-                                onQuickAlarmToggle = { handleQuickAlarmToggle(task, alarmId, alarmEntity) },
-                                onOpenAlarmDetail = { selectedTaskForAlarm = task },
-                                onComplete = {
-                                    localStatusOverrides[task.title] = SmartAlarmStatus.COMPLETED
-                                    prefs.setTaskPinned(task.title, false)
-                                    pinVersion++
-                                    SystemAlarmHelper.markTaskCompleted(context, task.title, alarmId)
-                                    Toast.makeText(context, "✓ Đã hoàn thành: ${task.title.take(20)}...", Toast.LENGTH_SHORT).show()
-                                },
-                                onRequestCancel = {
-                                    taskToConfirmCancel = Pair(task, alarmId)
-                                },
-                                onRequestRestore = {
-                                    taskToConfirmRestore = Pair(task, alarmId)
-                                },
-                                onRequestUncomplete = {
-                                    taskToConfirmUncomplete = Pair(task, alarmId)
-                                }
-                            )
-                        }
-
-                        allTasksDone.forEach { task ->
-                            val (alarmId, alarmEntity) = getAlarmInfoForTask(task)
-                            SwipeableTaskItemRow(
-                                task = task,
-                                badgeColor = AccentEmerald,
-                                alarmEntity = alarmEntity,
-                                isPinned = false,
-                                onQuickAlarmToggle = { handleQuickAlarmToggle(task, alarmId, alarmEntity) },
-                                onOpenAlarmDetail = { selectedTaskForAlarm = task },
-                                onComplete = {
-                                    localStatusOverrides[task.title] = SmartAlarmStatus.COMPLETED
-                                    prefs.setTaskPinned(task.title, false)
-                                    pinVersion++
-                                    SystemAlarmHelper.markTaskCompleted(context, task.title, alarmId)
-                                    Toast.makeText(context, "✓ Đã hoàn thành: ${task.title.take(20)}...", Toast.LENGTH_SHORT).show()
-                                },
-                                onRequestCancel = {
-                                    taskToConfirmCancel = Pair(task, alarmId)
-                                },
-                                onRequestRestore = {
-                                    taskToConfirmRestore = Pair(task, alarmId)
-                                },
-                                onRequestUncomplete = {
-                                    taskToConfirmUncomplete = Pair(task, alarmId)
-                                }
-                            )
-                        }
-
-                        if (cancelledTasks.isNotEmpty()) {
-                            Text(
-                                text = if (showCancelledTasks) {
-                                    if (isEn) "Cancelled (${cancelledTasks.size}) ▴" else "Đã hủy (${cancelledTasks.size}) ▴"
-                                } else {
-                                    if (isEn) "Cancelled (${cancelledTasks.size}) ▾" else "Đã hủy (${cancelledTasks.size}) ▾"
-                                },
-                                color = TextMutedDark,
-                                fontSize = 11.5.sp,
-                                fontWeight = FontWeight.Medium,
-                                modifier = Modifier
-                                    .clickable { showCancelledTasks = !showCancelledTasks }
-                                    .padding(top = 4.dp, bottom = 2.dp)
-                            )
-                            if (showCancelledTasks) {
-                                cancelledTasks.forEach { task ->
-                                    val (alarmId, alarmEntity) = getAlarmInfoForTask(task)
+                                val resolved = getResolvedInfo(task)
+                                val alarmId = resolved.alarmId
+                                val alarmEntity = resolved.alarmEntity
+                                val isTaskPinned = isTaskPinnedFast(task.title)
+                                androidx.compose.runtime.key("todo_${task.title}") {
                                     SwipeableTaskItemRow(
                                         task = task,
                                         badgeColor = AccentRose,
                                         alarmEntity = alarmEntity,
-                                        isPinned = false,
-                                        onQuickAlarmToggle = {},
-                                        onOpenAlarmDetail = {},
-                                        onComplete = {},
-                                        onRequestCancel = {},
+                                        preParsedDeadline = resolved.parsedDeadline,
+                                        isPinned = isTaskPinned,
+                                        onQuickAlarmToggle = { handleQuickAlarmToggle(task, alarmId, alarmEntity) },
+                                        onOpenAlarmDetail = { selectedTaskForAlarm = task },
+                                        onComplete = {
+                                            localStatusOverrides[task.title] = SmartAlarmStatus.COMPLETED
+                                            prefs.setTaskPinned(task.title, false)
+                                            SystemAlarmHelper.markTaskCompleted(context, task.title, alarmId)
+                                            Toast.makeText(context, "✓ Đã hoàn thành: ${task.title.take(20)}...", Toast.LENGTH_SHORT).show()
+                                        },
+                                        onRequestCancel = {
+                                            taskToConfirmCancel = Pair(task, alarmId)
+                                        },
                                         onRequestRestore = {
                                             taskToConfirmRestore = Pair(task, alarmId)
                                         },
-                                        onRequestUncomplete = {}
+                                        onRequestUncomplete = {
+                                            taskToConfirmUncomplete = Pair(task, alarmId)
+                                        }
                                     )
+                                }
+                            }
+
+                            sortedPlanned.forEach { task ->
+                                val resolved = getResolvedInfo(task)
+                                val alarmId = resolved.alarmId
+                                val alarmEntity = resolved.alarmEntity
+                                val isTaskPinned = isTaskPinnedFast(task.title)
+                                androidx.compose.runtime.key("planned_${task.title}") {
+                                    SwipeableTaskItemRow(
+                                        task = task,
+                                        badgeColor = Color(0xFFF59E0B),
+                                        alarmEntity = alarmEntity,
+                                        preParsedDeadline = resolved.parsedDeadline,
+                                        isPinned = isTaskPinned,
+                                        onQuickAlarmToggle = { handleQuickAlarmToggle(task, alarmId, alarmEntity) },
+                                        onOpenAlarmDetail = { selectedTaskForAlarm = task },
+                                        onComplete = {
+                                            localStatusOverrides[task.title] = SmartAlarmStatus.COMPLETED
+                                            prefs.setTaskPinned(task.title, false)
+                                            SystemAlarmHelper.markTaskCompleted(context, task.title, alarmId)
+                                            Toast.makeText(context, "✓ Đã hoàn thành: ${task.title.take(20)}...", Toast.LENGTH_SHORT).show()
+                                        },
+                                        onRequestCancel = {
+                                            taskToConfirmCancel = Pair(task, alarmId)
+                                        },
+                                        onRequestRestore = {
+                                            taskToConfirmRestore = Pair(task, alarmId)
+                                        },
+                                        onRequestUncomplete = {
+                                            taskToConfirmUncomplete = Pair(task, alarmId)
+                                        }
+                                    )
+                                }
+                            }
+
+                            allTasksDone.forEach { task ->
+                                val resolved = getResolvedInfo(task)
+                                val alarmId = resolved.alarmId
+                                val alarmEntity = resolved.alarmEntity
+                                androidx.compose.runtime.key("done_${task.title}") {
+                                    SwipeableTaskItemRow(
+                                        task = task,
+                                        badgeColor = AccentEmerald,
+                                        alarmEntity = alarmEntity,
+                                        preParsedDeadline = resolved.parsedDeadline,
+                                        isPinned = false,
+                                        onQuickAlarmToggle = { handleQuickAlarmToggle(task, alarmId, alarmEntity) },
+                                        onOpenAlarmDetail = { selectedTaskForAlarm = task },
+                                        onComplete = {
+                                            localStatusOverrides[task.title] = SmartAlarmStatus.COMPLETED
+                                            prefs.setTaskPinned(task.title, false)
+                                            SystemAlarmHelper.markTaskCompleted(context, task.title, alarmId)
+                                            Toast.makeText(context, "✓ Đã hoàn thành: ${task.title.take(20)}...", Toast.LENGTH_SHORT).show()
+                                        },
+                                        onRequestCancel = {
+                                            taskToConfirmCancel = Pair(task, alarmId)
+                                        },
+                                        onRequestRestore = {
+                                            taskToConfirmRestore = Pair(task, alarmId)
+                                        },
+                                        onRequestUncomplete = {
+                                            taskToConfirmUncomplete = Pair(task, alarmId)
+                                        }
+                                    )
+                                }
+                            }
+
+                            if (cancelledTasks.isNotEmpty()) {
+                                Text(
+                                    text = if (showCancelledTasks) {
+                                        if (isEn) "Cancelled (${cancelledTasks.size}) ▴" else "Đã hủy (${cancelledTasks.size}) ▴"
+                                    } else {
+                                        if (isEn) "Cancelled (${cancelledTasks.size}) ▾" else "Đã hủy (${cancelledTasks.size}) ▾"
+                                    },
+                                    color = TextMutedDark,
+                                    fontSize = 11.5.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    modifier = Modifier
+                                        .clickable { showCancelledTasks = !showCancelledTasks }
+                                        .padding(top = 4.dp, bottom = 2.dp)
+                                )
+                                if (showCancelledTasks) {
+                                    cancelledTasks.forEach { task ->
+                                        val resolved = getResolvedInfo(task)
+                                        val alarmId = resolved.alarmId
+                                        val alarmEntity = resolved.alarmEntity
+                                        androidx.compose.runtime.key("cancelled_${task.title}") {
+                                            SwipeableTaskItemRow(
+                                                task = task,
+                                                badgeColor = AccentRose,
+                                                alarmEntity = alarmEntity,
+                                                preParsedDeadline = resolved.parsedDeadline,
+                                                isPinned = false,
+                                                onQuickAlarmToggle = {},
+                                                onOpenAlarmDetail = {},
+                                                onComplete = {},
+                                                onRequestCancel = {},
+                                                onRequestRestore = {
+                                                    taskToConfirmRestore = Pair(task, alarmId)
+                                                },
+                                                onRequestUncomplete = {}
+                                            )
+                                        }
+                                    }
                                 }
                             }
                         }
                     }
                 }
-            }
             }
 
             // Toggle raw markdown view
@@ -1268,16 +1347,12 @@ fun TwoPartSummaryCard(
             currentAlarmEntity = existingAlarm,
             onDismiss = { selectedTaskForAlarm = null },
             onAlarmSet = { _ ->
-                pinVersion++
                 selectedTaskForAlarm = null
             },
             onAlarmCancelled = {
-                pinVersion++
                 selectedTaskForAlarm = null
             },
-            onPinChanged = {
-                pinVersion++
-            }
+            onPinChanged = {}
         )
     }
 
@@ -1300,7 +1375,6 @@ fun TwoPartSummaryCard(
                     onClick = {
                         localStatusOverrides[cancellingTask.title] = SmartAlarmStatus.CANCELLED
                         prefs.setTaskPinned(cancellingTask.title, false)
-                        pinVersion++
                         SystemAlarmHelper.markTaskCancelled(context, cancellingTask.title, cancellingAlarmId)
                         Toast.makeText(context, "Đã hủy nhiệm vụ. AI sẽ không đề xuất lại.", Toast.LENGTH_SHORT).show()
                         taskToConfirmCancel = null
@@ -1337,7 +1411,6 @@ fun TwoPartSummaryCard(
                 Button(
                     onClick = {
                         localStatusOverrides.remove(restoringTask.title)
-                        pinVersion++
                         SystemAlarmHelper.restoreCancelledTask(context, restoringTask.title, restoringAlarmId)
                         Toast.makeText(context, "Đã khôi phục nhiệm vụ thành công!", Toast.LENGTH_SHORT).show()
                         taskToConfirmRestore = null
@@ -1374,7 +1447,6 @@ fun TwoPartSummaryCard(
                 Button(
                     onClick = {
                         localStatusOverrides.remove(uncompletingTask.title)
-                        pinVersion++
                         SystemAlarmHelper.uncompleteTask(context, uncompletingTask.title, uncompletingAlarmId)
                         Toast.makeText(context, "Đã đưa về trạng thái chưa hoàn thành!", Toast.LENGTH_SHORT).show()
                         taskToConfirmUncomplete = null
@@ -1403,6 +1475,7 @@ private fun SwipeableTaskItemRow(
     task: TaskItem,
     badgeColor: Color,
     alarmEntity: SmartAlarmEntity?,
+    preParsedDeadline: com.orca.orcaauto.domain.alarm.ParsedDateTime? = null,
     isPinned: Boolean = false,
     onQuickAlarmToggle: () -> Unit,
     onOpenAlarmDetail: () -> Unit,
@@ -1418,7 +1491,7 @@ private fun SwipeableTaskItemRow(
     val strings = LocalAppStrings.current
     val isEn = strings.language == AppLanguage.ENGLISH
 
-    val parsedDt = remember(task.deadline) { SystemAlarmHelper.parseDateTimeFromText(task.deadline) }
+    val parsedDt = preParsedDeadline ?: remember(task.deadline) { SystemAlarmHelper.parseDateTimeFromText(task.deadline) }
     val proposedTimeLabel = parsedDt?.timeLabel ?: (if (isEn) "Alarm" else "Hẹn giờ")
 
     val dismissState = rememberSwipeToDismissBoxState(
@@ -1662,7 +1735,7 @@ fun TaskAlarmConfigDialog(
     val prefs = remember { UserPreferences.getInstance(context) }
     val isEn = remember { prefs.getAppLanguage() == AppLanguage.ENGLISH }
     val cleanTitle = remember(task.title) {
-        task.title.replace(Regex("""^[\[\(\-•*\d.]+\s*"""), "").trim()
+        SystemAlarmHelper.cleanTaskTitle(task.title)
     }
     var isPinned by remember { mutableStateOf(prefs.isTaskPinned(cleanTitle)) }
     var isAlarmEnabled by remember {

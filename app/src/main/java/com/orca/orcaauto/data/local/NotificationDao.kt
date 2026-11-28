@@ -80,7 +80,7 @@ interface NotificationDao {
     @Query("SELECT COUNT(*) FROM notifications WHERE isProcessed = 0")
     suspend fun getUnprocessedCount(): Int
 
-    @Query("SELECT COUNT(*) FROM notifications WHERE appPackage = :appPackage AND sender = :sender AND content = :content AND timestamp >= :afterTimestamp")
+    @Query("SELECT EXISTS(SELECT 1 FROM notifications WHERE appPackage = :appPackage AND sender = :sender AND content = :content AND timestamp >= :afterTimestamp LIMIT 1)")
     suspend fun countRecentDuplicates(appPackage: String, sender: String, content: String, afterTimestamp: Long): Int
 
     @Query("UPDATE notifications SET isProcessed = 1 WHERE id IN (:ids)")

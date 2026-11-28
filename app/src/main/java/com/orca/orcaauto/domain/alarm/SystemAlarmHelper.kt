@@ -199,16 +199,23 @@ object SystemAlarmHelper {
         normalizedMap[norm]?.let { return it }
         val normLen = norm.length
         if (normLen >= 8) {
+            var bestMatch: SmartAlarmEntity? = null
             for ((key, entity) in normalizedMap) {
                 val keyLen = key.length
                 val minLen = minOf(normLen, keyLen)
                 val maxLen = maxOf(normLen, keyLen)
                 if (minLen >= 8 && (maxLen - minLen) <= 4) {
                     if (norm.startsWith(key) || key.startsWith(norm)) {
-                        return entity
+                        if (bestMatch == null ||
+                            entity.updatedAt > bestMatch.updatedAt ||
+                            (entity.updatedAt == bestMatch.updatedAt && entity.status == SmartAlarmStatus.ACTIVE && bestMatch.status != SmartAlarmStatus.ACTIVE)
+                        ) {
+                            bestMatch = entity
+                        }
                     }
                 }
             }
+            return bestMatch
         }
         return null
     }

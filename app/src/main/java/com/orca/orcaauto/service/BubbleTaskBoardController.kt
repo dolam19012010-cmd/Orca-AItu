@@ -83,24 +83,49 @@ class BubbleTaskBoardController(
     private var currentTasksBoardLayout: LinearLayout? = null
     private var currentCardLayoutRef: View? = null
 
+    private val px1 by lazy { dpToPx(1) }
+    private val px2 by lazy { dpToPx(2) }
+    private val px3 by lazy { dpToPx(3) }
+    private val px4 by lazy { dpToPx(4) }
+    private val px6 by lazy { dpToPx(6) }
+    private val px7 by lazy { dpToPx(7) }
+    private val px8 by lazy { dpToPx(8) }
+    private val px10 by lazy { dpToPx(10) }
+    private val px14 by lazy { dpToPx(14) }
+    private val px20 by lazy { dpToPx(20) }
+    private val px24 by lazy { dpToPx(24) }
+    private val px38 by lazy { dpToPx(38) }
+
     internal class TaskRowHolder(
         val container: FrameLayout,
         val bgSwipeLayout: FrameLayout,
         val leftSwipeAction: LinearLayout,
         val rightSwipeAction: LinearLayout,
         val taskRow: LinearLayout,
+        val rowBgDrawable: GradientDrawable,
         val titleRow: LinearLayout,
         val checkCircle: TextView,
         val title: TextView,
         val badgeRow: LinearLayout,
-        var deadlinePill: TextView? = null,
-        var sourcePill: TextView? = null,
+        val pinPill: TextView,
+        val deadlinePill: TextView,
+        val deadlinePillDrawable: GradientDrawable,
+        val sourcePill: TextView,
         val actionRow: LinearLayout,
-        var alarmPill: TextView? = null,
-        var cancelledPill: TextView? = null,
+        val alarmPill: TextView,
+        val alarmPillDrawable: GradientDrawable,
+        val cancelledPill: TextView,
         var boundTask: TaskItem? = null,
         var boundAlarmId: String? = null,
-        var boundAlarm: SmartAlarmEntity? = null
+        var boundAlarm: SmartAlarmEntity? = null,
+        var boundTargetCal: Calendar? = null,
+        var boundGeneratedAlarmId: String? = null,
+        var boundProposedTime: String = "Hẹn giờ",
+        var boundIsAlarmActive: Boolean = false,
+        var lastRowStyleKey: Int = -1,
+        var lastDeadlinePlanned: Boolean? = null,
+        var lastAlarmVisualActive: Boolean? = null,
+        var lastAlarmVisualText: String? = null
     )
 
     fun attachBoard(tasksBoardLayout: LinearLayout, cardLayout: View) {
@@ -247,6 +272,22 @@ class BubbleTaskBoardController(
         alarmNormalizedTitleMap = alarmNormalizedTitleMap + (SystemAlarmHelper.normalizeTitle(cleanTitle) to entity)
     }
 
+    private fun updateAlarmPillVisuals(holder: TaskRowHolder) {
+        val active = holder.boundIsAlarmActive
+        val activeText = holder.boundAlarm?.targetDateLabel?.takeIf { active && it.isNotBlank() } ?: holder.boundProposedTime
+        val targetText = if (active) "✓ Đã đặt $activeText" else "🔔 Đặt ${holder.boundProposedTime}"
+        if (holder.lastAlarmVisualText != targetText) {
+            holder.alarmPill.text = targetText
+            holder.lastAlarmVisualText = targetText
+        }
+        if (holder.lastAlarmVisualActive != active) {
+            holder.alarmPill.setTextColor(if (active) COLOR_TEXT_COMPLETED else COLOR_TEXT_CYAN)
+            holder.alarmPillDrawable.setColor(if (active) COLOR_PILL_ALARM_ACTIVE_BG else COLOR_PILL_ALARM_IDLE_BG)
+            holder.alarmPillDrawable.setStroke(px1, if (active) COLOR_PILL_ALARM_ACTIVE_STROKE else COLOR_PILL_ALARM_IDLE_STROKE)
+            holder.lastAlarmVisualActive = active
+        }
+    }
+
     private fun bindTaskRow(
         holder: TaskRowHolder,
         task: TaskItem,
@@ -255,8 +296,7 @@ class BubbleTaskBoardController(
         isPinnedOverride: Boolean? = null
     ) {
         val cleanTitle = SystemAlarmHelper.cleanTaskTitle(task.title)
-        val prefs = UserPreferences.getInstance(context)
-        val isPinned = isPinnedOverride ?: prefs.isTaskPinned(cleanTitle)
+        val isPinned = isPinnedOverride ?: UserPreferences.getInstance(context).isTaskPinned(cleanTitle)
 
         val parsedDt = SystemAlarmHelper.parseDateTimeFromText(task.deadline)
         val targetCal = parsedDt?.calendar ?: Calendar.getInstance().apply { add(Calendar.HOUR_OF_DAY, 1) }
@@ -267,267 +307,113 @@ class BubbleTaskBoardController(
         val isCancelled = existingAlarm?.status == SmartAlarmStatus.CANCELLED
         val isCompleted = existingAlarm?.status == SmartAlarmStatus.COMPLETED || task.status == TaskStatus.DONE
         val isAlarmActive = existingAlarm?.status == SmartAlarmStatus.ACTIVE
-        val activeAlarmLabel = existingAlarm?.targetDateLabel?.takeIf { isAlarmActive && it.isNotBlank() }
         val proposedTime = parsedDt?.timeLabel ?: "Hẹn giờ"
-        val displayAlarmTime = activeAlarmLabel ?: proposedTime
 
         holder.boundTask = task
         holder.boundAlarmId = alarmId
         holder.boundAlarm = existingAlarm
+        holder.boundTargetCal = targetCal
+        holder.boundGeneratedAlarmId = generatedAlarmId
+        holder.boundProposedTime = proposedTime
+        holder.boundIsAlarmActive = isAlarmActive
 
         // Reset visual translation & swipe actions
-        holder.taskRow.translationX = 0f
-        holder.taskRow.alpha = 1.0f
-        holder.container.visibility = View.VISIBLE
-        holder.leftSwipeAction.visibility = View.GONE
-        holder.rightSwipeAction.visibility = View.GONE
+        if (holder.taskRow.translationX != 0f) holder.taskRow.translationX = 0f
+        if (holder.taskRow.alpha != 1.0f) holder.taskRow.alpha = 1.0f
+        if (holder.container.visibility != View.VISIBLE) holder.container.visibility = View.VISIBLE
+        if (holder.leftSwipeAction.visibility != View.GONE) holder.leftSwipeAction.visibility = View.GONE
+        if (holder.rightSwipeAction.visibility != View.GONE) holder.rightSwipeAction.visibility = View.GONE
 
-        // Foreground Card Background styling
-        holder.taskRow.background = GradientDrawable().apply {
-            setColor(if (isCancelled) Color.parseColor("#1A1E293B") else Color.parseColor("#261E293B"))
-            cornerRadius = dpToPx(10).toFloat()
-            if (isCancelled) {
-                setStroke(dpToPx(1), Color.parseColor("#59EF4444"))
-            } else if (isCompleted) {
-                setStroke(dpToPx(1), Color.parseColor("#10B981"))
-            } else if (isPinned) {
-                setStroke(dpToPx(1), Color.parseColor("#F59E0B"))
-            } else if (isPlanned) {
-                setStroke(dpToPx(1), Color.parseColor("#59F59E0B"))
+        // Foreground Card Background styling (cached per holder, mutate only on state key change)
+        val rowStyleKey = when {
+            isCancelled -> 1
+            isCompleted -> 2
+            isPinned -> 3
+            isPlanned -> 4
+            else -> 0
+        }
+        if (holder.lastRowStyleKey != rowStyleKey) {
+            holder.lastRowStyleKey = rowStyleKey
+            holder.rowBgDrawable.setColor(if (isCancelled) COLOR_ROW_BG_CANCELLED else COLOR_ROW_BG_NORMAL)
+            val strokeColor = when (rowStyleKey) {
+                1 -> COLOR_STROKE_CANCELLED
+                2 -> COLOR_TEXT_COMPLETED
+                3 -> COLOR_STROKE_PINNED
+                4 -> COLOR_STROKE_PLANNED
+                else -> COLOR_TEXT_CANCELLED
+            }
+            holder.rowBgDrawable.setStroke(px1, strokeColor)
+            holder.checkCircle.text = when {
+                isCompleted -> "✓"
+                isCancelled -> "✕"
+                else -> "○"
+            }
+            holder.checkCircle.setTextColor(
+                when {
+                    isCompleted -> COLOR_TEXT_COMPLETED
+                    isCancelled -> COLOR_TEXT_CANCELLED
+                    else -> COLOR_TEXT_CIRCLE_DEFAULT
+                }
+            )
+            holder.title.setTextColor(if (isCompleted || isCancelled) COLOR_TEXT_MUTED else Color.WHITE)
+            if (isCompleted || isCancelled) {
+                holder.title.paintFlags = holder.title.paintFlags or android.graphics.Paint.STRIKE_THRU_TEXT_FLAG
             } else {
-                setStroke(dpToPx(1), Color.parseColor("#EF4444"))
+                holder.title.paintFlags = holder.title.paintFlags and android.graphics.Paint.STRIKE_THRU_TEXT_FLAG.inv()
+            }
+        }
+        if (holder.title.text != task.title) {
+            holder.title.text = task.title
+        }
+
+        // Badge row pills (toggled visibility on pre-mounted views, zero allocations)
+        val showPin = isPinned && !isCompleted && !isCancelled
+        holder.pinPill.visibility = if (showPin) View.VISIBLE else View.GONE
+
+        val showDeadline = task.deadline.isNotBlank()
+        holder.deadlinePill.visibility = if (showDeadline) View.VISIBLE else View.GONE
+        if (showDeadline) {
+            val deadlineText = "⏰ ${task.deadline}"
+            if (holder.deadlinePill.text != deadlineText) {
+                holder.deadlinePill.text = deadlineText
+            }
+            if (holder.lastDeadlinePlanned != isPlanned) {
+                holder.lastDeadlinePlanned = isPlanned
+                holder.deadlinePill.setTextColor(if (isPlanned) COLOR_DEADLINE_PLANNED_TEXT else COLOR_DEADLINE_URGENT_TEXT)
+                holder.deadlinePillDrawable.setColor(if (isPlanned) COLOR_DEADLINE_PLANNED_BG else COLOR_DEADLINE_URGENT_BG)
+                holder.deadlinePillDrawable.setStroke(px1, if (isPlanned) COLOR_DEADLINE_PLANNED_STROKE else COLOR_DEADLINE_URGENT_STROKE)
             }
         }
 
-        // Check circle visual
-        holder.checkCircle.text = when {
-            isCompleted -> "✓"
-            isCancelled -> "✕"
-            else -> "○"
-        }
-        holder.checkCircle.setTextColor(when {
-            isCompleted -> Color.parseColor("#10B981")
-            isCancelled -> Color.parseColor("#EF4444")
-            else -> Color.parseColor("#E4E4E7")
-        })
-
-        // Title visual
-        holder.title.text = task.title
-        holder.title.setTextColor(if (isCompleted || isCancelled) Color.parseColor("#94A3B8") else Color.WHITE)
-        if (isCompleted || isCancelled) {
-            holder.title.paintFlags = holder.title.paintFlags or android.graphics.Paint.STRIKE_THRU_TEXT_FLAG
-        } else {
-            holder.title.paintFlags = holder.title.paintFlags and android.graphics.Paint.STRIKE_THRU_TEXT_FLAG.inv()
-        }
-
-        // Badge row
-        holder.badgeRow.removeAllViews()
-
-        if (isPinned && !isCompleted && !isCancelled) {
-            val pinPill = TextView(context).apply {
-                text = "📌 Đã ghim"
-                setTextColor(Color.parseColor("#38BDF8"))
-                textSize = 10f
-                maxLines = 1
-                ellipsize = android.text.TextUtils.TruncateAt.END
-                typeface = Typeface.DEFAULT_BOLD
-                background = GradientDrawable().apply {
-                    setColor(Color.parseColor("#0C2A4D"))
-                    cornerRadius = dpToPx(4).toFloat()
-                    setStroke(dpToPx(1), Color.parseColor("#0284C7"))
-                }
-                setPadding(dpToPx(7), dpToPx(2), dpToPx(7), dpToPx(3))
-                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                    rightMargin = dpToPx(6)
-                }
+        val showSource = task.source.isNotBlank()
+        holder.sourcePill.visibility = if (showSource) View.VISIBLE else View.GONE
+        if (showSource) {
+            val sourceText = "💬 ${task.source}"
+            if (holder.sourcePill.text != sourceText) {
+                holder.sourcePill.text = sourceText
             }
-            holder.badgeRow.addView(pinPill)
         }
-        if (task.deadline.isNotBlank()) {
-            val deadlinePill = TextView(context).apply {
-                text = "⏰ ${task.deadline}"
-                setTextColor(if (isPlanned) Color.parseColor("#FDE68A") else Color.parseColor("#FCA5A5"))
-                textSize = 10f
-                maxLines = 1
-                ellipsize = android.text.TextUtils.TruncateAt.END
-                typeface = Typeface.DEFAULT_BOLD
-                background = GradientDrawable().apply {
-                    setColor(if (isPlanned) Color.parseColor("#2E2005") else Color.parseColor("#2D1519"))
-                    cornerRadius = dpToPx(4).toFloat()
-                    setStroke(dpToPx(1), if (isPlanned) Color.parseColor("#78350F") else Color.parseColor("#7F1D1D"))
-                }
-                setPadding(dpToPx(7), dpToPx(2), dpToPx(7), dpToPx(3))
-                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                    rightMargin = dpToPx(6)
-                }
-            }
-            holder.deadlinePill = deadlinePill
-            holder.badgeRow.addView(deadlinePill)
-        } else {
-            holder.deadlinePill = null
-        }
-
-        if (task.source.isNotBlank()) {
-            val sourcePill = TextView(context).apply {
-                text = "💬 ${task.source}"
-                setTextColor(Color.parseColor("#94A3B8"))
-                textSize = 10f
-                maxLines = 1
-                ellipsize = android.text.TextUtils.TruncateAt.END
-                background = GradientDrawable().apply {
-                    setColor(Color.parseColor("#0F172A"))
-                    cornerRadius = dpToPx(4).toFloat()
-                    setStroke(dpToPx(1), Color.parseColor("#334155"))
-                }
-                setPadding(dpToPx(7), dpToPx(2), dpToPx(7), dpToPx(3))
-                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                    rightMargin = dpToPx(6)
-                }
-                isClickable = true
-                isFocusable = true
-                setOnClickListener {
-                    val jumpResult = ChatIntentManager.jumpToChat(
-                        context = context,
-                        chatRefId = task.chatRefId,
-                        sourceText = task.source,
-                        taskTitle = task.title
-                    )
-                    val root = getBubbleRootView()
-                    if (root != null && jumpResult != ChatIntentManager.JumpResult.FAILED) {
-                        onCollapseRequested(root)
-                    }
-                }
-            }
-            holder.sourcePill = sourcePill
-            holder.badgeRow.addView(sourcePill)
-        } else {
-            holder.sourcePill = null
-        }
-        holder.badgeRow.visibility = if (holder.badgeRow.childCount > 0) View.VISIBLE else View.GONE
+        holder.badgeRow.visibility = if (showPin || showDeadline || showSource) View.VISIBLE else View.GONE
 
         // Action row (Status pill or Alarm button)
-        holder.actionRow.removeAllViews()
-        if (isCancelled) {
-            val cancelledPill = TextView(context).apply {
-                text = "↺ Đã hủy (Nhấn giữ khôi phục)"
-                setTextColor(Color.parseColor("#EF4444"))
-                textSize = 10f
-                maxLines = 1
-                ellipsize = android.text.TextUtils.TruncateAt.END
-                typeface = Typeface.DEFAULT_BOLD
-                background = GradientDrawable().apply {
-                    setColor(Color.parseColor("#26EF4444"))
-                    cornerRadius = dpToPx(4).toFloat()
-                    setStroke(dpToPx(1), Color.parseColor("#4DEF4444"))
-                }
-                setPadding(dpToPx(7), dpToPx(2), dpToPx(7), dpToPx(3))
-                isClickable = true
-                setOnClickListener {
-                    Toast.makeText(context, "Nhấn giữ để khôi phục nhiệm vụ đã hủy", Toast.LENGTH_SHORT).show()
-                }
+        when {
+            isCancelled -> {
+                holder.cancelledPill.visibility = View.VISIBLE
+                holder.alarmPill.visibility = View.GONE
+                holder.actionRow.visibility = View.VISIBLE
             }
-            holder.cancelledPill = cancelledPill
-            holder.alarmPill = null
-            holder.actionRow.addView(cancelledPill)
-        } else if (!isCompleted) {
-            var currentAlarmActive = isAlarmActive
-            val pill = TextView(context).apply {
-                fun updatePillVisuals(active: Boolean) {
-                    val activeText = holder.boundAlarm?.targetDateLabel?.takeIf { it.isNotBlank() } ?: displayAlarmTime
-                    text = if (active) "✓ Đã đặt $activeText" else "🔔 Đặt $proposedTime"
-                    setTextColor(if (active) Color.parseColor("#10B981") else Color.parseColor("#38BDF8"))
-                    background = GradientDrawable().apply {
-                        setColor(if (active) Color.parseColor("#062E24") else Color.parseColor("#082F49"))
-                        cornerRadius = dpToPx(4).toFloat()
-                        setStroke(dpToPx(1), if (active) Color.parseColor("#059669") else Color.parseColor("#0284C7"))
-                    }
-                }
-                updatePillVisuals(currentAlarmActive)
-                textSize = 10f
-                maxLines = 1
-                ellipsize = android.text.TextUtils.TruncateAt.END
-                typeface = Typeface.DEFAULT_BOLD
-                setPadding(dpToPx(7), dpToPx(2), dpToPx(7), dpToPx(3))
-                isClickable = true
-                setOnClickListener {
-                    val curTask = holder.boundTask ?: task
-                    val curTitle = SystemAlarmHelper.cleanTaskTitle(curTask.title)
-                    val curAlarmId = holder.boundAlarmId ?: alarmId
-                    val curExisting = holder.boundAlarm ?: existingAlarm
-
-                    if (currentAlarmActive) {
-                        val disarmed = (curExisting ?: SmartAlarmEntity(
-                            alarmId = curAlarmId,
-                            taskTitle = curTitle,
-                            targetTimeMillis = targetCal.timeInMillis,
-                            targetDateLabel = proposedTime,
-                            status = SmartAlarmStatus.PROPOSED
-                        )).copy(status = SmartAlarmStatus.PROPOSED, updatedAt = System.currentTimeMillis())
-                        holder.boundAlarm = disarmed
-                        alarmDbMap = alarmDbMap + (curAlarmId to disarmed) + (generatedAlarmId to disarmed)
-                        alarmNormalizedTitleMap = alarmNormalizedTitleMap + (SystemAlarmHelper.normalizeTitle(curTitle) to disarmed)
-                        currentAlarmActive = false
-                        updatePillVisuals(false)
-                        SystemAlarmHelper.markTaskProposed(context, curTitle, curAlarmId, generatedAlarmId)
-                        Toast.makeText(context, "Đã tắt chuông báo: ${curTitle.take(24)}...", Toast.LENGTH_SHORT).show()
-                    } else {
-                        val now = System.currentTimeMillis()
-                        val isRolledOver = targetCal.timeInMillis <= now
-                        val effectiveCal = (targetCal.clone() as Calendar).apply {
-                            while (timeInMillis <= now) {
-                                add(Calendar.DAY_OF_YEAR, 1)
-                            }
-                        }
-                        val result = SystemAlarmHelper.scheduleSmartAlarms(
-                            context = context,
-                            taskTitle = curTitle,
-                            targetCalendar = effectiveCal,
-                            mode = AlarmCascadeMode.X1
-                        )
-                        result.onSuccess {
-                            val newAlarmId = SystemAlarmHelper.generateAlarmId(curTitle, effectiveCal)
-                            val savedLabel = String.format(Locale.getDefault(), "%02d:%02d (%s)", effectiveCal.get(Calendar.HOUR_OF_DAY), effectiveCal.get(Calendar.MINUTE), AlarmCascadeMode.X1.code)
-                            val armed = (curExisting ?: SmartAlarmEntity(
-                                alarmId = newAlarmId,
-                                taskTitle = curTitle,
-                                targetTimeMillis = effectiveCal.timeInMillis,
-                                targetDateLabel = savedLabel,
-                                status = SmartAlarmStatus.ACTIVE
-                            )).copy(
-                                alarmId = newAlarmId,
-                                targetTimeMillis = effectiveCal.timeInMillis,
-                                targetDateLabel = savedLabel,
-                                cascadeMode = AlarmCascadeMode.X1.code,
-                                intervalMinutes = 15,
-                                status = SmartAlarmStatus.ACTIVE,
-                                updatedAt = System.currentTimeMillis()
-                            )
-                            holder.boundAlarmId = newAlarmId
-                            holder.boundAlarm = armed
-                            alarmDbMap = alarmDbMap + (newAlarmId to armed) + (curAlarmId to armed) + (generatedAlarmId to armed)
-                            alarmNormalizedTitleMap = alarmNormalizedTitleMap + (SystemAlarmHelper.normalizeTitle(curTitle) to armed)
-                            currentAlarmActive = true
-                            updatePillVisuals(true)
-                            if (isRolledOver) {
-                                Toast.makeText(
-                                    context,
-                                    "🔔 Giờ cũ đã qua, đã hẹn ${String.format(Locale.getDefault(), "%02d:%02d", effectiveCal.get(Calendar.HOUR_OF_DAY), effectiveCal.get(Calendar.MINUTE))} ngày mai: ${curTitle.take(24)}...",
-                                    Toast.LENGTH_SHORT
-                                ).show()
-                            } else {
-                                Toast.makeText(context, "🔔 Đã đặt chuông báo $proposedTime: ${curTitle.take(24)}...", Toast.LENGTH_SHORT).show()
-                            }
-                        }.onFailure { err ->
-                            Toast.makeText(context, "Không thể đặt báo thức: ${err.message}", Toast.LENGTH_SHORT).show()
-                        }
-                    }
-                }
+            !isCompleted -> {
+                holder.cancelledPill.visibility = View.GONE
+                holder.alarmPill.visibility = View.VISIBLE
+                updateAlarmPillVisuals(holder)
+                holder.actionRow.visibility = View.VISIBLE
             }
-            holder.alarmPill = pill
-            holder.cancelledPill = null
-            holder.actionRow.addView(pill)
+            else -> {
+                holder.cancelledPill.visibility = View.GONE
+                holder.alarmPill.visibility = View.GONE
+                holder.actionRow.visibility = View.GONE
+            }
         }
-        holder.actionRow.visibility = if (holder.actionRow.childCount > 0) View.VISIBLE else View.GONE
     }
 
     @SuppressLint("ClickableViewAccessibility")
@@ -622,10 +508,14 @@ class BubbleTaskBoardController(
         bgSwipeLayout.addView(rightSwipeAction)
         container.addView(bgSwipeLayout)
 
-        // Foreground Card
+        // Foreground Card + Reusable View-Owned Drawables
+        val rowBgDrawable = GradientDrawable().apply {
+            cornerRadius = px10.toFloat()
+        }
         val taskRow = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dpToPx(12), dpToPx(10), dpToPx(12), dpToPx(10))
+            background = rowBgDrawable
+            setPadding(dpToPx(12), px10, dpToPx(12), px10)
             layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
             isClickable = true
             isFocusable = true
@@ -641,7 +531,7 @@ class BubbleTaskBoardController(
         val checkCircle = TextView(context).apply {
             textSize = 15f
             typeface = Typeface.DEFAULT_BOLD
-            setPadding(0, 0, dpToPx(8), 0)
+            setPadding(0, 0, px8, 0)
             isClickable = true
         }
         titleRow.addView(checkCircle)
@@ -656,26 +546,119 @@ class BubbleTaskBoardController(
         titleRow.addView(title)
         taskRow.addView(titleRow)
 
-        // Badge row (Deadline & Source)
+        // Badge row (Pre-mounted Pin, Deadline & Source pills)
         val badgeRow = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
                 topMargin = dpToPx(5)
-                leftMargin = dpToPx(20)
+                leftMargin = px20
             }
         }
+
+        val pinPill = TextView(context).apply {
+            text = "📌 Đã ghim"
+            setTextColor(COLOR_TEXT_CYAN)
+            textSize = 10f
+            maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.END
+            typeface = Typeface.DEFAULT_BOLD
+            background = GradientDrawable().apply {
+                setColor(COLOR_PILL_PIN_BG)
+                cornerRadius = px4.toFloat()
+                setStroke(px1, COLOR_PILL_ALARM_IDLE_STROKE)
+            }
+            setPadding(px7, px2, px7, px3)
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                rightMargin = px6
+            }
+            visibility = View.GONE
+        }
+        badgeRow.addView(pinPill)
+
+        val deadlinePillDrawable = GradientDrawable().apply {
+            cornerRadius = px4.toFloat()
+        }
+        val deadlinePill = TextView(context).apply {
+            textSize = 10f
+            maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.END
+            typeface = Typeface.DEFAULT_BOLD
+            background = deadlinePillDrawable
+            setPadding(px7, px2, px7, px3)
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                rightMargin = px6
+            }
+            visibility = View.GONE
+        }
+        badgeRow.addView(deadlinePill)
+
+        val sourcePill = TextView(context).apply {
+            setTextColor(COLOR_TEXT_MUTED)
+            textSize = 10f
+            maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.END
+            background = GradientDrawable().apply {
+                setColor(COLOR_PILL_SOURCE_BG)
+                cornerRadius = px4.toFloat()
+                setStroke(px1, COLOR_PILL_SOURCE_STROKE)
+            }
+            setPadding(px7, px2, px7, px3)
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                rightMargin = px6
+            }
+            isClickable = true
+            isFocusable = true
+            visibility = View.GONE
+        }
+        badgeRow.addView(sourcePill)
         taskRow.addView(badgeRow)
 
-        // Action row
+        // Action row (Pre-mounted Cancelled & Alarm pills)
         val actionRow = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                topMargin = dpToPx(4)
-                leftMargin = dpToPx(20)
+                topMargin = px4
+                leftMargin = px20
             }
         }
+
+        val cancelledPill = TextView(context).apply {
+            text = "↺ Đã hủy (Nhấn giữ khôi phục)"
+            setTextColor(COLOR_TEXT_CANCELLED)
+            textSize = 10f
+            maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.END
+            typeface = Typeface.DEFAULT_BOLD
+            background = GradientDrawable().apply {
+                setColor(COLOR_PILL_CANCELLED_BG)
+                cornerRadius = px4.toFloat()
+                setStroke(px1, COLOR_PILL_CANCELLED_STROKE)
+            }
+            setPadding(px7, px2, px7, px3)
+            isClickable = true
+            setOnClickListener {
+                Toast.makeText(context, "Nhấn giữ để khôi phục nhiệm vụ đã hủy", Toast.LENGTH_SHORT).show()
+            }
+            visibility = View.GONE
+        }
+        actionRow.addView(cancelledPill)
+
+        val alarmPillDrawable = GradientDrawable().apply {
+            cornerRadius = px4.toFloat()
+        }
+        val alarmPill = TextView(context).apply {
+            textSize = 10f
+            maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.END
+            typeface = Typeface.DEFAULT_BOLD
+            background = alarmPillDrawable
+            setPadding(px7, px2, px7, px3)
+            isClickable = true
+            visibility = View.GONE
+        }
+        actionRow.addView(alarmPill)
         taskRow.addView(actionRow)
         container.addView(taskRow)
 
@@ -686,13 +669,112 @@ class BubbleTaskBoardController(
             leftSwipeAction = leftSwipeAction,
             rightSwipeAction = rightSwipeAction,
             taskRow = taskRow,
+            rowBgDrawable = rowBgDrawable,
             titleRow = titleRow,
             checkCircle = checkCircle,
             title = title,
             badgeRow = badgeRow,
-            actionRow = actionRow
+            pinPill = pinPill,
+            deadlinePill = deadlinePill,
+            deadlinePillDrawable = deadlinePillDrawable,
+            sourcePill = sourcePill,
+            actionRow = actionRow,
+            alarmPill = alarmPill,
+            alarmPillDrawable = alarmPillDrawable,
+            cancelledPill = cancelledPill
         )
         container.tag = holder
+
+        sourcePill.setOnClickListener {
+            val curTask = holder.boundTask ?: task
+            val jumpResult = ChatIntentManager.jumpToChat(
+                context = context,
+                chatRefId = curTask.chatRefId,
+                sourceText = curTask.source,
+                taskTitle = curTask.title
+            )
+            val root = getBubbleRootView()
+            if (root != null && jumpResult != ChatIntentManager.JumpResult.FAILED) {
+                onCollapseRequested(root)
+            }
+        }
+
+        alarmPill.setOnClickListener {
+            val curTask = holder.boundTask ?: task
+            val curTitle = SystemAlarmHelper.cleanTaskTitle(curTask.title)
+            val curAlarmId = holder.boundAlarmId ?: return@setOnClickListener
+            val generatedAlarmId = holder.boundGeneratedAlarmId ?: curAlarmId
+            val targetCal = holder.boundTargetCal ?: Calendar.getInstance().apply { add(Calendar.HOUR_OF_DAY, 1) }
+            val proposedTime = holder.boundProposedTime
+            val curExisting = holder.boundAlarm
+
+            if (holder.boundIsAlarmActive) {
+                val disarmed = (curExisting ?: SmartAlarmEntity(
+                    alarmId = curAlarmId,
+                    taskTitle = curTitle,
+                    targetTimeMillis = targetCal.timeInMillis,
+                    targetDateLabel = proposedTime,
+                    status = SmartAlarmStatus.PROPOSED
+                )).copy(status = SmartAlarmStatus.PROPOSED, updatedAt = System.currentTimeMillis())
+                holder.boundAlarm = disarmed
+                holder.boundIsAlarmActive = false
+                alarmDbMap = alarmDbMap + (curAlarmId to disarmed) + (generatedAlarmId to disarmed)
+                alarmNormalizedTitleMap = alarmNormalizedTitleMap + (SystemAlarmHelper.normalizeTitle(curTitle) to disarmed)
+                updateAlarmPillVisuals(holder)
+                SystemAlarmHelper.markTaskProposed(context, curTitle, curAlarmId, generatedAlarmId)
+                Toast.makeText(context, "Đã tắt chuông báo: ${curTitle.take(24)}...", Toast.LENGTH_SHORT).show()
+            } else {
+                val now = System.currentTimeMillis()
+                val isRolledOver = targetCal.timeInMillis <= now
+                val effectiveCal = (targetCal.clone() as Calendar).apply {
+                    while (timeInMillis <= now) {
+                        add(Calendar.DAY_OF_YEAR, 1)
+                    }
+                }
+                val result = SystemAlarmHelper.scheduleSmartAlarms(
+                    context = context,
+                    taskTitle = curTitle,
+                    targetCalendar = effectiveCal,
+                    mode = AlarmCascadeMode.X1
+                )
+                result.onSuccess {
+                    val newAlarmId = SystemAlarmHelper.generateAlarmId(curTitle, effectiveCal)
+                    val savedLabel = String.format(Locale.getDefault(), "%02d:%02d (%s)", effectiveCal.get(Calendar.HOUR_OF_DAY), effectiveCal.get(Calendar.MINUTE), AlarmCascadeMode.X1.code)
+                    val armed = (curExisting ?: SmartAlarmEntity(
+                        alarmId = newAlarmId,
+                        taskTitle = curTitle,
+                        targetTimeMillis = effectiveCal.timeInMillis,
+                        targetDateLabel = savedLabel,
+                        status = SmartAlarmStatus.ACTIVE
+                    )).copy(
+                        alarmId = newAlarmId,
+                        targetTimeMillis = effectiveCal.timeInMillis,
+                        targetDateLabel = savedLabel,
+                        cascadeMode = AlarmCascadeMode.X1.code,
+                        intervalMinutes = 15,
+                        status = SmartAlarmStatus.ACTIVE,
+                        updatedAt = System.currentTimeMillis()
+                    )
+                    holder.boundAlarmId = newAlarmId
+                    holder.boundAlarm = armed
+                    holder.boundIsAlarmActive = true
+                    alarmDbMap = alarmDbMap + (newAlarmId to armed) + (curAlarmId to armed) + (generatedAlarmId to armed)
+                    alarmNormalizedTitleMap = alarmNormalizedTitleMap + (SystemAlarmHelper.normalizeTitle(curTitle) to armed)
+                    updateAlarmPillVisuals(holder)
+                    if (isRolledOver) {
+                        Toast.makeText(
+                            context,
+                            "🔔 Giờ cũ đã qua, đã hẹn ${String.format(Locale.getDefault(), "%02d:%02d", effectiveCal.get(Calendar.HOUR_OF_DAY), effectiveCal.get(Calendar.MINUTE))} ngày mai: ${curTitle.take(24)}...",
+                            Toast.LENGTH_SHORT
+                        ).show()
+                    } else {
+                        Toast.makeText(context, "🔔 Đã đặt chuông báo $proposedTime: ${curTitle.take(24)}...", Toast.LENGTH_SHORT).show()
+                    }
+                }.onFailure { err ->
+                    Toast.makeText(context, "Không thể đặt báo thức: ${err.message}", Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
 
         // Initial binding
         bindTaskRow(holder, task, isPlanned, cardLayout, isPinned)
@@ -774,16 +856,24 @@ class BubbleTaskBoardController(
 
         val cardRect = Rect()
         var dragPillView: LinearLayout? = null
+        var dragPillBg: GradientDrawable? = null
         var pillIcon: TextView? = null
         var pillTv: TextView? = null
         var wasOutside = false
+        var lastStyledPillOutside: Boolean? = null
+        var cachedPillW = 0
+        var cachedPillH = 0
 
         val removePillSafely: () -> Unit = {
             if (dragPillView != null) {
                 getBubbleRootView()?.removeView(dragPillView)
                 dragPillView = null
+                dragPillBg = null
                 pillIcon = null
                 pillTv = null
+                lastStyledPillOutside = null
+                cachedPillW = 0
+                cachedPillH = 0
             }
         }
 
@@ -802,35 +892,31 @@ class BubbleTaskBoardController(
                     }
                 }
 
-                val curTask = holder.boundTask ?: task
-                val cleanTitle = SystemAlarmHelper.cleanTaskTitle(curTask.title)
-
-                if (isOutside) {
-                    val targetPackage = ChatIntentManager.resolveTargetPackage(curTask.source, cleanTitle)
-                    val appDisplayName = ChatIntentManager.getAppDisplayName(targetPackage)
-                    pillIcon?.text = "🚀"
-                    pillTv?.text = "Thả để mở $appDisplayName"
-                    pill.background = GradientDrawable().apply {
-                        setColor(Color.parseColor("#E60284C7"))
-                        cornerRadius = dpToPx(20).toFloat()
-                        setStroke(dpToPx(1), Color.parseColor("#9938BDF8"))
+                if (lastStyledPillOutside != isOutside) {
+                    lastStyledPillOutside = isOutside
+                    val curTask = holder.boundTask ?: task
+                    val cleanTitle = SystemAlarmHelper.cleanTaskTitle(curTask.title)
+                    if (isOutside) {
+                        val targetPackage = ChatIntentManager.resolveTargetPackage(curTask.source, cleanTitle)
+                        val appDisplayName = ChatIntentManager.getAppDisplayName(targetPackage)
+                        pillIcon?.text = "🚀"
+                        pillTv?.text = "Thả để mở $appDisplayName"
+                        dragPillBg?.setColor(COLOR_DRAG_PILL_OUTSIDE_BG)
+                        dragPillBg?.setStroke(px1, COLOR_DRAG_PILL_OUTSIDE_STROKE)
+                    } else {
+                        pillIcon?.text = "⚙️"
+                        pillTv?.text = "Thả để đặt báo thức / ghi chú"
+                        dragPillBg?.setColor(COLOR_DRAG_PILL_INSIDE_BG)
+                        dragPillBg?.setStroke(px1, COLOR_DRAG_PILL_INSIDE_STROKE)
                     }
-                } else {
-                    pillIcon?.text = "⚙️"
-                    pillTv?.text = "Thả để đặt báo thức / ghi chú"
-                    pill.background = GradientDrawable().apply {
-                        setColor(Color.parseColor("#E61E293B"))
-                        cornerRadius = dpToPx(20).toFloat()
-                        setStroke(dpToPx(1), Color.parseColor("#4DFFFFFF"))
-                    }
+                    pill.measure(View.MeasureSpec.UNSPECIFIED, View.MeasureSpec.UNSPECIFIED)
+                    cachedPillW = pill.measuredWidth
+                    cachedPillH = pill.measuredHeight
                 }
 
-                pill.measure(View.MeasureSpec.UNSPECIFIED, View.MeasureSpec.UNSPECIFIED)
-                val pillW = pill.measuredWidth
-                val pillH = pill.measuredHeight
                 val dm = context.resources.displayMetrics
-                val targetX = (rawX - pillW / 2).coerceIn(dpToPx(8).toFloat(), (dm.widthPixels - pillW - dpToPx(8)).toFloat())
-                val targetY = (rawY - pillH - dpToPx(38)).coerceAtLeast(dpToPx(24).toFloat())
+                val targetX = (rawX - cachedPillW / 2).coerceIn(px8.toFloat(), (dm.widthPixels - cachedPillW - px8).toFloat())
+                val targetY = (rawY - cachedPillH - px38).coerceAtLeast(px24.toFloat())
                 pill.x = targetX
                 pill.y = targetY
             }
@@ -840,15 +926,20 @@ class BubbleTaskBoardController(
             if (!isSwiping && !hasCancelledHold) {
                 isPillActive = true
                 wasOutside = false
+                lastStyledPillOutside = null
 
                 val root = getBubbleRootView()
                 if (root != null) {
+                    val pillBg = GradientDrawable().apply {
+                        cornerRadius = px20.toFloat()
+                    }
                     val pill = LinearLayout(context).apply {
                         orientation = LinearLayout.HORIZONTAL
                         gravity = Gravity.CENTER_VERTICAL
+                        background = pillBg
                         elevation = dpToPx(60).toFloat()
                         translationZ = dpToPx(60).toFloat()
-                        setPadding(dpToPx(14), dpToPx(7), dpToPx(14), dpToPx(7))
+                        setPadding(px14, px7, px14, px7)
                         layoutParams = FrameLayout.LayoutParams(
                             ViewGroup.LayoutParams.WRAP_CONTENT,
                             ViewGroup.LayoutParams.WRAP_CONTENT
@@ -861,11 +952,12 @@ class BubbleTaskBoardController(
                         textSize = 11.5f
                         typeface = Typeface.DEFAULT_BOLD
                         setTextColor(Color.WHITE)
-                        setPadding(dpToPx(6), 0, 0, 0)
+                        setPadding(px6, 0, 0, 0)
                     }
                     pill.addView(icon)
                     pill.addView(tv)
                     dragPillView = pill
+                    dragPillBg = pillBg
                     pillIcon = icon
                     pillTv = tv
 
@@ -1100,7 +1192,7 @@ class BubbleTaskBoardController(
                             } else if (isCompleted) {
                                 Toast.makeText(context, "Nhấn giữ để đưa về trạng thái chưa hoàn thành", Toast.LENGTH_SHORT).show()
                             } else {
-                                holder.alarmPill?.performClick()
+                                holder.alarmPill.performClick()
                             }
                         }
                         if (hasPendingTaskBoardUpdate) {
@@ -1144,5 +1236,37 @@ class BubbleTaskBoardController(
             dp.toFloat(),
             context.resources.displayMetrics
         ).toInt()
+    }
+
+    companion object {
+        private const val COLOR_ROW_BG_CANCELLED = 0x1A1E293B
+        private const val COLOR_ROW_BG_NORMAL = 0x261E293B
+        private const val COLOR_STROKE_CANCELLED = 0x59EF4444
+        private const val COLOR_STROKE_PINNED = 0xFFF59E0B.toInt()
+        private const val COLOR_STROKE_PLANNED = 0x59F59E0B
+        private const val COLOR_TEXT_COMPLETED = 0xFF10B981.toInt()
+        private const val COLOR_TEXT_CANCELLED = 0xFFEF4444.toInt()
+        private const val COLOR_TEXT_CIRCLE_DEFAULT = 0xFFE4E4E7.toInt()
+        private const val COLOR_TEXT_MUTED = 0xFF94A3B8.toInt()
+        private const val COLOR_TEXT_CYAN = 0xFF38BDF8.toInt()
+        private const val COLOR_PILL_PIN_BG = 0xFF0C2A4D.toInt()
+        private const val COLOR_DEADLINE_PLANNED_TEXT = 0xFFFDE68A.toInt()
+        private const val COLOR_DEADLINE_URGENT_TEXT = 0xFFFCA5A5.toInt()
+        private const val COLOR_DEADLINE_PLANNED_BG = 0xFF2E2005.toInt()
+        private const val COLOR_DEADLINE_URGENT_BG = 0xFF2D1519.toInt()
+        private const val COLOR_DEADLINE_PLANNED_STROKE = 0xFF78350F.toInt()
+        private const val COLOR_DEADLINE_URGENT_STROKE = 0xFF7F1D1D.toInt()
+        private const val COLOR_PILL_SOURCE_BG = 0xFF0F172A.toInt()
+        private const val COLOR_PILL_SOURCE_STROKE = 0xFF334155.toInt()
+        private const val COLOR_PILL_CANCELLED_BG = 0x26EF4444
+        private const val COLOR_PILL_CANCELLED_STROKE = 0x4DEF4444
+        private const val COLOR_PILL_ALARM_ACTIVE_BG = 0xFF062E24.toInt()
+        private const val COLOR_PILL_ALARM_IDLE_BG = 0xFF082F49.toInt()
+        private const val COLOR_PILL_ALARM_ACTIVE_STROKE = 0xFF059669.toInt()
+        private const val COLOR_PILL_ALARM_IDLE_STROKE = 0xFF0284C7.toInt()
+        private const val COLOR_DRAG_PILL_OUTSIDE_BG = 0xE60284C7.toInt()
+        private const val COLOR_DRAG_PILL_OUTSIDE_STROKE = 0x9938BDF8.toInt()
+        private const val COLOR_DRAG_PILL_INSIDE_BG = 0xE61E293B.toInt()
+        private const val COLOR_DRAG_PILL_INSIDE_STROKE = 0x4DFFFFFF
     }
 }

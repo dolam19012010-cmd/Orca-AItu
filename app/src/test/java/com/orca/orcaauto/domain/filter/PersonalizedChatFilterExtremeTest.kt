@@ -220,4 +220,15 @@ class PersonalizedChatFilterExtremeTest {
         assertFalse("Must find wildcard match in huge string", isAllowed)
         assertTrue("Evaluation must take under 50ms even for 20k characters", duration < 50)
     }
+
+    @Test
+    fun matchesGlobPattern_withBoundedRegexCache_remainsAccurateAcrossManyPatterns() {
+        for (i in 0..160) {
+            val pattern = "*project_$i*"
+            assertTrue("Pattern $pattern should match", NotificationFilter.matchesGlobPattern("update project_$i report", pattern))
+            assertFalse("Pattern $pattern should not match unrelated", NotificationFilter.matchesGlobPattern("unrelated message", pattern))
+        }
+        // Re-verify evicted early pattern still compiles cleanly and matches accurately
+        assertTrue(NotificationFilter.matchesGlobPattern("update project_0 report", "*project_0*"))
+    }
 }
