@@ -36,7 +36,7 @@
     </queries>
 
     <application
-        android:name=".OrcaApplication"
+        android:name=".AituApplication"
         android:allowBackup="true"
         android:dataExtractionRules="@xml/data_extraction_rules"
         android:fullBackupContent="true"
@@ -44,7 +44,7 @@
         android:label="@string/app_name"
         android:roundIcon="@mipmap/ic_launcher_round"
         android:supportsRtl="true"
-        android:theme="@style/Theme.OrcaAuto"
+        android:theme="@style/Theme.AItu"
         tools:targetApi="34">
 
         <!-- Main UI Activity -->
@@ -52,7 +52,7 @@
             android:name=".ui.MainActivity"
             android:exported="true"
             android:label="@string/app_short_name"
-            android:theme="@style/Theme.OrcaAuto"
+            android:theme="@style/Theme.AItu"
             android:windowSoftInputMode="adjustResize">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />

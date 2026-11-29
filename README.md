@@ -34,14 +34,14 @@ AItu là ứng dụng Android viết bằng **Kotlin** và **Jetpack Compose** (
 - **Nhảy hội thoại 2 tầng (`ChatIntentManager`):** Gắn mã phòng chat 5 ký tự **`ChatRefId`** và mở đúng hội thoại bằng `PendingIntent` tương thích chính sách Background Activity Launch (**BAL**) trên **Android 14/15**.
 - **Đa phiên cấu hình (`MultiSessionConfigSection`, `SummarySessionConfig`):** Tách luồng tóm tắt, bộ lọc ứng dụng, khung giờ và phong cách trợ lý độc lập cho từng ngữ cảnh (công việc / cá nhân...).
 - **Báo thức thông minh (`SystemAlarmHelper`, `SmartAlarmReceiver`):** Lập lịch báo thức đa tầng với cơ chế fallback `setAndAllowWhileIdle` (không sử dụng quyền `USE_EXACT_ALARM`).
-- **Tiện ích bổ sung:** Sao lưu & khôi phục dữ liệu qua Storage Access Framework (**SAF** — `BackupManager`; loại trừ `orca_secure_prefs.xml` khỏi Google Cloud Backup nhưng vẫn hỗ trợ chuyển máy qua Device Transfer), hỗ trợ song ngữ **Việt – Anh**, tối ưu R8 cho bản Release và bộ **unit test JVM**.
+- **Tiện ích bổ sung:** Sao lưu & khôi phục dữ liệu qua Storage Access Framework (**SAF** — `BackupManager`; loại trừ `aitu_secure_prefs.xml` khỏi Google Cloud Backup nhưng vẫn hỗ trợ chuyển máy qua Device Transfer), hỗ trợ song ngữ **Việt – Anh**, tối ưu R8 cho bản Release và bộ **unit test JVM**.
 
 ---
 
 ## Cấu Trúc Dự Án
 
 ```text
-OrcaAuto/
+AItu/
 ├── app/
 │   ├── build.gradle.kts                  # Cấu hình Compose, KSP, R8 Release, minSdk 26 / targetSdk 34
 │   ├── proguard-rules.pro                # Quy tắc giữ mã cho R8
@@ -49,8 +49,8 @@ OrcaAuto/
 │       ├── main/
 │       │   ├── AndroidManifest.xml
 │       │   ├── res/xml/data_extraction_rules.xml
-│       │   └── java/com/orca/orcaauto/
-│       │       ├── OrcaApplication.kt
+│       │   └── java/com/aitu/app/
+│       │       ├── AituApplication.kt
 │       │       ├── data/
 │       │       │   ├── backup/           # BackupManager (SAF JSON export/import)
 │       │       │   ├── local/            # Room v9 (AppDatabase, DAOs, Entities)

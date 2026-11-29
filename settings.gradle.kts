@@ -19,5 +19,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "OrcaAuto"
+rootProject.name = "AItu"
 include(":app")

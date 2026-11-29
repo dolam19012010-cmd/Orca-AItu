@@ -6,11 +6,11 @@ plugins {
 }
 
 android {
-    namespace = "com.orca.orcaauto"
+    namespace = "com.aitu.app"
     compileSdk = 34
 
     defaultConfig {
-        applicationId = "com.orca.orcaauto"
+        applicationId = "com.aitu.app"
         minSdk = 26
         targetSdk = 34
         versionCode = 1

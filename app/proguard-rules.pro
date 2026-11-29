@@ -1,4 +1,4 @@
-# ProGuard rules for OrcaAuto
+# ProGuard rules for AItu
 
 # Room
 -keep class * extends androidx.room.RoomDatabase
@@ -14,11 +14,11 @@
 }
 
 # Data models
--keep class com.orca.orcaauto.data.local.** { *; }
--keep class com.orca.orcaauto.data.remote.** { *; }
--keep class com.orca.orcaauto.data.preferences.** { *; }
--keep class com.orca.orcaauto.data.backup.** { *; }
--keep class com.orca.orcaauto.domain.** { *; }
+-keep class com.aitu.app.data.local.** { *; }
+-keep class com.aitu.app.data.remote.** { *; }
+-keep class com.aitu.app.data.preferences.** { *; }
+-keep class com.aitu.app.data.backup.** { *; }
+-keep class com.aitu.app.domain.** { *; }
 
 # Preserve source file and line numbers for CrashActivity stack trace
 -keepattributes SourceFile,LineNumberTable
