@@ -6,11 +6,11 @@ plugins {
 }
 
 android {
-    namespace = "com.aitu.app"
+    namespace = "com.csorca.orcaaitu"
     compileSdk = 34
 
     defaultConfig {
-        applicationId = "com.aitu.app"
+        applicationId = "com.csorca.orcaaitu"
         minSdk = 26
         targetSdk = 34
         versionCode = 1

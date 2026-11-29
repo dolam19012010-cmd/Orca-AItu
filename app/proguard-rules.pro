@@ -14,11 +14,11 @@
 }
 
 # Data models
--keep class com.aitu.app.data.local.** { *; }
--keep class com.aitu.app.data.remote.** { *; }
--keep class com.aitu.app.data.preferences.** { *; }
--keep class com.aitu.app.data.backup.** { *; }
--keep class com.aitu.app.domain.** { *; }
+-keep class com.csorca.orcaaitu.data.local.** { *; }
+-keep class com.csorca.orcaaitu.data.remote.** { *; }
+-keep class com.csorca.orcaaitu.data.preferences.** { *; }
+-keep class com.csorca.orcaaitu.data.backup.** { *; }
+-keep class com.csorca.orcaaitu.domain.** { *; }
 
 # Preserve source file and line numbers for CrashActivity stack trace
 -keepattributes SourceFile,LineNumberTable

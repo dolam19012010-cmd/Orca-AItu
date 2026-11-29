@@ -49,7 +49,7 @@ AItu/
 │       ├── main/
 │       │   ├── AndroidManifest.xml
 │       │   ├── res/xml/data_extraction_rules.xml
-│       │   └── java/com/aitu/app/
+│       │   └── java/com/csorca/orcaaitu/
 │       │       ├── AituApplication.kt
 │       │       ├── data/
 │       │       │   ├── backup/           # BackupManager (SAF JSON export/import)
