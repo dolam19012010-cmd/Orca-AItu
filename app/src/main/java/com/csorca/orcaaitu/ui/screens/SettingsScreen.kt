@@ -99,8 +99,11 @@ import androidx.lifecycle.LifecycleEventObserver
 import com.csorca.orcaaitu.data.local.getBestSummaryForSession
 import com.csorca.orcaaitu.data.preferences.SummarySessionConfig
 import com.csorca.orcaaitu.data.preferences.UserPreferences
+import com.csorca.orcaaitu.data.remote.AiKeySourceMode
 import com.csorca.orcaaitu.data.remote.ApiKeyConfig
 import com.csorca.orcaaitu.data.remote.KeyTestReport
+import com.csorca.orcaaitu.data.remote.ManagedProxyClient
+import com.csorca.orcaaitu.data.remote.ProxyExecutionConfig
 import com.csorca.orcaaitu.data.remote.UniversalAiClient
 import com.csorca.orcaaitu.domain.prompt.PromptPersona
 import com.csorca.orcaaitu.service.FloatingBubbleService
@@ -273,6 +276,9 @@ fun SettingsScreen(
     val isEnUi = strings.language == AppLanguage.ENGLISH
 
     val keyPool by preferences.keyPoolFlow.collectAsState()
+    val aiSourceMode by preferences.aiSourceModeFlow.collectAsState()
+    val proxyAccessCode by preferences.proxyAccessCodeFlow.collectAsState()
+    val proxyQuota by preferences.proxyQuotaFlow.collectAsState()
     val zaloEnabled by preferences.zaloEnabledFlow.collectAsState()
     val telegramEnabled by preferences.telegramEnabledFlow.collectAsState()
     val messengerEnabled by preferences.messengerEnabledFlow.collectAsState()
@@ -333,6 +339,7 @@ fun SettingsScreen(
     }
 
     var isCheckingKeys by remember { mutableStateOf(false) }
+    var isCheckingProxyCode by remember { mutableStateOf(false) }
     var testReports by remember { mutableStateOf<List<KeyTestReport>?>(null) }
     var showTestDialog by remember { mutableStateOf(false) }
     var keyToEditModel by remember { mutableStateOf<ApiKeyConfig?>(null) }
@@ -751,16 +758,95 @@ fun SettingsScreen(
 
         // Category 2: Universal AI Key & Mô hình AI
         item(key = "cat_2") {
+        androidx.compose.runtime.LaunchedEffect(expandedSectionIndex, aiSourceMode) {
+            if (expandedSectionIndex == 2 && aiSourceMode == AiKeySourceMode.MANAGED_CODE && proxyAccessCode.isNotBlank() && !isCheckingProxyCode) {
+                isCheckingProxyCode = true
+                try {
+                    val cfg = ProxyExecutionConfig(
+                        accessCode = proxyAccessCode,
+                        clientId = preferences.getOrCreateProxyClientId(),
+                        onQuotaUpdated = { preferences.updateProxyQuotaSnapshot(it) },
+                        onGateRejected = { open, valid, msg ->
+                            preferences.markProxyGateRejected(open, valid, msg)
+                        }
+                    )
+                    ManagedProxyClient().fetchQuota(cfg)
+                } finally {
+                    isCheckingProxyCode = false
+                }
+            }
+        }
+        val cat2Badge = when (aiSourceMode) {
+            AiKeySourceMode.CUSTOM_KEYS -> "${keyPool.size} key"
+            AiKeySourceMode.MANAGED_CODE -> when {
+                proxyAccessCode.isBlank() -> if (isEnUi) "Preset • Need Code" else "Key sẵn • Cần Code"
+                proxyQuota?.serviceOpen == false -> if (isEnUi) "Preset • Closed" else "Key sẵn • Đóng"
+                proxyQuota?.accessCodeValid == false -> if (isEnUi) "Preset • Invalid" else "Key sẵn • Sai mã"
+                proxyQuota != null -> if (isEnUi) "Preset • ${proxyQuota!!.remaining}/${proxyQuota!!.limit}" else "Key sẵn • ${proxyQuota!!.remaining}/${proxyQuota!!.limit}"
+                else -> if (isEnUi) "Preset • Saved" else "Key sẵn • Đã lưu"
+            }
+        }
         SettingsCategoryCard(
             isExpanded = expandedSectionIndex == 2,
             onToggle = { expandedSectionIndex = if (expandedSectionIndex == 2) null else 2 },
             icon = Icons.Default.Key,
             iconBgColor = Color(0xFFF59E0B),
             title = strings.catApiKeyTitle,
-            subtitle = if (isEnUi) "Gemini, Groq, OpenRouter • Long press to switch Model" else "Gemini, Groq, OpenRouter • Nhấn giữ sửa Model",
-            badgeText = "${keyPool.size} key"
+            subtitle = if (isEnUi) "Own keys (Gemini, Groq, OpenRouter) or Preset Key via Code" else "Tự nhập Key riêng hoặc dùng Key sẵn (Cần Code)",
+            badgeText = cat2Badge
         ) {
-            MultiKeyPoolSection(
+            AiKeyConfigurationSection(
+                aiSourceMode = aiSourceMode,
+                isEnUi = isEnUi,
+                onSelectMode = { mode ->
+                    preferences.setAiSourceMode(mode)
+                },
+                savedAccessCode = proxyAccessCode,
+                proxyQuota = proxyQuota,
+                isCheckingCode = isCheckingProxyCode,
+                onVerifyAndSaveCode = { rawCode ->
+                    val trimmed = rawCode.trim()
+                    if (trimmed.isBlank()) {
+                        Toast.makeText(context, if (isEnUi) "Please enter an access code" else "Vui lòng nhập Mã truy cập", Toast.LENGTH_SHORT).show()
+                        return@AiKeyConfigurationSection
+                    }
+                    isCheckingProxyCode = true
+                    preferences.setProxyAccessCode(trimmed)
+                    scope.launch {
+                        try {
+                            val cfg = ProxyExecutionConfig(
+                                accessCode = trimmed,
+                                clientId = preferences.getOrCreateProxyClientId(),
+                                onQuotaUpdated = { preferences.updateProxyQuotaSnapshot(it) },
+                                onGateRejected = { open, valid, msg ->
+                                    preferences.markProxyGateRejected(open, valid, msg)
+                                }
+                            )
+                            val res = ManagedProxyClient().fetchQuota(cfg)
+                            if (res.isSuccess) {
+                                val snap = res.getOrThrow()
+                                val msg = when {
+                                    !snap.serviceOpen -> snap.lockMessage.ifBlank { "Hệ thống Key sẵn đang tạm đóng." }
+                                    !snap.accessCodeValid -> if (isEnUi) "Invalid or expired Access Code." else "Mã truy cập chưa đúng hoặc đã hết hạn."
+                                    else -> if (isEnUi) "Activated! ${snap.remaining}/${snap.limit} turns left." else "Đã kích hoạt! Còn ${snap.remaining}/${snap.limit} lượt hôm nay."
+                                }
+                                Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
+                            } else {
+                                Toast.makeText(
+                                    context,
+                                    (if (isEnUi) "Check failed: " else "Không thể kiểm tra mã: ") + (res.exceptionOrNull()?.message ?: "Lỗi mạng"),
+                                    Toast.LENGTH_LONG
+                                ).show()
+                            }
+                        } finally {
+                            isCheckingProxyCode = false
+                        }
+                    }
+                },
+                onClearCode = {
+                    preferences.setProxyAccessCode("")
+                    Toast.makeText(context, if (isEnUi) "Access code cleared" else "Đã xoá mã truy cập", Toast.LENGTH_SHORT).show()
+                },
                 keyPool = keyPool,
                 isCheckingKeys = isCheckingKeys,
                 onToggleKey = { id, enabled -> preferences.toggleApiKey(id, enabled) },
@@ -779,7 +865,7 @@ fun SettingsScreen(
                 onTestAllKeys = {
                     if (keyPool.isEmpty()) {
                         Toast.makeText(context, "Vui lòng thêm ít nhất 1 Key để kiểm tra", Toast.LENGTH_SHORT).show()
-                        return@MultiKeyPoolSection
+                        return@AiKeyConfigurationSection
                     }
                     isCheckingKeys = true
                     scope.launch {

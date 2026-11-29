@@ -183,7 +183,16 @@ class UniversalAiClient {
                 val content = firstCandidate.getAsJsonObject("content")
                 val parts = content?.getAsJsonArray("parts")
                 if (parts != null && parts.size() > 0) {
-                    val rawText = parts.get(0).asJsonObject.get("text")?.asString.orEmpty()
+                    val rawText = buildString {
+                        for (el in parts) {
+                            if (!el.isJsonObject) continue
+                            val partObj = el.asJsonObject
+                            val isThought = partObj.get("thought")?.let { !it.isJsonNull && it.asBoolean } == true
+                            if (!isThought) {
+                                append(partObj.get("text")?.let { if (!it.isJsonNull) it.asString else "" }.orEmpty())
+                            }
+                        }
+                    }.ifBlank { parts.get(0).asJsonObject.get("text")?.asString.orEmpty() }
                     ApiDebugLogManager.log(
                         ApiDebugLogEntry(
                             provider = config.provider.displayName,

@@ -3,6 +3,11 @@ package com.csorca.orcaaitu.domain.assistant
 import android.util.Log
 import com.csorca.orcaaitu.data.remote.AiProviderType
 import com.csorca.orcaaitu.data.remote.ApiKeyConfig
+import com.csorca.orcaaitu.data.remote.ManagedProxyClient
+import com.csorca.orcaaitu.data.remote.ProxyErrorCode
+import com.csorca.orcaaitu.data.remote.ProxyExecutionConfig
+import com.csorca.orcaaitu.data.remote.ProxyRoundContext
+import com.csorca.orcaaitu.data.remote.ProxyServiceException
 import com.csorca.orcaaitu.data.remote.UniversalAiClient
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.withTimeoutOrNull
@@ -25,7 +30,8 @@ import org.json.JSONObject
  */
 open class Round1Router(
     private val aiClient: UniversalAiClient = UniversalAiClient(),
-    private val aiCaller: (suspend (keyPool: List<ApiKeyConfig>, prompt: String) -> Result<Pair<String, ApiKeyConfig>>)? = null
+    private val aiCaller: (suspend (keyPool: List<ApiKeyConfig>, prompt: String) -> Result<Pair<String, ApiKeyConfig>>)? = null,
+    private val proxyClient: ManagedProxyClient = ManagedProxyClient()
 ) {
 
     companion object {
@@ -51,6 +57,28 @@ open class Round1Router(
         userPrompt: String,
         packagedContext: PackagedContext,
         keyPool: List<ApiKeyConfig>
+    ): Round1Decision = executeRoute(userPrompt, packagedContext, keyPool, null, null)
+
+    suspend fun routeWithProxy(
+        userPrompt: String,
+        packagedContext: PackagedContext,
+        keyPool: List<ApiKeyConfig>,
+        proxyConfig: ProxyExecutionConfig?,
+        proxyRoundContext: ProxyRoundContext?
+    ): Round1Decision {
+        return if (proxyConfig == null) {
+            route(userPrompt, packagedContext, keyPool)
+        } else {
+            executeRoute(userPrompt, packagedContext, keyPool, proxyConfig, proxyRoundContext)
+        }
+    }
+
+    private suspend fun executeRoute(
+        userPrompt: String,
+        packagedContext: PackagedContext,
+        keyPool: List<ApiKeyConfig>,
+        proxyConfig: ProxyExecutionConfig?,
+        proxyRoundContext: ProxyRoundContext?
     ): Round1Decision {
         val validCatalogIds = packagedContext.catalogItems.map { it.id }.toSet()
 
@@ -72,6 +100,21 @@ open class Round1Router(
         val rawResponse = try {
             val result = if (aiCaller != null) {
                 aiCaller.invoke(prioritizedKeyPool, promptForRouter)
+            } else if (proxyConfig != null) {
+                val roundCtx = proxyRoundContext ?: ProxyRoundContext()
+                val (turnId, round) = roundCtx.round1RequestArgs()
+                val res = withTimeoutOrNull(15_000L) {
+                    proxyClient.executeNonStream(
+                        config = proxyConfig,
+                        prompt = promptForRouter,
+                        turnId = turnId,
+                        round = round
+                    )
+                }
+                if (res?.isSuccess == true) {
+                    roundCtx.round1CommittedOnProxy = true
+                }
+                res
             } else {
                 withTimeoutOrNull(15_000L) {
                     aiClient.executeWithFailover(prioritizedKeyPool, promptForRouter)
@@ -83,11 +126,22 @@ open class Round1Router(
             } else if (result.isSuccess) {
                 result.getOrNull()?.first.orEmpty()
             } else {
-                val err = result.exceptionOrNull()?.message ?: "Unknown router failure"
+                val errThrowable = result.exceptionOrNull()
+                if (errThrowable is ProxyServiceException && (
+                        errThrowable.errorCode == ProxyErrorCode.ACCESS_CODE_REQUIRED ||
+                        errThrowable.errorCode == ProxyErrorCode.SERVICE_LOCKED ||
+                        errThrowable.errorCode == ProxyErrorCode.DAILY_QUOTA_EXCEEDED
+                    )
+                ) {
+                    throw errThrowable
+                }
+                val err = errThrowable?.message ?: "Unknown router failure"
                 Log.w(TAG, "Round 1 AI call failed: $err. Falling back to local heuristic...")
                 ""
             }
         } catch (e: CancellationException) {
+            throw e
+        } catch (e: ProxyServiceException) {
             throw e
         } catch (t: Throwable) {
             Log.e(TAG, "Round 1 unexpected error: ${t.message}", t)

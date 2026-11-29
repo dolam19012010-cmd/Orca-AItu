@@ -9,6 +9,9 @@ import com.csorca.orcaaitu.data.local.getBestSummaryForSession
 import com.csorca.orcaaitu.data.preferences.SummarySessionConfig
 import com.csorca.orcaaitu.data.preferences.UserPreferences
 import com.csorca.orcaaitu.data.remote.ApiKeyConfig
+import com.csorca.orcaaitu.data.remote.ProxyErrorCode
+import com.csorca.orcaaitu.data.remote.ProxyRoundContext
+import com.csorca.orcaaitu.data.remote.ProxyServiceException
 import com.csorca.orcaaitu.data.remote.UniversalAiClient
 import com.csorca.orcaaitu.domain.ai.SequentialAiQueue
 import com.csorca.orcaaitu.domain.alarm.SystemAlarmHelper
@@ -96,13 +99,25 @@ object LiveAiChatHelper {
         val noteRepo = SharedNoteRepositoryImpl(db.sharedNoteDao())
         val notifDao = db.notificationDao()
         val universalClient = UniversalAiClient()
-        val keyPool = prefs.getKeyPool().filter { it.isEnabled && it.rawKey.isNotBlank() }
-        val resolvedKeys = SequentialAiQueue.resolveKeysForSession(session, keyPool)
-        if (resolvedKeys.isEmpty()) {
+        val isManagedCodeMode = prefs.isManagedCodeMode()
+        val proxyConfig = if (isManagedCodeMode) prefs.getProxyExecutionConfig() else null
+        if (isManagedCodeMode && proxyConfig == null) {
+            return@withContext Result.failure(
+                ProxyServiceException(
+                    errorCode = ProxyErrorCode.ACCESS_CODE_REQUIRED,
+                    httpStatus = 403,
+                    serverMessage = "Chưa nhập Mã truy cập Key sẵn! Vui lòng vào Cài đặt -> Cấu hình API Key để nhập Code."
+                )
+            )
+        }
+        val keyPool = if (!isManagedCodeMode) prefs.getKeyPool().filter { it.isEnabled && it.rawKey.isNotBlank() } else emptyList()
+        val resolvedKeys = if (!isManagedCodeMode) SequentialAiQueue.resolveKeysForSession(session, keyPool) else emptyList()
+        if (!isManagedCodeMode && resolvedKeys.isEmpty()) {
             return@withContext Result.failure(
                 IllegalArgumentException("Chưa cấu hình API Key nào! Vui lòng vào Cài đặt để thêm API Key.")
             )
         }
+        val proxyRoundContext = if (proxyConfig != null) ProxyRoundContext() else null
 
         // 1. Purge old notifications (>24h) and fetch up to 300 messages so high-volume chats never starve quiet VIP sessions
         val cutoff24h = System.currentTimeMillis() - (24 * 60 * 60 * 1000L)
@@ -154,7 +169,19 @@ object LiveAiChatHelper {
         // Round 1: Round1Router
         // =========================================================================
         val router = Round1Router(universalClient)
-        val routerDecision = router.route(effectiveInstruction, packagedContext, resolvedKeys)
+        val routerDecision = try {
+            router.routeWithProxy(
+                userPrompt = effectiveInstruction,
+                packagedContext = packagedContext,
+                keyPool = resolvedKeys,
+                proxyConfig = proxyConfig,
+                proxyRoundContext = proxyRoundContext
+            )
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: ProxyServiceException) {
+            return@withContext Result.failure(e)
+        }
 
         // =========================================================================
         // Delete Spam Tickets detected in Round 1
@@ -258,7 +285,15 @@ object LiveAiChatHelper {
         // Execution: SequentialAiQueue (FIFO with session key priorities)
         // =========================================================================
         onStatusUpdate?.invoke("⚡ Đang tổng hợp phiên '${session.name}' (${filteredSessionNotifications.size} tin)...")
-        val result = SequentialAiQueue.execute(context, session, prompt, onTokenDelta, onStatusUpdate)
+        val result = SequentialAiQueue.execute(
+            context = context,
+            session = session,
+            prompt = prompt,
+            onTokenDelta = onTokenDelta,
+            onStatusUpdate = onStatusUpdate,
+            proxyConfig = proxyConfig,
+            proxyRoundContext = proxyRoundContext
+        )
 
         if (result.isSuccess) {
             val (rawAiOutput, usedKey) = result.getOrThrow()

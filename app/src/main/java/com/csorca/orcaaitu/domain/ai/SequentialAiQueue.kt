@@ -5,6 +5,10 @@ import android.util.Log
 import com.csorca.orcaaitu.data.preferences.SummarySessionConfig
 import com.csorca.orcaaitu.data.preferences.UserPreferences
 import com.csorca.orcaaitu.data.remote.ApiKeyConfig
+import com.csorca.orcaaitu.data.remote.ManagedProxyClient
+import com.csorca.orcaaitu.data.remote.ProxyExecutionConfig
+import com.csorca.orcaaitu.data.remote.ProxyRoundContext
+import com.csorca.orcaaitu.data.remote.ProxyServiceException
 import com.csorca.orcaaitu.data.remote.RateLimitDetector
 import com.csorca.orcaaitu.data.remote.StreamUiEvent
 import com.csorca.orcaaitu.data.remote.StreamingAiClient
@@ -27,6 +31,7 @@ object SequentialAiQueue {
 
     private val executionMutex = Mutex()
     private val client = UniversalAiClient()
+    private val proxyClient = ManagedProxyClient()
 
     /**
      * Enqueues an AI summary request for a given session and waits for its sequential execution.
@@ -38,14 +43,21 @@ object SequentialAiQueue {
         session: SummarySessionConfig,
         prompt: String,
         onTokenDelta: ((String) -> Unit)? = null,
-        onStatusUpdate: ((String) -> Unit)? = null
+        onStatusUpdate: ((String) -> Unit)? = null,
+        proxyConfig: ProxyExecutionConfig? = null,
+        proxyRoundContext: ProxyRoundContext? = null
     ): Result<Pair<String, ApiKeyConfig>> {
         val userPrefs = UserPreferences.getInstance(context)
+        val effectiveProxyConfig = proxyConfig ?: if (userPrefs.isManagedCodeMode()) userPrefs.getProxyExecutionConfig() else null
         val globalKeyPool = userPrefs.getKeyPool()
 
-        // 1. Resolve prioritized keys for this session
-        val resolvedKeys = resolveKeysForSession(session, globalKeyPool)
-        if (resolvedKeys.none { it.isEnabled && it.rawKey.isNotBlank() }) {
+        // 1. Resolve prioritized keys for this session unless executing via Managed Code Proxy
+        val resolvedKeys = if (effectiveProxyConfig == null) {
+            resolveKeysForSession(session, globalKeyPool)
+        } else {
+            emptyList()
+        }
+        if (effectiveProxyConfig == null && resolvedKeys.none { it.isEnabled && it.rawKey.isNotBlank() }) {
             return Result.failure(
                 IllegalArgumentException("Chưa cấu hình API Key nào hoặc các Key đang bị vô hiệu hóa trong Key Pool.")
             )
@@ -56,8 +68,60 @@ object SequentialAiQueue {
 
         // 2. Acquire execution lock sequentially (Strict FIFO)
         return executionMutex.withLock {
-            Log.i(TAG, "[AI Queue Running] Session: '${session.name}' acquired execution lock. Resolved keys: ${resolvedKeys.size}")
+            Log.i(TAG, "[AI Queue Running] Session: '${session.name}' acquired execution lock. ProxyMode=${effectiveProxyConfig != null}, Resolved keys: ${resolvedKeys.size}")
             try {
+                if (effectiveProxyConfig != null) {
+                    val (turnId, round) = proxyRoundContext?.resolveRound2Args()
+                        ?: (java.util.UUID.randomUUID().toString() to "direct")
+                    val thinkingLevel = userPrefs.getAssistantThinkingLevel()
+                    if (onTokenDelta != null) {
+                        val rawContentAcc = StringBuilder()
+                        var usedKeyConfig: ApiKeyConfig? = null
+                        var completedFullContent = ""
+
+                        proxyClient.streamChat(
+                            config = effectiveProxyConfig,
+                            prompt = prompt,
+                            thinkingLevel = thinkingLevel,
+                            turnId = turnId,
+                            round = round
+                        ).collect { event ->
+                            when (event) {
+                                is StreamUiEvent.ContentDelta -> {
+                                    rawContentAcc.append(event.text)
+                                    onTokenDelta(event.text)
+                                }
+                                is StreamUiEvent.Complete -> {
+                                    usedKeyConfig = event.usedKey
+                                    completedFullContent = event.fullContent
+                                }
+                                is StreamUiEvent.Error -> throw event.throwable
+                                else -> {}
+                            }
+                        }
+
+                        val finalOutput = completedFullContent.ifBlank { rawContentAcc.toString() }
+                        if (finalOutput.isBlank()) {
+                            throw java.io.IOException("AI trả về nội dung rỗng")
+                        }
+                        val finalUsedKey = usedKeyConfig ?: ApiKeyConfig(
+                            provider = com.csorca.orcaaitu.data.remote.AiProviderType.OPENROUTER,
+                            rawKey = "managed-code-proxy",
+                            modelName = "cloud-proxy",
+                            endpointUrl = ManagedProxyClient.DEFAULT_PROXY_BASE_URL
+                        )
+                        return@withLock Result.success(Pair(finalOutput, finalUsedKey))
+                    } else {
+                        return@withLock proxyClient.executeNonStream(
+                            config = effectiveProxyConfig,
+                            prompt = prompt,
+                            thinkingLevel = thinkingLevel,
+                            turnId = turnId,
+                            round = round
+                        )
+                    }
+                }
+
                 if (onTokenDelta != null) {
                     val streamingClient = StreamingAiClient()
                     val thinkingLevel = userPrefs.getAssistantThinkingLevel()

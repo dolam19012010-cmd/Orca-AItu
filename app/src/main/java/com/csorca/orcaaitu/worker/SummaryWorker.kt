@@ -48,6 +48,11 @@ class SummaryWorker(
 
         val database = AppDatabase.getDatabase(applicationContext)
         val preferences = UserPreferences.getInstance(applicationContext)
+        if (preferences.isManagedCodeMode()) {
+            Log.i(TAG, "Đang dùng chế độ Key sẵn (Code) — bỏ qua tóm tắt chạy nền tự động để bảo vệ hạn mức lượt/ngày.")
+            rescheduleNextOccurrenceIfNeeded()
+            return Result.success()
+        }
         val keyPool = preferences.getKeyPool().filter { it.isEnabled && it.rawKey.isNotBlank() }
 
         Log.i(TAG, "SummaryWorker bắt đầu thực thi tác vụ tóm tắt [${nominalShiftTag ?: "Thủ công"}]...")

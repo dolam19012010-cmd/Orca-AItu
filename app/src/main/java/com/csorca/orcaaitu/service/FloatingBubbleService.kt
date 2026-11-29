@@ -96,6 +96,8 @@ import com.csorca.orcaaitu.data.local.SmartAlarmStatus
 import com.csorca.orcaaitu.data.local.getBestSummaryForSession
 import com.csorca.orcaaitu.data.preferences.AssistantThinkingLevel
 import com.csorca.orcaaitu.data.preferences.UserPreferences
+import com.csorca.orcaaitu.data.remote.ProxyErrorCode
+import com.csorca.orcaaitu.data.remote.ProxyServiceException
 import com.csorca.orcaaitu.data.remote.RateLimitDetector
 import com.csorca.orcaaitu.domain.LiveAiChatHelper
 import com.csorca.orcaaitu.domain.alarm.AlarmCascadeMode
@@ -3672,6 +3674,45 @@ class FloatingBubbleService : Service() {
                     Pair("No network connection", "Device is offline. Tap to retry.")
                 } else {
                     Pair("Mất kết nối mạng", "Thiết bị chưa có kết nối Internet. Chạm để thử lại.")
+                }
+            }
+
+            // 1b. Managed Proxy Code / Service Gate errors (must precede RateLimitDetector)
+            var proxyCause: Throwable? = t
+            var depth = 0
+            while (proxyCause != null && proxyCause !is ProxyServiceException && depth < 10) {
+                proxyCause = proxyCause.cause
+                depth++
+            }
+            if (proxyCause is ProxyServiceException) {
+                return when (proxyCause.errorCode) {
+                    ProxyErrorCode.ACCESS_CODE_REQUIRED -> if (isEn) {
+                        Pair("Access Code Required / Expired", "Access code is invalid or expired. Please enter a new code in Settings.")
+                    } else {
+                        Pair("Mã Key sẵn chưa hợp lệ", proxyCause.message ?: "Mã truy cập không đúng hoặc đã hết hiệu lực. Vui lòng cập nhật trong Cài đặt.")
+                    }
+                    ProxyErrorCode.SERVICE_LOCKED -> if (isEn) {
+                        Pair("Managed Service Paused", proxyCause.serverMessage.ifBlank { "Trial service is currently paused. Try again later or add your own API key." })
+                    } else {
+                        Pair("Key sẵn đang tạm đóng", proxyCause.serverMessage.ifBlank { "Hệ thống dùng thử đang tạm đóng, vui lòng quay lại sau hoặc tự nhập Key riêng." })
+                    }
+                    ProxyErrorCode.DAILY_QUOTA_EXCEEDED -> if (isEn) {
+                        val resetAt = proxyCause.quotaSnapshot?.resetAt?.ifBlank { null } ?: "00:00 (UTC+7)"
+                        val limit = proxyCause.quotaSnapshot?.limit ?: 7
+                        Pair("Daily Trial Quota Reached", "Used $limit/$limit turns today (resets at $resetAt). You can add your own API key in Settings.")
+                    } else {
+                        Pair("Hết lượt Key sẵn hôm nay", proxyCause.message ?: "Đã dùng hết lượt hôm nay (làm mới lúc 00:00 UTC+7). Bạn có thể tự nhập API Key riêng trong Cài đặt.")
+                    }
+                    ProxyErrorCode.UPSTREAM_ERROR -> if (isEn) {
+                        Pair("Cloud AI Temporarily Busy", "Upstream AI is busy. Your turn was refunded automatically — tap to retry.")
+                    } else {
+                        Pair("Máy chủ AI tạm bận", "Đã tự động hoàn lượt, chạm để thử lại.")
+                    }
+                    else -> if (isEn) {
+                        Pair("Proxy Error", proxyCause.serverMessage.ifBlank { "Could not reach Managed Key service (HTTP ${proxyCause.httpStatus})." })
+                    } else {
+                        Pair("Lỗi Key sẵn", proxyCause.message ?: "Không thể kết nối máy chủ Key sẵn.")
+                    }
                 }
             }
 

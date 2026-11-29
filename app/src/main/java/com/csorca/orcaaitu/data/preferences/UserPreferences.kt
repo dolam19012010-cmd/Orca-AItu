@@ -5,7 +5,10 @@ import android.content.SharedPreferences
 import com.google.gson.Gson
 import com.google.gson.GsonBuilder
 import com.google.gson.reflect.TypeToken
+import com.csorca.orcaaitu.data.remote.AiKeySourceMode
 import com.csorca.orcaaitu.data.remote.ApiKeyConfig
+import com.csorca.orcaaitu.data.remote.ProxyExecutionConfig
+import com.csorca.orcaaitu.data.remote.ProxyQuotaSnapshot
 import com.csorca.orcaaitu.domain.alarm.SystemAlarmHelper
 import com.csorca.orcaaitu.domain.prompt.AiLanguage
 import com.csorca.orcaaitu.domain.prompt.PromptPersona
@@ -72,6 +75,17 @@ class UserPreferences private constructor(context: Context) {
 
     private val _keyPoolFlow = MutableStateFlow(loadKeyPool())
     val keyPoolFlow: StateFlow<List<ApiKeyConfig>> = _keyPoolFlow.asStateFlow()
+
+    private val _aiSourceModeFlow = MutableStateFlow(getAiSourceMode())
+    val aiSourceModeFlow: StateFlow<AiKeySourceMode> = _aiSourceModeFlow.asStateFlow()
+
+    private val _proxyAccessCodeFlow = MutableStateFlow(getProxyAccessCode())
+    val proxyAccessCodeFlow: StateFlow<String> = _proxyAccessCodeFlow.asStateFlow()
+
+    private val _proxyQuotaFlow = MutableStateFlow(loadCachedProxyQuota())
+    val proxyQuotaFlow: StateFlow<ProxyQuotaSnapshot?> = _proxyQuotaFlow.asStateFlow()
+
+    private val proxyClientIdLock = Any()
 
     private val _zaloEnabledFlow = MutableStateFlow(isZaloEnabled())
     val zaloEnabledFlow: StateFlow<Boolean> = _zaloEnabledFlow.asStateFlow()
@@ -219,6 +233,119 @@ class UserPreferences private constructor(context: Context) {
             if (it.id == id) it.copy(isEnabled = enabled) else it
         }
         saveKeyPool(currentList)
+    }
+
+    fun getAiSourceMode(): AiKeySourceMode {
+        val raw = try {
+            prefs.getString(KEY_AI_SOURCE_MODE, AiKeySourceMode.CUSTOM_KEYS.code)
+        } catch (_: Throwable) {
+            null
+        }
+        return AiKeySourceMode.fromCode(raw)
+    }
+
+    fun setAiSourceMode(mode: AiKeySourceMode) {
+        try {
+            prefs.edit().putString(KEY_AI_SOURCE_MODE, mode.code).apply()
+            _aiSourceModeFlow.value = mode
+        } catch (e: Throwable) {
+            android.util.Log.e("UserPreferences", "Lỗi setAiSourceMode: ${e.message}")
+        }
+    }
+
+    fun isManagedCodeMode(): Boolean = getAiSourceMode() == AiKeySourceMode.MANAGED_CODE
+
+    fun getProxyAccessCode(): String = try {
+        prefs.getString(KEY_PROXY_ACCESS_CODE, "")?.trim().orEmpty()
+    } catch (_: Throwable) {
+        ""
+    }
+
+    fun setProxyAccessCode(code: String) {
+        val previous = getProxyAccessCode()
+        val trimmed = code.trim()
+        try {
+            prefs.edit().putString(KEY_PROXY_ACCESS_CODE, trimmed).apply()
+            _proxyAccessCodeFlow.value = trimmed
+            if (trimmed.isEmpty() || trimmed != previous) {
+                updateProxyQuotaSnapshot(null)
+            }
+        } catch (e: Throwable) {
+            android.util.Log.e("UserPreferences", "Lỗi setProxyAccessCode: ${e.message}")
+        }
+    }
+
+    fun getOrCreateProxyClientId(): String = synchronized(proxyClientIdLock) {
+        val existing = try {
+            prefs.getString(KEY_PROXY_CLIENT_ID, null)?.trim()
+        } catch (_: Throwable) {
+            null
+        }
+        if (!existing.isNullOrBlank() && existing.length >= 12) {
+            return@synchronized existing
+        }
+        val created = java.util.UUID.randomUUID().toString()
+        try {
+            prefs.edit().putString(KEY_PROXY_CLIENT_ID, created).apply()
+        } catch (e: Throwable) {
+            android.util.Log.e("UserPreferences", "Lỗi lưu proxy client ID: ${e.message}")
+        }
+        created
+    }
+
+    private fun loadCachedProxyQuota(): ProxyQuotaSnapshot? {
+        return try {
+            val json = prefs.getString(KEY_PROXY_QUOTA_CACHE, null)
+            if (json.isNullOrBlank()) null else gson.fromJson(json, ProxyQuotaSnapshot::class.java)
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
+    fun updateProxyQuotaSnapshot(snapshot: ProxyQuotaSnapshot?) {
+        _proxyQuotaFlow.value = snapshot
+        try {
+            val editor = prefs.edit()
+            if (snapshot == null) {
+                editor.remove(KEY_PROXY_QUOTA_CACHE)
+            } else {
+                editor.putString(KEY_PROXY_QUOTA_CACHE, gson.toJson(snapshot))
+            }
+            editor.apply()
+        } catch (e: Throwable) {
+            android.util.Log.e("UserPreferences", "Lỗi lưu proxy quota: ${e.message}")
+        }
+    }
+
+    fun markProxyGateRejected(serviceOpen: Boolean, accessCodeValid: Boolean, lockMessage: String) {
+        val current = _proxyQuotaFlow.value
+        val updated = ProxyQuotaSnapshot(
+            used = current?.used ?: 0,
+            reserved = current?.reserved ?: 0,
+            limit = current?.limit ?: 7,
+            remaining = current?.remaining ?: 7,
+            resetAt = current?.resetAt ?: "00:00 (UTC+7)",
+            allowed = false,
+            serviceOpen = serviceOpen,
+            accessCodeRequired = true,
+            accessCodeValid = accessCodeValid,
+            lockMessage = lockMessage
+        )
+        updateProxyQuotaSnapshot(updated)
+    }
+
+    fun getProxyExecutionConfig(): ProxyExecutionConfig? {
+        if (!isManagedCodeMode()) return null
+        val code = getProxyAccessCode()
+        if (code.isBlank()) return null
+        return ProxyExecutionConfig(
+            accessCode = code,
+            clientId = getOrCreateProxyClientId(),
+            onQuotaUpdated = { snapshot -> updateProxyQuotaSnapshot(snapshot) },
+            onGateRejected = { serviceOpen, valid, lockMsg ->
+                markProxyGateRejected(serviceOpen, valid, lockMsg)
+            }
+        )
     }
 
     fun getCustomFixedContext(): String = try {
@@ -985,6 +1112,10 @@ class UserPreferences private constructor(context: Context) {
         private const val KEY_PINNED_TASKS = "key_pinned_tasks"
         private const val KEY_ASSISTANT_THINKING_LEVEL = "key_assistant_thinking_level"
         private const val KEY_CONTEXTUAL_MEMORY_ENABLED = "key_contextual_memory_enabled"
+        private const val KEY_AI_SOURCE_MODE = "key_ai_source_mode"
+        private const val KEY_PROXY_ACCESS_CODE = "key_proxy_access_code"
+        private const val KEY_PROXY_CLIENT_ID = "key_proxy_client_id"
+        private const val KEY_PROXY_QUOTA_CACHE = "key_proxy_quota_cache"
 
         const val PACKAGE_ZALO = "com.zing.zalo"
         const val PACKAGE_TELEGRAM = "org.telegram.messenger"

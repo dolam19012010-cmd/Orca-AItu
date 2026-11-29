@@ -14,6 +14,11 @@ import com.csorca.orcaaitu.data.preferences.UserPreferences
 import com.csorca.orcaaitu.domain.ai.SequentialAiQueue
 import com.csorca.orcaaitu.domain.prompt.PromptPersona
 import com.csorca.orcaaitu.data.remote.ApiKeyConfig
+import com.csorca.orcaaitu.data.remote.ManagedProxyClient
+import com.csorca.orcaaitu.data.remote.ProxyErrorCode
+import com.csorca.orcaaitu.data.remote.ProxyExecutionConfig
+import com.csorca.orcaaitu.data.remote.ProxyRoundContext
+import com.csorca.orcaaitu.data.remote.ProxyServiceException
 import com.csorca.orcaaitu.data.remote.StreamUiEvent
 import com.csorca.orcaaitu.data.remote.StreamingAiClient
 import com.csorca.orcaaitu.data.remote.UniversalAiClient
@@ -59,7 +64,10 @@ class AssistantPipeline(
     private val keyPoolProvider: () -> List<ApiKeyConfig>,
     private val thinkingLevelProvider: (() -> AssistantThinkingLevel)? = null,
     private val personaProvider: (() -> PromptPersona)? = null,
-    private val sessionProvider: (() -> String)? = null
+    private val sessionProvider: (() -> String)? = null,
+    private val proxyModeProvider: (() -> Boolean)? = null,
+    private val proxyConfigProvider: (() -> ProxyExecutionConfig?)? = null,
+    private val managedProxyClient: ManagedProxyClient = ManagedProxyClient()
 ) {
 
     private val activeNotificationDao: NotificationDao?
@@ -118,7 +126,9 @@ class AssistantPipeline(
                 keyPoolProvider = { userPrefs.getKeyPool() },
                 thinkingLevelProvider = { userPrefs.getAssistantThinkingLevel() },
                 personaProvider = { userPrefs.getPromptPersona() },
-                sessionProvider = { userPrefs.getSelectedSessionId() }
+                sessionProvider = { userPrefs.getSelectedSessionId() },
+                proxyModeProvider = { userPrefs.isManagedCodeMode() },
+                proxyConfigProvider = { userPrefs.getProxyExecutionConfig() }
             )
         }
 
@@ -156,8 +166,28 @@ class AssistantPipeline(
             return@flow
         }
 
-        val keyPool = keyPoolProvider().filter { it.isEnabled && it.rawKey.isNotBlank() }
-        if (keyPool.isEmpty()) {
+        val isManagedCodeMode = proxyModeProvider?.invoke() == true
+        val proxyConfig = if (isManagedCodeMode) proxyConfigProvider?.invoke() else null
+        if (isManagedCodeMode && proxyConfig == null) {
+            emit(
+                AssistantUiState(
+                    step = AssistantStep.ERROR,
+                    errorMessage = ProxyServiceException(
+                        errorCode = ProxyErrorCode.ACCESS_CODE_REQUIRED,
+                        httpStatus = 403,
+                        serverMessage = "Chưa nhập Mã truy cập Key sẵn! Vui lòng vào Cài đặt để nhập Code."
+                    ).message
+                )
+            )
+            return@flow
+        }
+
+        val keyPool = if (!isManagedCodeMode) {
+            keyPoolProvider().filter { it.isEnabled && it.rawKey.isNotBlank() }
+        } else {
+            emptyList()
+        }
+        if (!isManagedCodeMode && keyPool.isEmpty()) {
             emit(
                 AssistantUiState(
                     step = AssistantStep.ERROR,
@@ -166,6 +196,7 @@ class AssistantPipeline(
             )
             return@flow
         }
+        val proxyRoundContext = if (proxyConfig != null) ProxyRoundContext() else null
 
         try {
             val userPrefs = context?.let {
@@ -232,7 +263,13 @@ class AssistantPipeline(
                     stepDescription = "Đang lọc ghi chú và tin nhắn..."
                 )
             )
-            val routerDecision = round1Router.route(userPrompt, packagedContext, activeKeyPool)
+            val routerDecision = round1Router.routeWithProxy(
+                userPrompt = userPrompt,
+                packagedContext = packagedContext,
+                keyPool = activeKeyPool,
+                proxyConfig = proxyConfig,
+                proxyRoundContext = proxyRoundContext
+            )
 
             // =========================================================================
             // Xử lý xóa tin nhắn rác (Spam Deletion) phát hiện từ Vòng 1
@@ -328,12 +365,25 @@ class AssistantPipeline(
                 }
                 ?: AssistantThinkingLevel.BALANCED
 
-            val streamFlow = streamingAiClient.streamWithSpikeRacing(
-                keyPool = activeKeyPool,
-                prompt = retrievedContext.assembledRound2Prompt,
-                systemInstruction = retrievedContext.systemInstruction,
-                thinkingLevel = thinkingLevel
-            )
+            val streamFlow = if (proxyConfig != null) {
+                val (turnId, round) = proxyRoundContext?.resolveRound2Args()
+                    ?: (java.util.UUID.randomUUID().toString() to "direct")
+                managedProxyClient.streamChat(
+                    config = proxyConfig,
+                    prompt = retrievedContext.assembledRound2Prompt,
+                    systemInstruction = retrievedContext.systemInstruction,
+                    thinkingLevel = thinkingLevel,
+                    turnId = turnId,
+                    round = round
+                )
+            } else {
+                streamingAiClient.streamWithSpikeRacing(
+                    keyPool = activeKeyPool,
+                    prompt = retrievedContext.assembledRound2Prompt,
+                    systemInstruction = retrievedContext.systemInstruction,
+                    thinkingLevel = thinkingLevel
+                )
+            }
 
             streamFlow.collect { event ->
                 when (event) {

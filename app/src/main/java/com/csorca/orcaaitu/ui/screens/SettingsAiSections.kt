@@ -71,8 +71,10 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.csorca.orcaaitu.data.remote.AiKeySourceMode
 import com.csorca.orcaaitu.data.remote.ApiKeyConfig
 import com.csorca.orcaaitu.data.remote.KeyTestReport
+import com.csorca.orcaaitu.data.remote.ProxyQuotaSnapshot
 import com.csorca.orcaaitu.domain.prompt.PromptPersona
 import com.csorca.orcaaitu.ui.theme.AccentCyan
 import com.csorca.orcaaitu.ui.theme.AccentEmerald
@@ -88,6 +90,267 @@ import com.csorca.orcaaitu.ui.theme.SurfaceVariantDark
 import com.csorca.orcaaitu.ui.theme.TextMutedDark
 import com.csorca.orcaaitu.ui.theme.TextPrimaryDark
 import com.csorca.orcaaitu.ui.theme.TextSecondaryDark
+
+@Composable
+internal fun AiKeyConfigurationSection(
+    aiSourceMode: AiKeySourceMode,
+    isEnUi: Boolean,
+    onSelectMode: (AiKeySourceMode) -> Unit,
+    savedAccessCode: String,
+    proxyQuota: ProxyQuotaSnapshot?,
+    isCheckingCode: Boolean,
+    onVerifyAndSaveCode: (String) -> Unit,
+    onClearCode: () -> Unit,
+    keyPool: List<ApiKeyConfig>,
+    isCheckingKeys: Boolean,
+    onToggleKey: (String, Boolean) -> Unit,
+    onDeleteKey: (String) -> Unit,
+    onEditKeyModel: (ApiKeyConfig) -> Unit,
+    onAddKey: (String, String) -> Boolean,
+    onTestAllKeys: () -> Unit
+) {
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        // 2-Option AI Source Selector
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(SurfaceVariantDark.copy(alpha = 0.45f), RoundedCornerShape(12.dp))
+                .border(1.dp, GlassBorder, RoundedCornerShape(12.dp))
+                .padding(4.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            AiModeChip(
+                label = if (isEnUi) "Own Key (BYOK)" else "Tự nhập Key riêng",
+                selected = aiSourceMode == AiKeySourceMode.CUSTOM_KEYS,
+                onClick = { onSelectMode(AiKeySourceMode.CUSTOM_KEYS) },
+                modifier = Modifier.weight(1f)
+            )
+            AiModeChip(
+                label = if (isEnUi) "Preset Key (Code)" else "Key sẵn (Cần Code)",
+                selected = aiSourceMode == AiKeySourceMode.MANAGED_CODE,
+                onClick = { onSelectMode(AiKeySourceMode.MANAGED_CODE) },
+                modifier = Modifier.weight(1f)
+            )
+        }
+
+        if (aiSourceMode == AiKeySourceMode.CUSTOM_KEYS) {
+            MultiKeyPoolSection(
+                keyPool = keyPool,
+                isCheckingKeys = isCheckingKeys,
+                onToggleKey = onToggleKey,
+                onDeleteKey = onDeleteKey,
+                onEditKeyModel = onEditKeyModel,
+                onAddKey = onAddKey,
+                onTestAllKeys = onTestAllKeys
+            )
+        } else {
+            ManagedCodeKeyPanel(
+                isEnUi = isEnUi,
+                savedAccessCode = savedAccessCode,
+                proxyQuota = proxyQuota,
+                isCheckingCode = isCheckingCode,
+                onVerifyAndSaveCode = onVerifyAndSaveCode,
+                onClearCode = onClearCode
+            )
+        }
+    }
+}
+
+@Composable
+private fun AiModeChip(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Box(
+        modifier = modifier
+            .clip(RoundedCornerShape(9.dp))
+            .background(
+                if (selected) PrimaryIndigo.copy(alpha = 0.22f) else Color.Transparent
+            )
+            .border(
+                width = 1.dp,
+                color = if (selected) PrimaryIndigo.copy(alpha = 0.65f) else Color.Transparent,
+                shape = RoundedCornerShape(9.dp)
+            )
+            .clickable(onClick = onClick)
+            .padding(vertical = 9.dp, horizontal = 8.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+            color = if (selected) AccentCyan else TextSecondaryDark,
+            maxLines = 1
+        )
+    }
+}
+
+@Composable
+private fun ManagedCodeKeyPanel(
+    isEnUi: Boolean,
+    savedAccessCode: String,
+    proxyQuota: ProxyQuotaSnapshot?,
+    isCheckingCode: Boolean,
+    onVerifyAndSaveCode: (String) -> Unit,
+    onClearCode: () -> Unit
+) {
+    val focusManager = LocalFocusManager.current
+    var codeInput by remember(savedAccessCode) { mutableStateOf(savedAccessCode) }
+    var isCodeVisible by remember { mutableStateOf(false) }
+
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Text(
+            text = if (isEnUi) {
+                "Use managed server keys via an issued Access Code. Administrators can rotate codes or pause service anytime."
+            } else {
+                "Sử dụng nguồn AI sẵn trên máy chủ bằng Mã truy cập được phát hành theo đợt. Quản trị viên có thể đổi mã hoặc bật/tắt dịch vụ bất cứ lúc nào."
+            },
+            style = MaterialTheme.typography.bodySmall,
+            color = TextSecondaryDark
+        )
+
+        // Status Card
+        val (statusText, statusColor) = when {
+            isCheckingCode -> (if (isEnUi) "Checking access code with server..." else "Đang kiểm tra mã với máy chủ...") to AccentCyan
+            savedAccessCode.isBlank() -> (if (isEnUi) "No access code entered yet." else "Chưa nhập mã truy cập.") to TextMutedDark
+            proxyQuota == null -> (if (isEnUi) "Code saved. Tap 'Verify & Activate' to check quota." else "Đã lưu mã. Bấm 'Kích hoạt & Kiểm tra' để xác thực.") to AccentCyan
+            !proxyQuota.serviceOpen -> proxyQuota.lockMessage.ifBlank {
+                if (isEnUi) "Managed service is currently paused." else "Hệ thống Key sẵn đang tạm đóng."
+            } to AccentRose
+            !proxyQuota.accessCodeValid -> (if (isEnUi) "Invalid or expired access code." else "Mã truy cập chưa đúng hoặc đã hết hiệu lực.") to AccentRose
+            else -> {
+                val msg = if (isEnUi) {
+                    "Active • ${proxyQuota.remaining}/${proxyQuota.limit} turns left today (Resets ${proxyQuota.resetAt})"
+                } else {
+                    "Đang hoạt động • Còn ${proxyQuota.remaining}/${proxyQuota.limit} lượt hôm nay (Làm mới ${proxyQuota.resetAt})"
+                }
+                msg to AccentEmerald
+            }
+        }
+
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(statusColor.copy(alpha = 0.1f), RoundedCornerShape(10.dp))
+                .border(1.dp, statusColor.copy(alpha = 0.35f), RoundedCornerShape(10.dp))
+                .padding(horizontal = 12.dp, vertical = 10.dp)
+        ) {
+            Text(
+                text = statusText,
+                style = MaterialTheme.typography.bodySmall,
+                color = statusColor,
+                fontWeight = FontWeight.SemiBold
+            )
+        }
+
+        OutlinedTextField(
+            value = codeInput,
+            onValueChange = { codeInput = it },
+            modifier = Modifier.fillMaxWidth(),
+            label = { Text(if (isEnUi) "Access Code" else "Nhập Mã truy cập (Code)") },
+            placeholder = { Text("ORCA2026...") },
+            singleLine = true,
+            visualTransformation = if (isCodeVisible) VisualTransformation.None else PasswordVisualTransformation(),
+            keyboardOptions = KeyboardOptions(
+                keyboardType = KeyboardType.Ascii,
+                imeAction = ImeAction.Done
+            ),
+            keyboardActions = KeyboardActions(
+                onDone = {
+                    focusManager.clearFocus()
+                    if (codeInput.isNotBlank() && !isCheckingCode) {
+                        onVerifyAndSaveCode(codeInput)
+                    }
+                }
+            ),
+            trailingIcon = {
+                IconButton(onClick = { isCodeVisible = !isCodeVisible }) {
+                    Icon(
+                        imageVector = if (isCodeVisible) Icons.Default.VisibilityOff else Icons.Default.Visibility,
+                        contentDescription = null,
+                        tint = TextSecondaryDark
+                    )
+                }
+            },
+            colors = OutlinedTextFieldDefaults.colors(
+                focusedBorderColor = PrimaryIndigo,
+                unfocusedBorderColor = CardBorder,
+                focusedTextColor = TextPrimaryDark,
+                unfocusedTextColor = TextPrimaryDark
+            )
+        )
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Button(
+                onClick = {
+                    focusManager.clearFocus()
+                    onVerifyAndSaveCode(codeInput)
+                },
+                modifier = Modifier.weight(1f),
+                enabled = codeInput.isNotBlank() && !isCheckingCode,
+                shape = RoundedCornerShape(10.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = PrimaryIndigo,
+                    contentColor = BackgroundDark
+                )
+            ) {
+                if (isCheckingCode) {
+                    CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = BackgroundDark)
+                } else {
+                    Icon(imageVector = Icons.Default.Check, contentDescription = null, tint = BackgroundDark, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = if (isEnUi) "Verify & Activate" else "Kích hoạt & Kiểm tra",
+                        color = BackgroundDark,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+
+            if (savedAccessCode.isNotBlank()) {
+                OutlinedButton(
+                    onClick = {
+                        codeInput = ""
+                        focusManager.clearFocus()
+                        onClearCode()
+                    },
+                    enabled = !isCheckingCode,
+                    shape = RoundedCornerShape(10.dp),
+                    border = BorderStroke(1.dp, AccentRose.copy(alpha = 0.5f)),
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = AccentRose)
+                ) {
+                    Text(
+                        text = if (isEnUi) "Clear" else "Xoá mã",
+                        color = AccentRose,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+            }
+        }
+
+        Text(
+            text = if (isEnUi) {
+                "Note: Background auto-summaries only run with Own Keys to preserve daily code turns."
+            } else {
+                "Lưu ý: Tự động tóm tắt chạy ngầm chỉ bật khi dùng Key riêng để giữ trọn lượt hỏi chủ động cho mã."
+            },
+            style = MaterialTheme.typography.labelSmall,
+            color = TextMutedDark
+        )
+    }
+}
 
 @Composable
 internal fun MultiKeyPoolSection(

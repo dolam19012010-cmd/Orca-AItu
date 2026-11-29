@@ -46,7 +46,7 @@ class DataLifecycleWorker(
                 val todaySummaries = database.summaryDao().getSummariesInRange(startOfDay, endOfDay)
                 val existingMemory = database.dailyMemoryDao().getMemoryByDate(todayStr)
 
-                if (todaySummaries.isNotEmpty() && existingMemory == null && keyPool.isNotEmpty()) {
+                if (todaySummaries.isNotEmpty() && existingMemory == null && !preferences.isManagedCodeMode() && keyPool.isNotEmpty()) {
                     val totalMessages = todaySummaries.sumOf { it.messageCount }
                     val combinedText = todaySummaries.joinToString("\n\n---\n\n") {
                         "【Ca: ${it.targetTimeSlot}】\n${it.summaryContent}"

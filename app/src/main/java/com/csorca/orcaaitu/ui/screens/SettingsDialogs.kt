@@ -69,6 +69,7 @@ import androidx.compose.ui.unit.sp
 import com.csorca.orcaaitu.data.preferences.UserPreferences
 import com.csorca.orcaaitu.data.remote.ApiKeyConfig
 import com.csorca.orcaaitu.data.remote.ApiDebugLogManager
+import com.csorca.orcaaitu.data.remote.ManagedProxyClient
 import com.csorca.orcaaitu.data.remote.UniversalAiClient
 import com.csorca.orcaaitu.ui.theme.AccentCyan
 import com.csorca.orcaaitu.ui.theme.AccentEmerald
@@ -578,16 +579,37 @@ internal fun ApiDebugConsoleDialog(
                             pingTestResult = null
                             scope.launch {
                                 try {
-                                    val client = UniversalAiClient()
-                                    val activeKeys = keyPool.filter { it.isEnabled && it.rawKey.isNotBlank() }
-                                    if (activeKeys.isEmpty()) {
-                                        pingTestResult = "⚠️ Chưa có API Key nào được kích hoạt trong cài đặt!"
-                                    } else {
-                                        val testRes = client.testSingleKey(activeKeys.first())
-                                        pingTestResult = if (testRes.isSuccess) {
-                                            "✓ Ping thành công [${testRes.config.provider.displayName} - ${testRes.config.modelName}]: ${testRes.latencyMs}ms\nPhản hồi: ${testRes.responsePreview}"
+                                    if (preferences.isManagedCodeMode()) {
+                                        val proxyCfg = preferences.getProxyExecutionConfig()
+                                        if (proxyCfg == null) {
+                                            pingTestResult = "⚠️ Đang chọn Key sẵn nhưng chưa nhập Mã truy cập!"
                                         } else {
-                                            "✗ Ping thất bại [${testRes.config.provider.displayName} - ${testRes.config.modelName}]: ${testRes.latencyMs}ms\nLỗi: ${testRes.errorMessage}"
+                                            val t0 = System.currentTimeMillis()
+                                            val quotaRes = ManagedProxyClient().fetchQuota(proxyCfg)
+                                            val elapsed = System.currentTimeMillis() - t0
+                                            pingTestResult = if (quotaRes.isSuccess) {
+                                                val s = quotaRes.getOrThrow()
+                                                when {
+                                                    !s.serviceOpen -> "✗ Dịch vụ Key sẵn đang đóng (${elapsed}ms): ${s.lockMessage}"
+                                                    !s.accessCodeValid -> "✗ Mã truy cập không hợp lệ (${elapsed}ms)"
+                                                    else -> "✓ Ping Key sẵn thành công (${elapsed}ms)\nCòn ${s.remaining}/${s.limit} lượt • Làm mới ${s.resetAt}"
+                                                }
+                                            } else {
+                                                "✗ Ping Key sẵn thất bại (${elapsed}ms): ${quotaRes.exceptionOrNull()?.message}"
+                                            }
+                                        }
+                                    } else {
+                                        val client = UniversalAiClient()
+                                        val activeKeys = keyPool.filter { it.isEnabled && it.rawKey.isNotBlank() }
+                                        if (activeKeys.isEmpty()) {
+                                            pingTestResult = "⚠️ Chưa có API Key nào được kích hoạt trong cài đặt!"
+                                        } else {
+                                            val testRes = client.testSingleKey(activeKeys.first())
+                                            pingTestResult = if (testRes.isSuccess) {
+                                                "✓ Ping thành công [${testRes.config.provider.displayName} - ${testRes.config.modelName}]: ${testRes.latencyMs}ms\nPhản hồi: ${testRes.responsePreview}"
+                                            } else {
+                                                "✗ Ping thất bại [${testRes.config.provider.displayName} - ${testRes.config.modelName}]: ${testRes.latencyMs}ms\nLỗi: ${testRes.errorMessage}"
+                                            }
                                         }
                                     }
                                 } catch (e: Throwable) {
