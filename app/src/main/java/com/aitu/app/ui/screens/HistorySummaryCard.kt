@@ -109,11 +109,14 @@ fun TwoPartSummaryCard(
         SystemAlarmHelper.buildNormalizedTitleMap(allAlarmMap.values)
     },
     pinnedTitles: Set<String> = emptySet(),
+    preParsed: ParsedSummary? = null,
     onCopy: (ParsedSummary) -> Unit
 ) {
     val context = LocalContext.current
     val prefs = remember { UserPreferences.getInstance(context) }
-    val parsed = remember(item.summaryContent) { SummaryParser.parse(item.summaryContent) }
+    val parsed = remember(preParsed, item.summaryContent) {
+        preParsed ?: SummaryParser.parse(item.summaryContent)
+    }
     var showRawText by remember { mutableStateOf(false) }
     var selectedTaskForAlarm by remember { mutableStateOf<TaskItem?>(null) }
     var taskToConfirmCancel by remember { mutableStateOf<Pair<TaskItem, String>?>(null) }

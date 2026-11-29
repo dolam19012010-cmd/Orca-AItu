@@ -7,11 +7,9 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -29,22 +27,31 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import com.aitu.app.ui.locale.AppStringsProvider
 import com.aitu.app.ui.locale.LocalAppStrings
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import com.aitu.app.data.preferences.UserPreferences
+import com.aitu.app.domain.voice.VoiceBriefingManager
 import com.aitu.app.service.FloatingBubbleService
 import com.aitu.app.service.OemSurvivalHelper
 import com.aitu.app.ui.components.AppWallpaperBackground
@@ -286,24 +293,59 @@ fun MainAppNavHost(
                         .padding(innerPadding),
                     color = Color.Transparent
                 ) {
-                    AnimatedContent(
-                        targetState = currentScreen,
-                        transitionSpec = {
-                            fadeIn(animationSpec = tween(220)) togetherWith fadeOut(animationSpec = tween(180))
-                        },
-                        label = "MainAppScreenTransition"
-                    ) { targetScreen ->
-                        when (targetScreen) {
-                            is Screen.History -> HistoryScreen()
-                            is Screen.Notes -> NotesScreen(
-                                initialOpenAssistant = pendingOpenNotesAssistant,
-                                onInitialAssistantConsumed = { pendingOpenNotesAssistant = false }
-                            )
-                            is Screen.Settings -> SettingsScreen(
-                                initialExpandedCategory = pendingSettingsCategory,
-                                onInitialCategoryConsumed = { pendingSettingsCategory = null }
-                            )
-                            is Screen.Dashboard -> HistoryScreen()
+                    val focusManager = LocalFocusManager.current
+                    var visitedRoutes by rememberSaveable { mutableStateOf(setOf(Screen.History.route)) }
+
+                    LaunchedEffect(currentScreen) {
+                        visitedRoutes = visitedRoutes + currentScreen.route
+                        focusManager.clearFocus()
+                        if (currentScreen != Screen.History) {
+                            VoiceBriefingManager.getInstance(context).stop()
+                        }
+                    }
+
+                    Box(modifier = Modifier.fillMaxSize()) {
+                        navItems.forEach { tabScreen ->
+                            key(tabScreen.route) {
+                                if (tabScreen.route in visitedRoutes || tabScreen == currentScreen) {
+                                    val isActive = tabScreen == currentScreen
+                                    val tabAlpha by animateFloatAsState(
+                                        targetValue = if (isActive) 1f else 0f,
+                                        animationSpec = tween(durationMillis = 150),
+                                        label = "TabAlpha_${tabScreen.route}"
+                                    )
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .zIndex(if (isActive) 1f else 0f)
+                                            .graphicsLayer { alpha = tabAlpha }
+                                            .focusProperties { canFocus = isActive }
+                                            .pointerInput(isActive) {
+                                                if (!isActive) {
+                                                    awaitPointerEventScope {
+                                                        while (true) {
+                                                            val event = awaitPointerEvent(PointerEventPass.Initial)
+                                                            event.changes.forEach { it.consume() }
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                    ) {
+                                        when (tabScreen) {
+                                            is Screen.History -> HistoryScreen()
+                                            is Screen.Notes -> NotesScreen(
+                                                initialOpenAssistant = pendingOpenNotesAssistant,
+                                                onInitialAssistantConsumed = { pendingOpenNotesAssistant = false }
+                                            )
+                                            is Screen.Settings -> SettingsScreen(
+                                                initialExpandedCategory = pendingSettingsCategory,
+                                                onInitialCategoryConsumed = { pendingSettingsCategory = null }
+                                            )
+                                            is Screen.Dashboard -> HistoryScreen()
+                                        }
+                                    }
+                                }
+                            }
                         }
                     }
                 }

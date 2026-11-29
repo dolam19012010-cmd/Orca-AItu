@@ -8,6 +8,8 @@ import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
 import android.hardware.SensorManager
 import android.os.Build
+import android.os.Handler
+import android.os.HandlerThread
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -302,8 +304,8 @@ private fun rememberGyroscopeTiltStates(enabled: Boolean): Pair<FloatState, Floa
                 currentTiltY += (targetY - currentTiltY) * 0.45f
 
                 // Dead-zone guard avoids invalidating GPU layer on micro-sensor noise at rest
-                if (kotlin.math.abs(currentTiltX - tiltXState.floatValue) > 0.001f ||
-                    kotlin.math.abs(currentTiltY - tiltYState.floatValue) > 0.001f
+                if (kotlin.math.abs(currentTiltX - tiltXState.floatValue) > 0.008f ||
+                    kotlin.math.abs(currentTiltY - tiltYState.floatValue) > 0.008f
                 ) {
                     tiltXState.floatValue = currentTiltX
                     tiltYState.floatValue = currentTiltY
@@ -313,10 +315,17 @@ private fun rememberGyroscopeTiltStates(enabled: Boolean): Pair<FloatState, Floa
             override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {}
         }
 
-        sensorManager?.registerListener(listener, rotationSensor, SensorManager.SENSOR_DELAY_UI)
+        if (sensorManager == null || rotationSensor == null) {
+            return@DisposableEffect onDispose {}
+        }
+
+        val sensorThread = HandlerThread("AituWallpaperSensor").apply { start() }
+        val sensorHandler = Handler(sensorThread.looper)
+        sensorManager.registerListener(listener, rotationSensor, SensorManager.SENSOR_DELAY_UI, sensorHandler)
 
         onDispose {
-            sensorManager?.unregisterListener(listener)
+            sensorManager.unregisterListener(listener)
+            sensorThread.quitSafely()
         }
     }
 

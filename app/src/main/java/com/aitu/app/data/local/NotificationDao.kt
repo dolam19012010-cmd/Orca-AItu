@@ -89,6 +89,9 @@ interface NotificationDao {
     @Query("SELECT * FROM notifications ORDER BY timestamp DESC LIMIT 100")
     fun getRecentNotificationsFlow(): Flow<List<NotificationEntity>>
 
+    @Query("SELECT COUNT(*) FROM (SELECT id FROM notifications ORDER BY timestamp DESC LIMIT 100)")
+    fun getRecentNotificationsCountFlow(): Flow<Int>
+
     @Query("SELECT * FROM notifications ORDER BY timestamp DESC LIMIT :limit")
     suspend fun getRecentNotifications(limit: Int = 50): List<NotificationEntity>
 

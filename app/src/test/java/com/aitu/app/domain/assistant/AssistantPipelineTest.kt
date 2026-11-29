@@ -1417,6 +1417,10 @@ internal class FakeNotificationDao : NotificationDao {
 
     override fun getRecentNotificationsFlow(): Flow<List<NotificationEntity>> = flowOf(notifications.sortedByDescending { it.timestamp }.take(100))
 
+    override fun getRecentNotificationsCountFlow(): Flow<Int> = synchronized(lock) {
+        flowOf(notifications.size.coerceAtMost(100))
+    }
+
     override suspend fun getRecentNotifications(limit: Int): List<NotificationEntity> {
         return notifications.sortedByDescending { it.timestamp }.take(limit)
     }

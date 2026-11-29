@@ -1,0 +1,68 @@
+{
+  "project_info": {
+    "project_number": "410119618234",
+    "project_id": "orca-aitu",
+    "storage_bucket": "orca-aitu.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:410119618234:android:2b43838a12f311acd2cc83",
+        "android_client_info": {
+          "package_name": "com.aitu.app"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "410119618234-302c627cjbn0b6ldkltrrfmipkl9oddg.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyB88SKxGAfVsYpwctUZECl7n3urNau_4C8"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "410119618234-302c627cjbn0b6ldkltrrfmipkl9oddg.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    },
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:410119618234:android:b27da074f9b94e06d2cc83",
+        "android_client_info": {
+          "package_name": "com.orca.orcaaito"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "410119618234-302c627cjbn0b6ldkltrrfmipkl9oddg.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyB88SKxGAfVsYpwctUZECl7n3urNau_4C8"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "410119618234-302c627cjbn0b6ldkltrrfmipkl9oddg.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

@@ -36,6 +36,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
@@ -84,6 +85,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
@@ -97,6 +99,7 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.aitu.app.data.local.AppDatabase
@@ -104,14 +107,20 @@ import com.aitu.app.data.local.NotificationEntity
 import com.aitu.app.data.local.getBestSummaryForSession
 import com.aitu.app.data.preferences.UserPreferences
 import com.aitu.app.domain.alarm.SystemAlarmHelper
+import com.aitu.app.domain.filter.ParsedSummary
 import com.aitu.app.domain.filter.SummaryParser
 import com.aitu.app.ui.locale.AppLanguage
+import com.aitu.app.ui.locale.AppStrings
 import com.aitu.app.ui.locale.LocalAppStrings
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+import java.util.concurrent.atomic.AtomicReference
 import com.aitu.app.ui.theme.AccentCyan
 import com.aitu.app.ui.theme.AccentEmerald
 import com.aitu.app.ui.theme.AccentRose
@@ -146,7 +155,6 @@ fun HistoryScreen() {
     }
 
     val shiftSummaries by database.summaryDao().getAllSummariesFlow().collectAsState(initial = emptyList())
-    val recentNotifications by database.notificationDao().getRecentNotificationsFlow().collectAsState(initial = emptyList())
     val smartAlarms by database.smartAlarmDao().getAllAlarmsFlow().collectAsState(initial = emptyList())
     val allAlarmMap = remember(smartAlarms) {
         smartAlarms.associateBy { it.alarmId }
@@ -168,15 +176,35 @@ fun HistoryScreen() {
         }
     }
 
+    val parsedSummaryCacheRef = remember { AtomicReference<Map<Long, Pair<String, ParsedSummary>>>(emptyMap()) }
+    val parsedSummaryMap by produceState<Map<Long, ParsedSummary>>(
+        initialValue = emptyMap(),
+        key1 = displayedSummaries
+    ) {
+        value = withContext(Dispatchers.Default) {
+            val prevCache = parsedSummaryCacheRef.get()
+            val nextCache = HashMap<Long, Pair<String, ParsedSummary>>(displayedSummaries.size)
+            val nextMap = HashMap<Long, ParsedSummary>(displayedSummaries.size)
+            for (summary in displayedSummaries) {
+                val cached = prevCache[summary.id]
+                val parsed = if (cached != null && cached.first == summary.summaryContent) {
+                    cached.second
+                } else {
+                    SummaryParser.parse(summary.summaryContent)
+                }
+                nextCache[summary.id] = summary.summaryContent to parsed
+                nextMap[summary.id] = parsed
+            }
+            parsedSummaryCacheRef.set(nextCache)
+            nextMap
+        }
+    }
+
     var showClearConfirmDialog by remember { mutableStateOf(false) }
-    var promptInput by rememberSaveable { mutableStateOf("") }
     var activeChatQuery by rememberSaveable { mutableStateOf<String?>(null) }
     var showAssistantSheet by rememberSaveable { mutableStateOf(false) }
-    val thinkingLevel by preferences.assistantThinkingLevelFlow.collectAsState()
     val strings = LocalAppStrings.current
     val isEn = strings.language == AppLanguage.ENGLISH
-    val focusManager = LocalFocusManager.current
-    val keyboardController = LocalSoftwareKeyboardController.current
 
     val summaryListState = rememberLazyListState()
     val notificationListState = rememberLazyListState()
@@ -202,7 +230,7 @@ fun HistoryScreen() {
         }
     }
 
-    LaunchedEffect(selectedTab, selectedSessionId, displayedSummaries.isEmpty(), recentNotifications.isEmpty()) {
+    LaunchedEffect(selectedTab, selectedSessionId, displayedSummaries.isEmpty()) {
         headerOffsetPx = 0f
     }
 
@@ -248,7 +276,7 @@ fun HistoryScreen() {
             Tab(
                 selected = selectedTab == 1,
                 onClick = { selectedTab = 1 },
-                text = { Text("${strings.tabRawMessages} (${recentNotifications.size})", fontWeight = FontWeight.Medium, fontSize = 13.sp) }
+                text = { NotificationTabTitle(database = database, label = strings.tabRawMessages) }
             )
         }
 
@@ -309,6 +337,7 @@ fun HistoryScreen() {
                                         allAlarmMap = allAlarmMap,
                                         normalizedAlarmMap = normalizedAlarmMap,
                                         pinnedTitles = pinnedTitles,
+                                        preParsed = parsedSummaryMap[item.id],
                                         onCopy = { parsedSummary ->
                                             copyToClipboard(
                                                 context,
@@ -324,78 +353,15 @@ fun HistoryScreen() {
                         }
                     }
                     else -> {
-                        // Tab 2: Raw Logged Notifications (Last 24h, bounded capacity 200, 100 unprocessed)
-                        if (recentNotifications.isEmpty()) {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .padding(top = headerTopPaddingDp)
-                            ) {
-                                EmptyStateView(
-                                    title = strings.emptyMessagesTitle,
-                                    desc = strings.emptyMessagesDesc
-                                )
-                            }
-                        } else {
-                            LazyColumn(
-                                state = notificationListState,
-                                modifier = Modifier.fillMaxSize(),
-                                verticalArrangement = Arrangement.spacedBy(10.dp),
-                                contentPadding = PaddingValues(top = headerTopPaddingDp, bottom = 80.dp)
-                            ) {
-                                item(key = "notif_sub_header") {
-                                    // Sub-header bar with count and clear button
-                                    Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .background(SurfaceDark, RoundedCornerShape(10.dp))
-                                            .border(1.dp, CardBorder, RoundedCornerShape(10.dp))
-                                            .padding(horizontal = 12.dp, vertical = 8.dp),
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Column {
-                                            Text(
-                                                text = "Đang lưu trữ ${recentNotifications.size} tin gần nhất",
-                                                style = MaterialTheme.typography.bodySmall,
-                                                fontWeight = FontWeight.SemiBold,
-                                                color = TextPrimaryDark
-                                            )
-                                            Text(
-                                                text = "Lưu trữ tối đa 200 tin trong 24h • Tối đa 100 tin chưa đọc",
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = TextMutedDark,
-                                                fontSize = 11.sp
-                                            )
-                                        }
-
-                                        OutlinedButton(
-                                            onClick = { showClearConfirmDialog = true },
-                                            shape = RoundedCornerShape(8.dp),
-                                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                                            colors = ButtonDefaults.outlinedButtonColors(contentColor = AccentRose),
-                                            border = BorderStroke(1.dp, AccentRose.copy(alpha = 0.5f))
-                                        ) {
-                                            Icon(
-                                                imageVector = Icons.Default.Delete,
-                                                contentDescription = "X\u00F3a",
-                                                tint = AccentRose,
-                                                modifier = Modifier.size(14.dp)
-                                            )
-                                            Spacer(modifier = Modifier.width(4.dp))
-                                            Text("X\u00F3a s\u1EA1ch", color = AccentRose, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                                        }
-                                    }
-                                }
-
-                                items(recentNotifications, key = { it.id }) { notification ->
-                                    RawNotificationCard(
-                                        notification = notification,
-                                        onCopy = { copyToClipboard(context, notification.content) }
-                                    )
-                                }
-                            }
-                        }
+                        HistoryNotificationsTab(
+                            database = database,
+                            notificationListState = notificationListState,
+                            headerTopPadding = headerTopPaddingDp,
+                            strings = strings,
+                            onEmptyResetHeader = { headerOffsetPx = 0f },
+                            onRequestClear = { showClearConfirmDialog = true },
+                            onCopy = { content -> copyToClipboard(context, content) }
+                        )
                     }
                 }
             }
@@ -421,192 +387,16 @@ fun HistoryScreen() {
                     )
                     .padding(bottom = 10.dp)
             ) {
-                // In-App AI Prompt Card (Hỏi AItu / Ra lệnh như trong bóng chat)
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(16.dp),
-                    colors = CardDefaults.cardColors(containerColor = GlassSurfaceCard),
-                    border = BorderStroke(1.dp, CardBorder)
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(12.dp)
-                    ) {
-                        // Top row: Thinking Level Chips + Open Bubble Button
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Row(
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                HistoryThinkingChip(
-                                    label = if (isEn) "⚡ Fast" else "⚡ Nhanh",
-                                    selected = thinkingLevel == AssistantThinkingLevel.FAST,
-                                    onClick = {
-                                        preferences.setAssistantThinkingLevel(AssistantThinkingLevel.FAST)
-                                    }
-                                )
-                                HistoryThinkingChip(
-                                    label = if (isEn) "⚖ Balanced" else "⚖ Cân bằng",
-                                    selected = thinkingLevel == AssistantThinkingLevel.BALANCED,
-                                    onClick = {
-                                        preferences.setAssistantThinkingLevel(AssistantThinkingLevel.BALANCED)
-                                    }
-                                )
-                                HistoryThinkingChip(
-                                    label = if (isEn) "🧠 Deep" else "🧠 Sâu sắc",
-                                    selected = thinkingLevel == AssistantThinkingLevel.DEEP,
-                                    onClick = {
-                                        preferences.setAssistantThinkingLevel(AssistantThinkingLevel.DEEP)
-                                    }
-                                )
-                            }
-
-                            // Compact Bubble Action Pill
-                            Surface(
-                                onClick = {
-                                    if (!FloatingBubbleService.isOverlayPermissionGranted(context)) {
-                                        Toast.makeText(
-                                            context,
-                                            if (isEn) "Please grant 'Display over other apps' permission to open the chat bubble." else "Vui lòng cấp quyền 'Hiển thị trên ứng dụng khác' để mở bong bóng chat.",
-                                            Toast.LENGTH_LONG
-                                        ).show()
-                                        try {
-                                            context.startActivity(FloatingBubbleService.getOverlayPermissionIntent(context))
-                                        } catch (_: Throwable) {}
-                                        return@Surface
-                                    }
-                                    scope.launch {
-                                        val selectedId = preferences.getSelectedSessionId()
-                                        val sessionRecord = database.summaryDao().getBestSummaryForSession(selectedId)
-                                        val activeSession = preferences.getSelectedSession()
-                                        val content = sessionRecord?.summaryContent?.ifBlank { null }
-                                            ?: (if (isEn) "No summaries recorded yet for session ${activeSession.name}. Bubble is ready!" else "Chưa có bản tóm tắt nào cho ca ${activeSession.name}. Bong bóng đã sẵn sàng!")
-                                        FloatingBubbleService.show(
-                                            context = context,
-                                            summaryContent = content,
-                                            modelInfo = sessionRecord?.modelInfo ?: "${activeSession.iconEmoji} ${activeSession.name}",
-                                            sessionId = selectedId
-                                        )
-                                        Toast.makeText(context, if (isEn) "Opened chat bubble (${activeSession.name})!" else "Đã mở bong bóng chat (${activeSession.name})!", Toast.LENGTH_SHORT).show()
-                                    }
-                                },
-                                shape = RoundedCornerShape(12.dp),
-                                color = GlassSurfaceInner,
-                                border = BorderStroke(1.dp, GlassBorderSubtle),
-                                modifier = Modifier.height(26.dp)
-                            ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Default.ChatBubbleOutline,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(12.dp),
-                                        tint = AccentCyan
-                                    )
-                                    Spacer(modifier = Modifier.width(4.dp))
-                                    Text(
-                                        text = if (isEn) "Bubble" else "Bong bóng",
-                                        fontSize = 11.sp,
-                                        color = TextPrimaryDark,
-                                        fontWeight = FontWeight.Medium
-                                    )
-                                }
-                            }
-                        }
-
-                        Spacer(modifier = Modifier.height(8.dp))
-
-                        // Input Bar with Send Button
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            OutlinedTextField(
-                                value = promptInput,
-                                onValueChange = { promptInput = it },
-                                modifier = Modifier.weight(1f),
-                                placeholder = {
-                                    Text(
-                                        text = if (isEn) "Ask AItu or give a command..." else "Hỏi AItu hoặc ra lệnh...",
-                                        fontSize = 13.sp,
-                                        color = TextMutedDark
-                                    )
-                                },
-                                colors = OutlinedTextFieldDefaults.colors(
-                                    focusedContainerColor = GlassSurfaceInner,
-                                    unfocusedContainerColor = GlassSurfaceInner,
-                                    focusedBorderColor = AccentCyan,
-                                    unfocusedBorderColor = GlassBorderSubtle,
-                                    focusedTextColor = TextPrimaryDark,
-                                    unfocusedTextColor = TextPrimaryDark,
-                                    cursorColor = AccentCyan
-                                ),
-                                shape = RoundedCornerShape(20.dp),
-                                singleLine = true,
-                                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
-                                keyboardActions = KeyboardActions(
-                                    onSend = {
-                                        val trimmed = promptInput.trim()
-                                        if (trimmed.isNotBlank()) {
-                                            activeChatQuery = trimmed
-                                            promptInput = ""
-                                            focusManager.clearFocus()
-                                            keyboardController?.hide()
-                                            showAssistantSheet = true
-                                        }
-                                    }
-                                )
-                            )
-
-                            Spacer(modifier = Modifier.width(8.dp))
-
-                            IconButton(
-                                onClick = {
-                                    val trimmed = promptInput.trim()
-                                    activeChatQuery = trimmed.ifBlank { null }
-                                    promptInput = ""
-                                    focusManager.clearFocus()
-                                    keyboardController?.hide()
-                                    showAssistantSheet = true
-                                },
-                                modifier = Modifier
-                                    .size(42.dp)
-                                    .clip(CircleShape)
-                                    .background(
-                                        if (promptInput.isNotBlank()) PrimaryIndigo else GlassSurfaceInner
-                                    )
-                                    .border(
-                                        1.dp,
-                                        if (promptInput.isNotBlank()) AccentCyan else GlassBorderSubtle,
-                                        CircleShape
-                                    )
-                            ) {
-                                if (promptInput.isNotBlank()) {
-                                    Icon(
-                                        imageVector = Icons.AutoMirrored.Filled.Send,
-                                        contentDescription = "Send",
-                                        tint = BackgroundDark,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                } else {
-                                    Icon(
-                                        imageVector = Icons.Default.AutoAwesome,
-                                        contentDescription = "AI Assistant",
-                                        tint = AccentCyan,
-                                        modifier = Modifier.size(20.dp)
-                                    )
-                                }
-                            }
-                        }
+                HistoryAiPromptCard(
+                    preferences = preferences,
+                    database = database,
+                    scope = scope,
+                    isEn = isEn,
+                    onSubmitQuery = { query ->
+                        activeChatQuery = query
+                        showAssistantSheet = true
                     }
-                }
+                )
 
                 // Horizontal Session Tabs Bar (Slides smoothly with GPU Header)
                 if (selectedTab == 0 && sessions.isNotEmpty()) {
@@ -735,6 +525,301 @@ fun HistoryScreen() {
             },
             initialQuery = activeChatQuery
         )
+    }
+}
+
+@Composable
+private fun NotificationTabTitle(
+    database: AppDatabase,
+    label: String
+) {
+    val count by database.notificationDao().getRecentNotificationsCountFlow().collectAsState(initial = 0)
+    Text("$label ($count)", fontWeight = FontWeight.Medium, fontSize = 13.sp)
+}
+
+@Composable
+private fun HistoryNotificationsTab(
+    database: AppDatabase,
+    notificationListState: LazyListState,
+    headerTopPadding: Dp,
+    strings: AppStrings,
+    onEmptyResetHeader: () -> Unit,
+    onRequestClear: () -> Unit,
+    onCopy: (String) -> Unit
+) {
+    val recentNotifications by database.notificationDao().getRecentNotificationsFlow().collectAsState(initial = emptyList())
+
+    LaunchedEffect(recentNotifications.isEmpty()) {
+        if (recentNotifications.isEmpty()) {
+            onEmptyResetHeader()
+        }
+    }
+
+    if (recentNotifications.isEmpty()) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(top = headerTopPadding)
+        ) {
+            EmptyStateView(
+                title = strings.emptyMessagesTitle,
+                desc = strings.emptyMessagesDesc
+            )
+        }
+    } else {
+        LazyColumn(
+            state = notificationListState,
+            modifier = Modifier.fillMaxSize(),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+            contentPadding = PaddingValues(top = headerTopPadding, bottom = 80.dp)
+        ) {
+            item(key = "notif_sub_header") {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(SurfaceDark, RoundedCornerShape(10.dp))
+                        .border(1.dp, CardBorder, RoundedCornerShape(10.dp))
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column {
+                        Text(
+                            text = "Đang lưu trữ ${recentNotifications.size} tin gần nhất",
+                            style = MaterialTheme.typography.bodySmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = TextPrimaryDark
+                        )
+                        Text(
+                            text = "Lưu trữ tối đa 200 tin trong 24h • Tối đa 100 tin chưa đọc",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = TextMutedDark,
+                            fontSize = 11.sp
+                        )
+                    }
+
+                    OutlinedButton(
+                        onClick = onRequestClear,
+                        shape = RoundedCornerShape(8.dp),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = AccentRose),
+                        border = BorderStroke(1.dp, AccentRose.copy(alpha = 0.5f))
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Delete,
+                            contentDescription = "X\u00F3a",
+                            tint = AccentRose,
+                            modifier = Modifier.size(14.dp)
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text("X\u00F3a s\u1EA1ch", color = AccentRose, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+
+            items(recentNotifications, key = { it.id }) { notification ->
+                RawNotificationCard(
+                    notification = notification,
+                    onCopy = { onCopy(notification.content) }
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun HistoryAiPromptCard(
+    preferences: UserPreferences,
+    database: AppDatabase,
+    scope: CoroutineScope,
+    isEn: Boolean,
+    onSubmitQuery: (String?) -> Unit
+) {
+    val context = LocalContext.current
+    val focusManager = LocalFocusManager.current
+    val keyboardController = LocalSoftwareKeyboardController.current
+    val thinkingLevel by preferences.assistantThinkingLevelFlow.collectAsState()
+    var promptInput by rememberSaveable { mutableStateOf("") }
+
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(containerColor = GlassSurfaceCard),
+        border = BorderStroke(1.dp, CardBorder)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(12.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    HistoryThinkingChip(
+                        label = if (isEn) "⚡ Fast" else "⚡ Nhanh",
+                        selected = thinkingLevel == AssistantThinkingLevel.FAST,
+                        onClick = {
+                            preferences.setAssistantThinkingLevel(AssistantThinkingLevel.FAST)
+                        }
+                    )
+                    HistoryThinkingChip(
+                        label = if (isEn) "⚖ Balanced" else "⚖ Cân bằng",
+                        selected = thinkingLevel == AssistantThinkingLevel.BALANCED,
+                        onClick = {
+                            preferences.setAssistantThinkingLevel(AssistantThinkingLevel.BALANCED)
+                        }
+                    )
+                    HistoryThinkingChip(
+                        label = if (isEn) "🧠 Deep" else "🧠 Sâu sắc",
+                        selected = thinkingLevel == AssistantThinkingLevel.DEEP,
+                        onClick = {
+                            preferences.setAssistantThinkingLevel(AssistantThinkingLevel.DEEP)
+                        }
+                    )
+                }
+
+                Surface(
+                    onClick = {
+                        if (!FloatingBubbleService.isOverlayPermissionGranted(context)) {
+                            Toast.makeText(
+                                context,
+                                if (isEn) "Please grant 'Display over other apps' permission to open the chat bubble." else "Vui lòng cấp quyền 'Hiển thị trên ứng dụng khác' để mở bong bóng chat.",
+                                Toast.LENGTH_LONG
+                            ).show()
+                            try {
+                                context.startActivity(FloatingBubbleService.getOverlayPermissionIntent(context))
+                            } catch (_: Throwable) {}
+                            return@Surface
+                        }
+                        scope.launch {
+                            val selectedId = preferences.getSelectedSessionId()
+                            val sessionRecord = database.summaryDao().getBestSummaryForSession(selectedId)
+                            val activeSession = preferences.getSelectedSession()
+                            val content = sessionRecord?.summaryContent?.ifBlank { null }
+                                ?: (if (isEn) "No summaries recorded yet for session ${activeSession.name}. Bubble is ready!" else "Chưa có bản tóm tắt nào cho ca ${activeSession.name}. Bong bóng đã sẵn sàng!")
+                            FloatingBubbleService.show(
+                                context = context,
+                                summaryContent = content,
+                                modelInfo = sessionRecord?.modelInfo ?: "${activeSession.iconEmoji} ${activeSession.name}",
+                                sessionId = selectedId
+                            )
+                            Toast.makeText(context, if (isEn) "Opened chat bubble (${activeSession.name})!" else "Đã mở bong bóng chat (${activeSession.name})!", Toast.LENGTH_SHORT).show()
+                        }
+                    },
+                    shape = RoundedCornerShape(12.dp),
+                    color = GlassSurfaceInner,
+                    border = BorderStroke(1.dp, GlassBorderSubtle),
+                    modifier = Modifier.height(26.dp)
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.ChatBubbleOutline,
+                            contentDescription = null,
+                            modifier = Modifier.size(12.dp),
+                            tint = AccentCyan
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text(
+                            text = if (isEn) "Bubble" else "Bong bóng",
+                            fontSize = 11.sp,
+                            color = TextPrimaryDark,
+                            fontWeight = FontWeight.Medium
+                        )
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(8.dp))
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                OutlinedTextField(
+                    value = promptInput,
+                    onValueChange = { promptInput = it },
+                    modifier = Modifier.weight(1f),
+                    placeholder = {
+                        Text(
+                            text = if (isEn) "Ask AItu or give a command..." else "Hỏi AItu hoặc ra lệnh...",
+                            fontSize = 13.sp,
+                            color = TextMutedDark
+                        )
+                    },
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedContainerColor = GlassSurfaceInner,
+                        unfocusedContainerColor = GlassSurfaceInner,
+                        focusedBorderColor = AccentCyan,
+                        unfocusedBorderColor = GlassBorderSubtle,
+                        focusedTextColor = TextPrimaryDark,
+                        unfocusedTextColor = TextPrimaryDark,
+                        cursorColor = AccentCyan
+                    ),
+                    shape = RoundedCornerShape(20.dp),
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
+                    keyboardActions = KeyboardActions(
+                        onSend = {
+                            val trimmed = promptInput.trim()
+                            if (trimmed.isNotBlank()) {
+                                promptInput = ""
+                                focusManager.clearFocus()
+                                keyboardController?.hide()
+                                onSubmitQuery(trimmed)
+                            }
+                        }
+                    )
+                )
+
+                Spacer(modifier = Modifier.width(8.dp))
+
+                IconButton(
+                    onClick = {
+                        val trimmed = promptInput.trim()
+                        promptInput = ""
+                        focusManager.clearFocus()
+                        keyboardController?.hide()
+                        onSubmitQuery(trimmed.ifBlank { null })
+                    },
+                    modifier = Modifier
+                        .size(42.dp)
+                        .clip(CircleShape)
+                        .background(
+                            if (promptInput.isNotBlank()) PrimaryIndigo else GlassSurfaceInner
+                        )
+                        .border(
+                            1.dp,
+                            if (promptInput.isNotBlank()) AccentCyan else GlassBorderSubtle,
+                            CircleShape
+                        )
+                ) {
+                    if (promptInput.isNotBlank()) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.Send,
+                            contentDescription = "Send",
+                            tint = BackgroundDark,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    } else {
+                        Icon(
+                            imageVector = Icons.Default.AutoAwesome,
+                            contentDescription = "AI Assistant",
+                            tint = AccentCyan,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                }
+            }
+        }
     }
 }
 

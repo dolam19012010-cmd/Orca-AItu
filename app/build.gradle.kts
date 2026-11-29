@@ -64,6 +64,10 @@ android {
     }
 }
 
+composeCompiler {
+    enableStrongSkippingMode = true
+}
+
 dependencies {
     // AndroidX & Core
     implementation(libs.androidx.core.ktx)
