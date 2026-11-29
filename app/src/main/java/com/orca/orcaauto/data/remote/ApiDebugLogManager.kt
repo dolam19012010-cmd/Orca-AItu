@@ -65,7 +65,7 @@ object ApiDebugLogManager {
     fun exportFormattedText(): String {
         if (logList.isEmpty()) return "Chưa có nhật ký gọi API nào được ghi nhận."
         val sb = StringBuilder()
-        sb.append("=== ORCA AUTO - NHẬT KÝ DEBUG API (DÀNH CHO NHÀ PHÁT TRIỂN) ===\n")
+        sb.append("=== AITU - NHẬT KÝ DEBUG API (DÀNH CHO NHÀ PHÁT TRIỂN) ===\n")
         sb.append("Thời gian xuất: ${ZonedDateTime.now().format(EXPORT_TIME_FORMATTER)}\n")
         sb.append("Tổng số bản ghi: ${logList.size}\n\n")
 

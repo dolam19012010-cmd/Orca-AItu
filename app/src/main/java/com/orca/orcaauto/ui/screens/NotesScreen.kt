@@ -333,7 +333,7 @@ fun NotesScreen(
                             },
                             onCopy = {
                                 val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                                clipboard.setPrimaryClip(ClipData.newPlainText("Orca Note", "${note.title}\n\n${note.content}"))
+                                clipboard.setPrimaryClip(ClipData.newPlainText("AItu Note", "${note.title}\n\n${note.content}"))
                                 Toast.makeText(context, "Đã sao chép ghi chú", Toast.LENGTH_SHORT).show()
                             },
                             onTogglePin = {

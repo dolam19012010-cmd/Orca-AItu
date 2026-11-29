@@ -32,7 +32,7 @@ class CrashActivity : Activity() {
         }
 
         val headerText = TextView(this).apply {
-            text = "⚠️ OrcaAuto Đã Bắt Được Lỗi Khởi Động"
+            text = "⚠️ AItu Đã Bắt Được Lỗi Khởi Động"
             setTextColor(Color.parseColor("#EF4444"))
             textSize = 18f
             typeface = Typeface.DEFAULT_BOLD
@@ -40,7 +40,7 @@ class CrashActivity : Activity() {
         rootLayout.addView(headerText)
 
         val descText = TextView(this).apply {
-            text = "Thay vì văng app, OrcaAuto đã giữ lại chi tiết kỹ thuật này để bạn kiểm tra:"
+            text = "Thay vì văng app, AItu đã giữ lại chi tiết kỹ thuật này để bạn kiểm tra:"
             setTextColor(Color.parseColor("#94A3B8"))
             textSize = 13f
             setPadding(0, dpToPx(8), 0, dpToPx(14))
@@ -78,7 +78,7 @@ class CrashActivity : Activity() {
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
             setOnClickListener {
                 val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                val clip = ClipData.newPlainText("OrcaAuto Crash", "$errorType\n$errorMsg\n\n$errorStack")
+                val clip = ClipData.newPlainText("AItu Crash", "$errorType\n$errorMsg\n\n$errorStack")
                 clipboard.setPrimaryClip(clip)
                 Toast.makeText(this@CrashActivity, "Đã sao chép mã lỗi vào bộ nhớ tạm!", Toast.LENGTH_SHORT).show()
             }

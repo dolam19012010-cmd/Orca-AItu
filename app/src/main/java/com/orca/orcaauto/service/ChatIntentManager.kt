@@ -488,7 +488,7 @@ object ChatIntentManager {
             Handler(Looper.getMainLooper()).post {
                 try {
                     val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-                    val clip = ClipData.newPlainText("OrcaAuto Smart Reply", text)
+                    val clip = ClipData.newPlainText("AItu Smart Reply", text)
                     clipboard?.setPrimaryClip(clip)
                     Toast.makeText(context, "📋 Đã sao chép câu trả lời: \"$text\"", Toast.LENGTH_SHORT).show()
                 } catch (e: Exception) {

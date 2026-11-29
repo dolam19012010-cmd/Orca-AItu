@@ -1,6 +1,6 @@
-# OrcaAuto (AItu) — Trợ Lý AI Tóm Tắt Thông Báo & Điều Phối Công Việc
+# AItu — Trợ Lý AI Tóm Tắt Thông Báo & Điều Phối Công Việc
 
-OrcaAuto là ứng dụng Android viết bằng **Kotlin** và **Jetpack Compose** (Material 3, `minSdk = 26`, `targetSdk = 34`), thu thập thông báo từ **Zalo**, **Telegram**, **Facebook Messenger**, lọc nhiễu cục bộ và tóm tắt công việc theo từng phiên cấu hình độc lập qua **SSE Streaming** đa nhà cung cấp AI.
+AItu là ứng dụng Android viết bằng **Kotlin** và **Jetpack Compose** (Material 3, `minSdk = 26`, `targetSdk = 34`), thu thập thông báo từ **Zalo**, **Telegram**, **Facebook Messenger**, lọc nhiễu cục bộ và tóm tắt công việc theo từng phiên cấu hình độc lập qua **SSE Streaming** đa nhà cung cấp AI.
 
 ---
 

@@ -333,7 +333,7 @@ fun TwoPartSummaryCard(
                                 val textToCopy = parsed.conciseAdvice.ifBlank { item.summaryContent }.trim()
                                 if (textToCopy.isNotBlank()) {
                                     val clipboard = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
-                                    clipboard?.setPrimaryClip(android.content.ClipData.newPlainText("OrcaAuto Summary", textToCopy))
+                                    clipboard?.setPrimaryClip(android.content.ClipData.newPlainText("AItu Summary", textToCopy))
                                     haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                                     Toast.makeText(
                                         context,

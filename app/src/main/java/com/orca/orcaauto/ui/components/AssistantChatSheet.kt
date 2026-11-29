@@ -620,7 +620,7 @@ private fun AssistantSheetHeader(
             Spacer(modifier = Modifier.width(10.dp))
             Column {
                 Text(
-                    text = if (isEn) "Orca Assistant" else "Trợ lý Orca",
+                    text = if (isEn) "AItu Assistant" else "Trợ lý AItu",
                     color = TextPrimaryDark,
                     fontSize = 17.sp,
                     fontWeight = FontWeight.Bold
@@ -791,7 +791,7 @@ private fun AssistantChatBubble(
                                     displayText
                                 }
                                 val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                                clipboard.setPrimaryClip(ClipData.newPlainText("Orca Assistant", copyText))
+                                clipboard.setPrimaryClip(ClipData.newPlainText("AItu Assistant", copyText))
                                 Toast.makeText(
                                     context,
                                     if (isEn) "Copied response" else "Đã sao chép phản hồi",

@@ -117,7 +117,7 @@ class MainActivity : ComponentActivity() {
     private fun showEmergencyErrorUi(throwable: Throwable) {
         val scrollView = android.widget.ScrollView(this)
         val textView = android.widget.TextView(this).apply {
-            text = "⚠️ OrcaAuto Khởi Động Gặp Lỗi:\n\n${throwable.message}\n\n${throwable.stackTraceToString()}"
+            text = "⚠️ AItu Khởi Động Gặp Lỗi:\n\n${throwable.message}\n\n${throwable.stackTraceToString()}"
             setTextColor(android.graphics.Color.WHITE)
             setBackgroundColor(android.graphics.Color.parseColor("#0F172A"))
             setPadding(40, 60, 40, 60)

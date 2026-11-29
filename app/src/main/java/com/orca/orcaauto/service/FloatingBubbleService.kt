@@ -1905,7 +1905,7 @@ class FloatingBubbleService : Service() {
                 }
                 if (textToCopy.isNotBlank()) {
                     val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-                    val clip = ClipData.newPlainText("OrcaAuto Summary", textToCopy)
+                    val clip = ClipData.newPlainText("AItu Summary", textToCopy)
                     clipboard?.setPrimaryClip(clip)
                     triggerHapticFeedback()
                     try {
@@ -2758,7 +2758,7 @@ class FloatingBubbleService : Service() {
                             v.animate().scaleX(1.0f).scaleY(1.0f).setDuration(80L).start()
                             showFloatingConfirmationDialog(
                                 title = if (isEn) "Microphone Permission Required" else "Cần quyền Micro",
-                                message = if (isEn) "To recognize voice and auto-fill prompts, Orca requires Microphone permission. Please grant it in Settings." else "Để nhận diện giọng nói tiếng Việt và tự động điền câu lệnh, Orca cần quyền Microphone. Vui lòng cấp quyền trong Cài đặt.",
+                                message = if (isEn) "To recognize voice and auto-fill prompts, AItu requires Microphone permission. Please grant it in Settings." else "Để nhận diện giọng nói tiếng Việt và tự động điền câu lệnh, AItu cần quyền Microphone. Vui lòng cấp quyền trong Cài đặt.",
                                 confirmText = if (isEn) "Open Settings" else "Mở Cài đặt",
                                 confirmColor = Color.parseColor("#38BDF8")
                             ) {

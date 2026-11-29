@@ -246,10 +246,10 @@ class SmartAlarmReceiver : BroadcastReceiver() {
 
                 val channel = NotificationChannel(
                     channelId,
-                    "Chuông Báo Thức Nhiệm Vụ Orca",
+                    "Chuông Báo Thức Nhiệm Vụ AItu",
                     NotificationManager.IMPORTANCE_HIGH
                 ).apply {
-                    description = "Kênh chuông báo thức chính xác cao của OrcaAuto"
+                    description = "Kênh chuông báo thức chính xác cao của AItu"
                     enableVibration(true)
                     vibrationPattern = longArrayOf(0, 600, 300, 600, 300, 600)
                     setSound(alarmSoundUri, audioAttributes)

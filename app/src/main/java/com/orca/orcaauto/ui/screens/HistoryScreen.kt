@@ -784,7 +784,7 @@ fun RawNotificationCard(
 
     val (appTitle, appColor) = remember(notification.appPackage) {
         when {
-            notification.appPackage.equals("com.orca.orcaauto", ignoreCase = true) -> "Orca AItu" to Color.White
+            notification.appPackage.equals("com.orca.orcaauto", ignoreCase = true) -> "AItu" to Color.White
             notification.appPackage.contains("zalo", ignoreCase = true) -> "Zalo" to Color(0xFF0068FF)
             notification.appPackage.contains("telegram", ignoreCase = true) -> "Telegram" to Color(0xFF229ED9)
             notification.appPackage.contains("orca", ignoreCase = true) || notification.appPackage.contains("messenger", ignoreCase = true) -> "Messenger" to Color(0xFF0084FF)

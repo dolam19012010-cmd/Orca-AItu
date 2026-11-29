@@ -1,5 +1,5 @@
 <resources>
-    <string name="app_name">Orca AItu</string>
+    <string name="app_name">AItu</string>
     <string name="app_short_name">AItu</string>
     <string name="service_name">AItu Background Engine</string>
     <string name="notification_channel_name">AItu Service</string>

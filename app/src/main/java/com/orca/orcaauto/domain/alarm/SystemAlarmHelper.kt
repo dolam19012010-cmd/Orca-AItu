@@ -532,9 +532,9 @@ object SystemAlarmHelper {
             val isPrimary = (offset == 0)
 
             val label = if (isPrimary) {
-                "[Orca] ĐẾN HẠN: ${cleanTitle.take(28)}"
+                "[AItu] ĐẾN HẠN: ${cleanTitle.take(28)}"
             } else {
-                "[Orca] Chuẩn bị (${offset}p): ${cleanTitle.take(24)}"
+                "[AItu] Chuẩn bị (${offset}p): ${cleanTitle.take(24)}"
             }
 
             val d = itemCal.get(Calendar.DAY_OF_MONTH)
@@ -1127,8 +1127,8 @@ object SystemAlarmHelper {
 
             val intent = Intent(Intent.ACTION_INSERT).apply {
                 data = CalendarContract.Events.CONTENT_URI
-                putExtra(CalendarContract.Events.TITLE, "[Orca] $cleanTitle")
-                putExtra(CalendarContract.Events.DESCRIPTION, "Nhiệm vụ điều phối tự động bởi OrcaAuto")
+                putExtra(CalendarContract.Events.TITLE, "[AItu] $cleanTitle")
+                putExtra(CalendarContract.Events.DESCRIPTION, "Nhiệm vụ điều phối tự động bởi AItu")
                 putExtra(CalendarContract.EXTRA_EVENT_BEGIN_TIME, startMillis)
                 putExtra(CalendarContract.EXTRA_EVENT_END_TIME, endMillis)
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)

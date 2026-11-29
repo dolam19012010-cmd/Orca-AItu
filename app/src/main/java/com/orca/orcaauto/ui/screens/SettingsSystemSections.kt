@@ -1263,7 +1263,7 @@ internal fun AppInfoSection() {
                 Column(modifier = Modifier.weight(1f)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
-                            text = "Orca AItu",
+                            text = "AItu",
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold,
                             color = TextPrimaryDark
@@ -1343,7 +1343,7 @@ internal fun AppInfoSection() {
                 }
 
                 Text(
-                    text = "© 2026 Orca AItu • CS Orca",
+                    text = "© 2026 AItu • CS Orca",
                     style = MaterialTheme.typography.labelSmall,
                     color = TextMutedDark,
                     fontSize = 10.sp
