@@ -1,131 +1,106 @@
-# 📱 OrcaAuto - Trợ Lý AI Tóm Tắt Thông Báo Công Việc
+# OrcaAuto (AItu) — Trợ Lý AI Tóm Tắt Thông Báo & Điều Phối Công Việc
 
-OrcaAuto là ứng dụng Android hiện đại được xây dựng hoàn toàn bằng **Kotlin** và **Jetpack Compose** (Material 3), kết hợp sức mạnh của **Google Gemini API** để tự động quét, lọc nhiễu và tổng hợp báo cáo công việc từ các ứng dụng nhắn tin phổ biến (**Zalo, Telegram, Facebook Messenger**).
-
----
-
-## 🌟 Tính Năng Nổi Bật
-
-### 1. 🎯 Lắng Nghe & Lọc Thông Báo Thông Minh
-- **NotificationListenerService (`NotificationMonitorService`)**: Lắng nghe theo thời gian thực các thông báo đến từ Zalo (`com.zing.zalo`), Telegram (`org.telegram.messenger`), và Messenger (`com.facebook.orca`).
-- **Bộ Lọc Khử Nhiễu (`NotificationFilter`)**:
-  - Tự động phát hiện và loại bỏ mã OTP, mã xác thực ngân hàng qua hệ thống biểu thức chính quy (Regex).
-  - Loại trừ các tin nhắn rác, quảng cáo, khuyến mãi ("săn deal", "voucher", "vay nhanh"...).
-  - Loại trừ các thông báo hệ thống và thông báo đang tiến hành (*Ongoing / Foreground Progress* như đang tải ảnh, đang đồng bộ).
-- **Bảo Vệ Quyền Riêng Tư (`PiiSanitizer`)**: Tự động che mờ số tài khoản ngân hàng, số thẻ tín dụng, số điện thoại trước khi lưu trữ hoặc gửi lên AI.
-
-### 2. ⚡ Khắc Chế Diệt Ứng Dụng Ngầm & Chạy 24/7 (OEM Survival)
-- **Foreground Service (`KeepAliveForegroundService`)**: Khởi chạy tiến trình ngầm thường trực với Notification hiển thị trạng thái hệ thống, ngăn hệ điều hành thu hồi tài nguyên (Low Memory Killer).
-- **Khắc phục Doze Mode**: Nút một chạm điều hướng xin quyền bỏ qua tối ưu hóa pin (`REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`).
-- **Khắc phục Xiaomi / Samsung / Oppo (`OemSurvivalHelper`)**: Tích hợp Intent mở trực tiếp trang cấp quyền **Tự khởi chạy (Autostart)** và **Khóa ứng dụng trong đa nhiệm**.
-- **Tự động Phục hồi (`BootReceiver` & Auto Re-bind)**: Tự động khởi động lại dịch vụ ngay khi điện thoại khởi động lại (`BOOT_COMPLETED`), tự kết nối lại nếu hệ thống vô tình unbind listener.
-
-### 3. 🤖 Tóm Tắt Bằng Google Gemini API & Lập Lịch WorkManager
-- **Lập lịch Định kỳ 2 Lần / Ngày (`WorkScheduler`)**: Sử dụng Android Jetpack `WorkManager` lập lịch chạy chuẩn xác vào **12:00** và **18:00** hàng ngày.
-- **Cơ Chế Thử Lại (Retry 15 Phút)**:
-  - Nếu mất kết nối mạng hoặc Gemini API trả về mã lỗi (429 Rate Limit, 5xx), **toàn bộ dữ liệu tin nhắn được giữ nguyên trong Room Database**.
-  - Tự động kích hoạt cơ chế `BackoffPolicy.EXPONENTIAL` thử lại sau **15 phút**.
-  - Chỉ khi Gemini API trả về kết quả thành công, ứng dụng mới đánh dấu `isProcessed = true` trong Room Transaction.
-- **Prompt Chuyên Dụng Cho Trợ Lý Điều Hành (`GeminiPromptBuilder`)**: Bóc tách nội dung thành:
-  - 🎯 **Việc Cần Làm Ngay (Action Items)**
-  - ⏰ **Hạn Chót & Lịch Hẹn (Deadlines / Schedule)**
-  - 📌 **Thông Tin Cập Nhật Quan Trọng (Key Updates)**
-  - 💡 **Ghi Chú Đề Xuất**
-
-### 4. 🎨 Giao Diện Jetpack Compose Material 3 Hiện Đại
-- **Bảng Điều Khiển (Dashboard)**:
-  - Kiểm tra trạng thái cấp quyền Notification Access (có nút dẫn thẳng vào Cài đặt hệ thống).
-  - Trạng thái Foreground Service và công tắc bật/tắt.
-  - Số lượng tin nhắn đang chờ xử lý trong Room Database.
-  - Nút **"Tóm Tắt AI Ngay Bây Giờ"** để thử nghiệm tức thì mà không cần đợi đến giờ định kỳ.
-- **Cấu Hình (Settings)**:
-  - Nhập Gemini API Key (bảo vệ với Android Keystore / `EncryptedSharedPreferences`).
-  - Nút **"Kiểm Tra Key"** xác thực kết nối ngay lập tức.
-  - Công tắc Bật/Tắt quét riêng cho từng app (Zalo, Telegram, Messenger).
-  - Xem khung giờ báo cáo (12:00 & 18:00).
-- **Lịch Sử (History)**:
-  - Hiển thị các bản tóm tắt AI theo dòng thời gian.
-  - Nút **Sao chép nội dung tóm tắt** vào Clipboard để gửi email, báo cáo nhanh.
+OrcaAuto là ứng dụng Android viết bằng **Kotlin** và **Jetpack Compose** (Material 3, `minSdk = 26`, `targetSdk = 34`), thu thập thông báo từ **Zalo**, **Telegram**, **Facebook Messenger**, lọc nhiễu cục bộ và tóm tắt công việc theo từng phiên cấu hình độc lập qua **SSE Streaming** đa nhà cung cấp AI.
 
 ---
 
-## 🛠️ Cấu Trúc Thư Mục Dự Án
+## Kiến Trúc & Tính Năng Cốt Lõi
 
-```
+### 1. Thu Thập & Bảo Vệ Dữ Liệu (`NotificationMonitorService`, `NotificationFilter`, `PiiSanitizer`)
+- **Lắng nghe thời gian thực:** `NotificationMonitorService` (`NotificationListenerService`) tiếp nhận thông báo từ Zalo (`com.zing.zalo`), Telegram (`org.telegram.messenger`) và Facebook Messenger (`com.facebook.orca`), kèm `BootReceiver` tự phục hồi sau khi khởi động lại.
+- **Khử trùng lặp & Lọc nhiễu cục bộ:**
+  - Khử trùng lặp tin nhắn đến với bộ nhớ đệm **O(1) LRU**.
+  - **Lọc OTP 3 tầng** và loại trừ tin nhắn rác, quảng cáo, thông báo hệ thống / `FLAG_FOREGROUND_SERVICE`.
+  - **Chặn Prompt Injection**, che mờ thông tin nhạy cảm (**PII** — số thẻ, số tài khoản, số điện thoại) trước khi lưu hoặc gửi tới AI.
+- **Vòng đời dữ liệu:** `DataLifecycleWorker` tự động dọn thông báo cũ quá 24 giờ và giữ kho dữ liệu gọn nhẹ.
+
+### 2. Pipeline AI 2 Vòng & Đa Nhà Cung Cấp (`AssistantPipeline`, `StreamingAiClient`, `UniversalAiClient`)
+- **Vòng 1 — Định tuyến 0-byte egress (`Round1Router`, `LocalRetriever`):** Phân loại và truy xuất ngữ cảnh cục bộ cho `SharedNoteVault` (**Room v9**) mà không đẩy toàn bộ kho ghi chú ra ngoài.
+- **Vòng 2 — SSE Streaming thời gian thực (`StreamingAiClient`, `StreamingSseParser`):**
+  - Tách riêng **TTFB watchdog** và **stall watchdog** để phát hiện treo luồng chính xác.
+  - **Tự động Failover xoay vòng Key Pool:** Hỗ trợ nhiều nhà cung cấp (**Gemini, Groq, DeepSeek, OpenRouter**, tương thích OpenAI) kèm `RateLimitDetector`.
+  - **Điều chỉnh mức suy nghĩ (`AssistantThinkingLevel`):** Chọn linh hoạt giữa `Flash`, `Medium` và `Deep`.
+
+### 3. Bong Bóng Nổi 3 Trạng Thái (`FloatingBubbleService` & các module tách rời)
+- **Hiệu năng & Trải nghiệm:** Độ trễ mở thẻ `< 25ms`, animation mượt `120 FPS`, `BubbleWallpaperManager` tối ưu nền mờ không block frame cuối.
+- **Tương tác thông minh:**
+  - `FloatingBubbleImeLayoutHelper`: Tự co giãn thẻ gọn phía trên bàn phím ảo.
+  - `FloatingBubbleTextSelectionHelper`: Hỗ trợ chọn/sao chép văn bản gốc mượt mà ngay trong overlay (`TYPE_APPLICATION_OVERLAY`).
+  - `FloatingBubbleVoiceHelper` & `VoiceBriefingManager`: Nhập liệu giọng nói dạng nhấn-giữ (kèm `SoundWaveVisualizerView`) và đọc tóm tắt bằng giọng nói.
+  - `BubbleWakeActivity`: Trampoline trong suốt giúp đánh thức bong bóng ổn định từ nền trên Android 8+.
+  - `ShakeDetector`: Cảm biến lắc tối ưu pin với **FIFO batching 100ms** và tự động tắt khi tắt màn hình hoặc ở màn hình khóa.
+
+### 4. Nhảy Hội Thoại 2 Tầng, Đa Phiên & Báo Thức Thông Minh
+- **Nhảy hội thoại 2 tầng (`ChatIntentManager`):** Gắn mã phòng chat 5 ký tự **`ChatRefId`** và mở đúng hội thoại bằng `PendingIntent` tương thích chính sách Background Activity Launch (**BAL**) trên **Android 14/15**.
+- **Đa phiên cấu hình (`MultiSessionConfigSection`, `SummarySessionConfig`):** Tách luồng tóm tắt, bộ lọc ứng dụng, khung giờ và phong cách trợ lý độc lập cho từng ngữ cảnh (công việc / cá nhân...).
+- **Báo thức thông minh (`SystemAlarmHelper`, `SmartAlarmReceiver`):** Lập lịch báo thức đa tầng với cơ chế fallback `setAndAllowWhileIdle` (không sử dụng quyền `USE_EXACT_ALARM`).
+- **Tiện ích bổ sung:** Sao lưu & khôi phục dữ liệu qua Storage Access Framework (**SAF** — `BackupManager`; loại trừ `orca_secure_prefs.xml` khỏi Google Cloud Backup nhưng vẫn hỗ trợ chuyển máy qua Device Transfer), hỗ trợ song ngữ **Việt – Anh**, tối ưu R8 cho bản Release và bộ **unit test JVM**.
+
+---
+
+## Cấu Trúc Dự Án
+
+```text
 OrcaAuto/
 ├── app/
-│   ├── build.gradle.kts
-│   ├── proguard-rules.pro
-│   └── src/main/
-│       ├── AndroidManifest.xml
-│       ├── java/com/orca/orcaauto/
-│       │   ├── OrcaApplication.kt            # Application Class khởi tạo Database, Worker, Service
-│       │   ├── data/
-│       │   │   ├── local/                    # Room Database (Entity, DAO, Database)
-│       │   │   ├── preferences/              # EncryptedSharedPreferences (API Key, Toggles)
-│       │   │   └── remote/                   # Gemini API Client (Google AI SDK + REST fallback)
-│       │   ├── domain/
-│       │   │   ├── filter/                   # Lọc OTP, Spam, Khử PII
-│       │   │   └── prompt/                   # Chế tác Prompt tóm tắt công việc
-│       │   ├── service/                      # NotificationListener, ForegroundService, BootReceiver
-│       │   ├── worker/                       # WorkManager SummaryWorker & Scheduler
-│       │   └── ui/                           # Jetpack Compose Screens, Themes, Navigation
-│       └── res/                              # Icons, Colors, Strings, XML Rules
-├── gradle/
-│   └── libs.versions.toml                    # Version Catalog quản lý phiên bản
-├── build.gradle.kts
-├── settings.gradle.kts
-└── gradlew.bat
+│   ├── build.gradle.kts                  # Cấu hình Compose, KSP, R8 Release, minSdk 26 / targetSdk 34
+│   ├── proguard-rules.pro                # Quy tắc giữ mã cho R8
+│   └── src/
+│       ├── main/
+│       │   ├── AndroidManifest.xml
+│       │   ├── res/xml/data_extraction_rules.xml
+│       │   └── java/com/orca/orcaauto/
+│       │       ├── OrcaApplication.kt
+│       │       ├── data/
+│       │       │   ├── backup/           # BackupManager (SAF JSON export/import)
+│       │       │   ├── local/            # Room v9 (AppDatabase, DAOs, Entities)
+│       │       │   ├── preferences/      # EncryptedSharedPreferences, Sessions, Filter Rules
+│       │       │   └── remote/           # StreamingAiClient, UniversalAiClient, RateLimitDetector
+│       │       ├── domain/
+│       │       │   ├── ai/               # SequentialAiQueue
+│       │       │   ├── alarm/            # SystemAlarmHelper
+│       │       │   ├── assistant/        # AssistantPipeline, Round1Router, ContextPacker, LocalRetriever
+│       │       │   ├── filter/           # NotificationFilter, PiiSanitizer, SummaryParser
+│       │       │   ├── notes/            # SharedNoteRepository
+│       │       │   ├── prompt/           # GeminiPromptBuilder, PromptPersona, AiLanguage
+│       │       │   └── voice/            # VoiceBriefingManager
+│       │       ├── receiver/             # SmartAlarmReceiver
+│       │       ├── service/              # NotificationMonitorService, FloatingBubbleService + helpers, ChatIntentManager, ShakeDetector
+│       │       ├── ui/                   # Screens (History, Notes, Settings), Components, Theme, Locale
+│       │       └── worker/               # SummaryWorker, DataLifecycleWorker, WorkScheduler
+│       └── test/                         # Bộ Unit Test JVM
+└── gradle/libs.versions.toml
 ```
 
 ---
 
-## 🚀 Hướng Dẫn Biên Dịch File APK Debug
+## Biên Dịch & Kiểm Thử
 
-### Yêu Cầu Môi Trường
-1. **JDK 17** hoặc **JDK 21+** (Đã kiểm tra tương thích).
-2. **Android SDK** (API 34 - Android 14) hoặc mở trực tiếp bằng **Android Studio Hedgehog / Iguana / Jellyfish / Koala**.
-
-### Cách 1: Sử Dụng Lệnh Gradle (Terminal / PowerShell)
-
-Mở PowerShell tại thư mục dự án (`d:\du an\OrcaAuto`):
+**Yêu cầu:** JDK 17+ và Android SDK (API 34).
 
 ```powershell
-# 1. Biên dịch ra file APK Debug
-.\gradlew.bat assembleDebug
+# Chạy toàn bộ Unit Test JVM
+.\gradlew.bat testDebugUnitTest --no-daemon
 
-# Trên macOS / Linux:
-# ./gradlew assembleDebug
+# Biên dịch APK Debug
+.\gradlew.bat assembleDebug --no-daemon
+
+# Biên dịch APK Release (R8 minify + shrinkResources)
+.\gradlew.bat assembleRelease --no-daemon
 ```
 
-File APK hoàn chỉnh sau khi build thành công sẽ nằm tại:
-📂 `app/build/outputs/apk/debug/app-debug.apk`
-
-Cài đặt trực tiếp lên điện thoại Android qua ADB:
-```powershell
-adb install -r app/build/outputs/apk/debug/app-debug.apk
-```
+- APK Debug: `app/build/outputs/apk/debug/app-debug.apk`
+- APK Release: `app/build/outputs/apk/release/app-release.apk`
 
 ---
 
-### Cách 2: Mở Trong Android Studio
+## Thiết Lập Lần Đầu & Giới Hạn Thực Tế
 
-1. Mở **Android Studio** -> Chọn **File** -> **Open...**
-2. Trỏ tới thư mục `d:\du an\OrcaAuto` và bấm **OK**.
-3. Đợi Android Studio đồng bộ Gradle (Sync Project with Gradle Files).
-4. Vào menu **Build** -> **Build Bundle(s) / APK(s)** -> **Build APK(s)**.
-5. Khi build xong, bấm vào chữ **locate** ở góc dưới bên phải để lấy file `app-debug.apk`.
-
----
-
-## 📋 Các Bước Thiết Lập Khi Mở Ứng Dụng Lần Đầu
-
-1. **Nhập Gemini API Key**:
-   - Vào tab **Cấu hình** -> Nhập Gemini API Key lấy từ [Google AI Studio](https://aistudio.google.com/).
-   - Bấm **Kiểm tra Key** để đảm bảo key hoạt động tốt -> Bấm **Lưu Key**.
-2. **Cấp Quyền Truy Cập Thông Báo**:
-   - Vào tab **Trạng thái** -> Bấm **Cấp quyền ngay** -> Tìm **OrcaAuto** và gạt công tắc cho phép.
-3. **Tắt Tối Ưu Hóa Pin**:
-   - Bấm **Bỏ qua pin** -> Chọn Cho phép để app chạy ngầm không bị Doze Mode đóng băng.
-4. *(Dành cho máy Xiaomi / Oppo / Vivo)*:
-   - Bấm **Cài đặt tự khởi chạy** -> Bật Tự khởi chạy (Autostart) cho OrcaAuto.
+1. **Cấp quyền hệ thống bắt buộc:**
+   - **Notification Access (`BIND_NOTIFICATION_LISTENER_SERVICE`):** Cho phép đọc thông báo Zalo, Telegram, Messenger.
+   - **Display Over Other Apps (`SYSTEM_ALERT_WINDOW`):** Cần thiết để hiển thị bong bóng nổi 3 trạng thái.
+   - **Bỏ qua tối ưu hóa pin & Autostart (Xiaomi/Oppo/Vivo):** Giúp `NotificationMonitorService` và `WorkManager` hoạt động ổn định trong nền.
+2. **Thêm API Key:** Vào tab **Cài đặt** -> thêm ít nhất 1 API Key (Gemini, Groq, DeepSeek hoặc OpenRouter) và kiểm tra kết nối.
+3. **Giới hạn thực tế của nền tảng Android:**
+   - Ứng dụng **chỉ đọc được nội dung hiển thị trên thanh thông báo hệ thống**; nếu tin nhắn bị ẩn nội dung ngoài màn hình khóa/thông báo hoặc người dùng tắt thông báo của ứng dụng chat thì không thể thu thập.
+   - Trên một số ROM OEM tùy biến sâu (MIUI/HyperOS, ColorOS), hệ thống vẫn có thể tạm đóng băng tiến trình nền nếu người dùng chưa bật **Tự khởi chạy (Autostart)** hoặc chưa tắt tiết kiệm pin cho ứng dụng.
