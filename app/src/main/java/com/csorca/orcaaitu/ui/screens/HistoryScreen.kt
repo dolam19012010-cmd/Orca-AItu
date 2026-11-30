@@ -236,6 +236,18 @@ fun HistoryScreen() {
         headerOffsetPx = 0f
     }
 
+    val topSummaryId = displayedSummaries.firstOrNull()?.id
+    var previousTopSummaryId by remember(selectedSessionId) { mutableStateOf<Long?>(null) }
+    LaunchedEffect(selectedSessionId, topSummaryId) {
+        if (topSummaryId != null) {
+            if (previousTopSummaryId != null && topSummaryId != previousTopSummaryId && selectedTab == 0) {
+                headerOffsetPx = 0f
+                summaryListState.animateScrollToItem(0)
+            }
+            previousTopSummaryId = topSummaryId
+        }
+    }
+
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -386,6 +398,7 @@ fun HistoryScreen() {
                     scope = scope,
                     isEn = isEn,
                     onSubmitQuery = { query ->
+                        selectedTab = 0
                         activeChatQuery = query
                         showAssistantSheet = true
                     }
@@ -516,7 +529,8 @@ fun HistoryScreen() {
                 showAssistantSheet = false
                 activeChatQuery = null
             },
-            initialQuery = activeChatQuery
+            initialQuery = activeChatQuery,
+            forceSessionSummary = true
         )
     }
 }

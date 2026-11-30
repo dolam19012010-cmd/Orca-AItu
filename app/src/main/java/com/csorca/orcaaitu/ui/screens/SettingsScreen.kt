@@ -1581,13 +1581,17 @@ fun SettingsScreen(
                                         }
                                     }
                                     clipboardManager.setText(androidx.compose.ui.text.AnnotatedString(snapshot))
-                                    Toast.makeText(context, "Đã sao chép debug snapshot!", Toast.LENGTH_SHORT).show()
+                                    Toast.makeText(
+                                        context,
+                                        if (isEnUi) "Debug snapshot copied!" else "Đã sao chép debug snapshot!",
+                                        Toast.LENGTH_SHORT
+                                    ).show()
                                 },
                                 modifier = Modifier.size(30.dp)
                             ) {
                                 Icon(
                                     imageVector = Icons.Default.ContentCopy,
-                                    contentDescription = "Copy snapshot",
+                                    contentDescription = if (isEnUi) "Copy snapshot" else "Sao chép snapshot",
                                     tint = AccentCyan,
                                     modifier = Modifier.size(16.dp)
                                 )
@@ -1596,13 +1600,36 @@ fun SettingsScreen(
                                 TextButton(
                                     onClick = {
                                         scope.launch(Dispatchers.IO) {
-                                            com.csorca.orcaaitu.data.local.AppDatabase.getDatabase(context).dailyMemoryDao().clearAll()
+                                            try {
+                                                com.csorca.orcaaitu.data.local.AppDatabase.getDatabase(context).dailyMemoryDao().clearAll()
+                                                withContext(Dispatchers.Main) {
+                                                    Toast.makeText(
+                                                        context,
+                                                        if (isEnUi) "Cleared contextual memory archive!" else "Đã dọn sạch kho trí nhớ ngữ cảnh!",
+                                                        Toast.LENGTH_SHORT
+                                                    ).show()
+                                                }
+                                            } catch (e: kotlinx.coroutines.CancellationException) {
+                                                throw e
+                                            } catch (e: Exception) {
+                                                withContext(Dispatchers.Main) {
+                                                    Toast.makeText(
+                                                        context,
+                                                        (if (isEnUi) "Clear failed: " else "Lỗi khi xóa: ") + (e.message ?: ""),
+                                                        Toast.LENGTH_SHORT
+                                                    ).show()
+                                                }
+                                            }
                                         }
-                                        Toast.makeText(context, "Đã dọn sạch kho trí nhớ ngữ cảnh!", Toast.LENGTH_SHORT).show()
                                     },
                                     contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp)
                                 ) {
-                                    Text("Xóa hết", color = AccentRose, fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
+                                    Text(
+                                        text = if (isEnUi) "Clear all" else "Xóa hết",
+                                        color = AccentRose,
+                                        fontSize = 11.5.sp,
+                                        fontWeight = FontWeight.Bold
+                                    )
                                 }
                             }
                         }
@@ -1648,14 +1675,18 @@ fun SettingsScreen(
                 if (selectedMemoryTab == 0) {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text(
-                            text = "Nạp AI: ${if (isLongTermTasksContextEnabled) "BẬT" else "TẮT"} • $activeCount đang theo dõi · $completedCount hoàn thành",
+                            text = if (isEnUi) {
+                                "AI Context: ${if (isLongTermTasksContextEnabled) "ON" else "OFF"} • $activeCount active · $completedCount done"
+                            } else {
+                                "Nạp AI: ${if (isLongTermTasksContextEnabled) "BẬT" else "TẮT"} • $activeCount đang theo dõi · $completedCount hoàn thành"
+                            },
                             color = if (isLongTermTasksContextEnabled) AccentEmerald else TextMutedDark,
                             fontSize = 11.5.sp,
                             fontWeight = FontWeight.Medium
                         )
                         if (sortedLongTermAlarms.isEmpty()) {
                             Text(
-                                text = "Chưa có nhiệm vụ dài hạn nào trong DB.",
+                                text = if (isEnUi) "No long-term tasks stored in DB yet." else "Chưa có nhiệm vụ dài hạn nào trong DB.",
                                 color = TextSecondaryDark,
                                 style = MaterialTheme.typography.bodySmall
                             )
@@ -1741,7 +1772,7 @@ fun SettingsScreen(
                                                 },
                                                 modifier = Modifier.size(28.dp)
                                             ) {
-                                                Icon(Icons.Default.Delete, contentDescription = "Xóa", tint = AccentRose, modifier = Modifier.size(15.dp))
+                                                Icon(Icons.Default.Delete, contentDescription = if (isEnUi) "Delete" else "Xóa", tint = AccentRose, modifier = Modifier.size(15.dp))
                                             }
                                         }
                                     }
@@ -1752,7 +1783,11 @@ fun SettingsScreen(
                 } else {
                     if (contextualMemories.isEmpty()) {
                         Text(
-                            text = "Chưa có bản trí nhớ ngữ cảnh nào được tổng hợp (tự chạy lúc 23:50 mỗi ngày khi bật).",
+                            text = if (isEnUi) {
+                                "No contextual memories summarized yet (runs daily at 23:50 when enabled)."
+                            } else {
+                                "Chưa có bản trí nhớ ngữ cảnh nào được tổng hợp (tự chạy lúc 23:50 mỗi ngày khi bật)."
+                            },
                             color = TextSecondaryDark,
                             style = MaterialTheme.typography.bodySmall
                         )
@@ -1778,7 +1813,11 @@ fun SettingsScreen(
                                             verticalAlignment = Alignment.CenterVertically
                                         ) {
                                             Text(
-                                                text = "${memory.dateString} • ${memory.shiftCount} ca (${memory.totalMessagesProcessed} tin)",
+                                                text = if (isEnUi) {
+                                                    "${memory.dateString} • ${memory.shiftCount} shifts (${memory.totalMessagesProcessed} msgs)"
+                                                } else {
+                                                    "${memory.dateString} • ${memory.shiftCount} ca (${memory.totalMessagesProcessed} tin)"
+                                                },
                                                 color = AccentEmerald,
                                                 fontWeight = FontWeight.Bold,
                                                 fontSize = 11.5.sp
@@ -1787,11 +1826,15 @@ fun SettingsScreen(
                                                 IconButton(
                                                     onClick = {
                                                         clipboardManager.setText(androidx.compose.ui.text.AnnotatedString(memory.condensedMemory))
-                                                        Toast.makeText(context, "Đã sao chép trí nhớ ngữ cảnh!", Toast.LENGTH_SHORT).show()
+                                                        Toast.makeText(
+                                                            context,
+                                                            if (isEnUi) "Copied contextual memory!" else "Đã sao chép trí nhớ ngữ cảnh!",
+                                                            Toast.LENGTH_SHORT
+                                                        ).show()
                                                     },
                                                     modifier = Modifier.size(28.dp)
                                                 ) {
-                                                    Icon(Icons.Default.ContentCopy, contentDescription = "Sao chép", tint = AccentCyan, modifier = Modifier.size(15.dp))
+                                                    Icon(Icons.Default.ContentCopy, contentDescription = if (isEnUi) "Copy" else "Sao chép", tint = AccentCyan, modifier = Modifier.size(15.dp))
                                                 }
                                                 IconButton(
                                                     onClick = {
@@ -1801,7 +1844,7 @@ fun SettingsScreen(
                                                     },
                                                     modifier = Modifier.size(28.dp)
                                                 ) {
-                                                    Icon(Icons.Default.Delete, contentDescription = "Xóa", tint = AccentRose, modifier = Modifier.size(15.dp))
+                                                    Icon(Icons.Default.Delete, contentDescription = if (isEnUi) "Delete" else "Xóa", tint = AccentRose, modifier = Modifier.size(15.dp))
                                                 }
                                             }
                                         }

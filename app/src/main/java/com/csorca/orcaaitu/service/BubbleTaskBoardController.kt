@@ -143,7 +143,7 @@ class BubbleTaskBoardController(
             hasPendingTaskBoardUpdate = true
             return
         }
-        val parsed = getParsedSummary() ?: return
+        val parsed = getParsedSummary() ?: SummaryParser.parse("")
         val speakableParsed = SystemAlarmHelper.filterOutCancelledFast(parsed, alarmNormalizedTitleMap)
 
         // Filter out dismissed tasks and completed tasks from parsed TODO/Planned
@@ -465,6 +465,7 @@ class BubbleTaskBoardController(
 
                     override fun onAnimationCancel(animation: Animator) {
                         wasCancelled = true
+                        isSwipeAnimating = false
                         if (rowHolder?.collapseAnimator === animation) {
                             rowHolder.collapseAnimator = null
                         }
@@ -878,6 +879,30 @@ class BubbleTaskBoardController(
             }
         }
 
+        fun startDismissSlide(targetView: View, targetTranslationX: Float) {
+            targetView.animate().cancel()
+            targetView.animate()
+                .translationX(targetTranslationX)
+                .setDuration(160)
+                .setListener(object : AnimatorListenerAdapter() {
+                    private var wasCancelled = false
+
+                    override fun onAnimationCancel(animation: Animator) {
+                        wasCancelled = true
+                        isUserInteractingWithTask = false
+                        isSwipeAnimating = false
+                    }
+
+                    override fun onAnimationEnd(animation: Animator) {
+                        targetView.animate().setListener(null)
+                        if (wasCancelled) return
+                        isUserInteractingWithTask = false
+                        collapseAndRemoveRow()
+                    }
+                })
+                .start()
+        }
+
         // Gesture handling with isUserInteractingWithTask protection
         var startX = 0f
         var startY = 0f
@@ -1177,10 +1202,7 @@ class BubbleTaskBoardController(
                             alarmDbMap = alarmDbMap + (curAlarmId to completedAlarm) + (generatedAlarmId to completedAlarm)
                             alarmNormalizedTitleMap = alarmNormalizedTitleMap + (SystemAlarmHelper.normalizeTitle(cleanTitle) to completedAlarm)
                             Toast.makeText(context, "✓ Đã hoàn thành: ${cleanTitle.take(24)}...", Toast.LENGTH_SHORT).show()
-                            v.animate().translationX(v.width.toFloat()).setDuration(160).withEndAction {
-                                isUserInteractingWithTask = false
-                                collapseAndRemoveRow()
-                            }.start()
+                            startDismissSlide(v, v.width.toFloat())
                         } else if (dx < -swipeThreshold && !isCancelled) {
                             isSwipeAnimating = true
                             dismissedTaskTitles.add(cleanTitle)
@@ -1196,10 +1218,7 @@ class BubbleTaskBoardController(
                             alarmDbMap = alarmDbMap + (curAlarmId to cancelledAlarm) + (generatedAlarmId to cancelledAlarm)
                             alarmNormalizedTitleMap = alarmNormalizedTitleMap + (SystemAlarmHelper.normalizeTitle(cleanTitle) to cancelledAlarm)
                             Toast.makeText(context, "✕ Đã hủy: ${cleanTitle.take(24)}...", Toast.LENGTH_SHORT).show()
-                            v.animate().translationX(-v.width.toFloat()).setDuration(160).withEndAction {
-                                isUserInteractingWithTask = false
-                                collapseAndRemoveRow()
-                            }.start()
+                            startDismissSlide(v, -v.width.toFloat())
                         } else {
                             v.animate().translationX(0f).setDuration(180).withEndAction {
                                 leftSwipeAction.visibility = View.GONE

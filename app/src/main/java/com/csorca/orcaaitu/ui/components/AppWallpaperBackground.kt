@@ -23,6 +23,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.graphics.Brush
@@ -36,8 +37,11 @@ import androidx.compose.ui.unit.dp
 import com.csorca.orcaaitu.ui.theme.BackgroundDark
 import com.csorca.orcaaitu.ui.wallpaper.WallpaperMode
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
 import java.io.File
+import kotlin.math.abs
+import kotlin.math.exp
 
 @Composable
 fun AppWallpaperBackground(
@@ -59,9 +63,9 @@ fun AppWallpaperBackground(
                             inJustDecodeBounds = true
                         }
                         BitmapFactory.decodeFile(file.absolutePath, opts)
-                        // Downsample if very high resolution to prevent memory spikes
+                        // Downsample high-res camera photos to prevent GPU upload stall on first draw
                         var sample = 1
-                        while (opts.outWidth / sample > 1440 || opts.outHeight / sample > 2560) {
+                        while (opts.outWidth / sample > 1080 || opts.outHeight / sample > 1920) {
                             sample *= 2
                         }
                         val decodeOpts = BitmapFactory.Options().apply {
@@ -227,6 +231,12 @@ private fun rememberGyroscopeTiltStates(enabled: Boolean): Pair<FloatState, Floa
 
     val tiltXState = remember { mutableFloatStateOf(0f) }
     val tiltYState = remember { mutableFloatStateOf(0f) }
+    val targetTiltRef = remember {
+        object {
+            @Volatile var x: Float = 0f
+            @Volatile var y: Float = 0f
+        }
+    }
 
     val shouldListen = enabled && isAppResumed
 
@@ -245,14 +255,11 @@ private fun rememberGyroscopeTiltStates(enabled: Boolean): Pair<FloatState, Floa
             private var hasInit = false
             private var refX = 0f
             private var refY = 0f
-            private var currentTiltX = 0f
-            private var currentTiltY = 0f
 
             // Sensitivity threshold (~0.22 rad or ~12.6 degrees tilt for full deflection)
             private val maxSpan = 0.22f
-            // Regression rate: continuously pulls reference center towards current holding posture (~1s half-life)
-            // Ensures continuous auto-centering active at every instant without getting pegged at the edges
-            private val regressionRate = 0.022f
+            // Regression rate: continuously pulls reference center towards current holding posture
+            private val regressionRate = 0.012f
 
             private fun angleDiff(target: Float, current: Float): Float {
                 var diff = target - current
@@ -282,34 +289,19 @@ private fun rememberGyroscopeTiltStates(enabled: Boolean): Pair<FloatState, Floa
                     hasInit = true
                     refX = rawX
                     refY = rawY
-                    tiltXState.floatValue = 0f
-                    tiltYState.floatValue = 0f
+                    targetTiltRef.x = 0f
+                    targetTiltRef.y = 0f
                     return
                 }
 
-                // Calculate angular delta relative to current reference center
                 val deltaX = angleDiff(rawX, refX)
                 val deltaY = angleDiff(rawY, refY)
 
-                // Continuous regression: smoothly pulls reference center towards current posture
-                // Prevents hitting hard limits ("tránh việc xoay điện thoại là kịch góc hiệu ứng về sau")
                 refX += deltaX * regressionRate
                 refY += deltaY * regressionRate
 
-                val targetX = (deltaX / maxSpan).coerceIn(-1f, 1f)
-                val targetY = (deltaY / maxSpan).coerceIn(-1f, 1f)
-
-                // Responsive low-pass filter for smooth, lively motion without micro-jitter
-                currentTiltX += (targetX - currentTiltX) * 0.45f
-                currentTiltY += (targetY - currentTiltY) * 0.45f
-
-                // Dead-zone guard avoids invalidating GPU layer on micro-sensor noise at rest
-                if (kotlin.math.abs(currentTiltX - tiltXState.floatValue) > 0.008f ||
-                    kotlin.math.abs(currentTiltY - tiltYState.floatValue) > 0.008f
-                ) {
-                    tiltXState.floatValue = currentTiltX
-                    tiltYState.floatValue = currentTiltY
-                }
+                targetTiltRef.x = (deltaX / maxSpan).coerceIn(-1f, 1f)
+                targetTiltRef.y = (deltaY / maxSpan).coerceIn(-1f, 1f)
             }
 
             override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {}
@@ -321,11 +313,40 @@ private fun rememberGyroscopeTiltStates(enabled: Boolean): Pair<FloatState, Floa
 
         val sensorThread = HandlerThread("AituWallpaperSensor").apply { start() }
         val sensorHandler = Handler(sensorThread.looper)
-        sensorManager.registerListener(listener, rotationSensor, SensorManager.SENSOR_DELAY_UI, sensorHandler)
+        sensorManager.registerListener(listener, rotationSensor, SensorManager.SENSOR_DELAY_GAME, sensorHandler)
 
         onDispose {
             sensorManager.unregisterListener(listener)
             sensorThread.quitSafely()
+        }
+    }
+
+    // Frame-synced 60/120fps Main-thread smoothing eliminates sensor-cadence stair-stepping
+    LaunchedEffect(shouldListen) {
+        if (!shouldListen) return@LaunchedEffect
+        var lastFrameNanos = 0L
+        var smoothX = tiltXState.floatValue
+        var smoothY = tiltYState.floatValue
+        while (isActive) {
+            withFrameNanos { frameNanos ->
+                val dtSec = if (lastFrameNanos == 0L) {
+                    1f / 60f
+                } else {
+                    ((frameNanos - lastFrameNanos) / 1_000_000_000f).coerceIn(0.001f, 0.05f)
+                }
+                lastFrameNanos = frameNanos
+
+                val alpha = 1f - exp(-14f * dtSec)
+                smoothX += (targetTiltRef.x - smoothX) * alpha
+                smoothY += (targetTiltRef.y - smoothY) * alpha
+
+                if (abs(smoothX - tiltXState.floatValue) > 0.0004f ||
+                    abs(smoothY - tiltYState.floatValue) > 0.0004f
+                ) {
+                    tiltXState.floatValue = smoothX
+                    tiltYState.floatValue = smoothY
+                }
+            }
         }
     }
 

@@ -181,7 +181,8 @@ data class AssistantChatMessage(
 @Composable
 fun AssistantChatSheet(
     onDismiss: () -> Unit,
-    initialQuery: String? = null
+    initialQuery: String? = null,
+    forceSessionSummary: Boolean = false
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -261,9 +262,13 @@ fun AssistantChatSheet(
                     val currentSession = userPrefs.getSelectedSession()
                     val summaryIntent = SessionSummaryIntentDetector.detect(trimmed, sessions, currentSession)
 
-                    if (summaryIntent.isSummaryRequest) {
-                        val targetSession = summaryIntent.targetSession ?: currentSession
-                        if (summaryIntent.explicitlyNamedSession && targetSession.id != userPrefs.getSelectedSessionId()) {
+                    if (forceSessionSummary || summaryIntent.isSummaryRequest) {
+                        val targetSession = if (forceSessionSummary && !summaryIntent.isSummaryRequest) {
+                            SessionSummaryIntentDetector.resolveTargetSession(trimmed, sessions, currentSession)
+                        } else {
+                            summaryIntent.targetSession ?: currentSession
+                        }
+                        if (targetSession.id != userPrefs.getSelectedSessionId()) {
                             userPrefs.setSelectedSessionId(targetSession.id)
                         }
 
