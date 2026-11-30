@@ -125,7 +125,8 @@ class BubbleTaskBoardController(
         var lastRowStyleKey: Int = -1,
         var lastDeadlinePlanned: Boolean? = null,
         var lastAlarmVisualActive: Boolean? = null,
-        var lastAlarmVisualText: String? = null
+        var lastAlarmVisualText: String? = null,
+        var collapseAnimator: ValueAnimator? = null
     )
 
     fun attachBoard(tasksBoardLayout: LinearLayout, cardLayout: View) {
@@ -138,7 +139,11 @@ class BubbleTaskBoardController(
     }
 
     fun populateTaskBoard(container: LinearLayout, cardLayout: View, hasAdvice: Boolean = false) {
-        val parsed = getParsedSummary() ?: SummaryParser.parse("")
+        if ((isSwipeAnimating || isUserInteractingWithTask) && container.childCount > 0) {
+            hasPendingTaskBoardUpdate = true
+            return
+        }
+        val parsed = getParsedSummary() ?: return
         val speakableParsed = SystemAlarmHelper.filterOutCancelledFast(parsed, alarmNormalizedTitleMap)
 
         // Filter out dismissed tasks and completed tasks from parsed TODO/Planned
@@ -317,10 +322,19 @@ class BubbleTaskBoardController(
         holder.boundProposedTime = proposedTime
         holder.boundIsAlarmActive = isAlarmActive
 
-        // Reset visual translation & swipe actions
+        // Reset visual translation, running animators, layout height/margin, & swipe actions
+        holder.taskRow.animate().cancel()
+        holder.collapseAnimator?.cancel()
+        holder.collapseAnimator = null
         if (holder.taskRow.translationX != 0f) holder.taskRow.translationX = 0f
         if (holder.taskRow.alpha != 1.0f) holder.taskRow.alpha = 1.0f
         if (holder.container.visibility != View.VISIBLE) holder.container.visibility = View.VISIBLE
+        val containerLp = holder.container.layoutParams as? LinearLayout.LayoutParams
+        if (containerLp != null && (containerLp.height != ViewGroup.LayoutParams.WRAP_CONTENT || containerLp.bottomMargin != px8)) {
+            containerLp.height = ViewGroup.LayoutParams.WRAP_CONTENT
+            containerLp.bottomMargin = px8
+            holder.container.layoutParams = containerLp
+        }
         if (holder.leftSwipeAction.visibility != View.GONE) holder.leftSwipeAction.visibility = View.GONE
         if (holder.rightSwipeAction.visibility != View.GONE) holder.rightSwipeAction.visibility = View.GONE
 
@@ -429,6 +443,9 @@ class BubbleTaskBoardController(
         }
 
         val collapseAndRemoveRow: () -> Unit = {
+            val rowHolder = container.tag as? TaskRowHolder
+            rowHolder?.collapseAnimator?.cancel()
+            isSwipeAnimating = true
             val initialHeight = container.height.takeIf { it > 0 } ?: dpToPx(56)
             val initialBottomMargin = (container.layoutParams as? ViewGroup.MarginLayoutParams)?.bottomMargin ?: 0
             val collapseAnim = ValueAnimator.ofFloat(1f, 0f).apply {
@@ -444,7 +461,20 @@ class BubbleTaskBoardController(
                     }
                 }
                 addListener(object : AnimatorListenerAdapter() {
+                    private var wasCancelled = false
+
+                    override fun onAnimationCancel(animation: Animator) {
+                        wasCancelled = true
+                        if (rowHolder?.collapseAnimator === animation) {
+                            rowHolder.collapseAnimator = null
+                        }
+                    }
+
                     override fun onAnimationEnd(animation: Animator) {
+                        if (rowHolder?.collapseAnimator === animation) {
+                            rowHolder.collapseAnimator = null
+                        }
+                        if (wasCancelled) return
                         container.visibility = View.GONE
                         currentTasksBoardLayout?.removeView(container)
                         val hasVisibleChild = currentTasksBoardLayout?.let { board ->
@@ -454,9 +484,14 @@ class BubbleTaskBoardController(
                             currentTasksBoardLayout?.visibility = View.GONE
                         }
                         isSwipeAnimating = false
+                        if (hasPendingTaskBoardUpdate) {
+                            hasPendingTaskBoardUpdate = false
+                            refreshTasksBoardOnly()
+                        }
                     }
                 })
             }
+            rowHolder?.collapseAnimator = collapseAnim
             collapseAnim.start()
         }
 
@@ -826,6 +861,7 @@ class BubbleTaskBoardController(
                     currentTasksBoardLayout?.post { refreshTasksBoardOnly() }
                 }
             } else {
+                if (isSwipeAnimating || container.visibility != View.VISIBLE) return@setOnClickListener
                 dismissedTaskTitles.add(cleanTitle)
                 SystemAlarmHelper.markTaskCompleted(context, cleanTitle, curAlarmId)
                 val completedAlarm = (curExisting ?: SmartAlarmEntity(
@@ -987,6 +1023,9 @@ class BubbleTaskBoardController(
 
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
+                    if (isSwipeAnimating || holder.collapseAnimator != null || container.visibility != View.VISIBLE) {
+                        return@setOnTouchListener false
+                    }
                     isUserInteractingWithTask = true
                     startX = event.rawX
                     startY = event.rawY
@@ -1112,7 +1151,7 @@ class BubbleTaskBoardController(
                                 dialogRenderer?.showFloatingTaskConfigDialog(curTask, curAlarmId, curExisting)
                             }
                         }
-                        if (hasPendingTaskBoardUpdate) {
+                        if (!isSwipeAnimating && hasPendingTaskBoardUpdate) {
                             hasPendingTaskBoardUpdate = false
                             refreshTasksBoardOnly()
                         }
@@ -1127,48 +1166,38 @@ class BubbleTaskBoardController(
                             isSwipeAnimating = true
                             dismissedTaskTitles.add(cleanTitle)
                             UserPreferences.getInstance(context).setTaskPinned(cleanTitle, false)
+                            SystemAlarmHelper.markTaskCompleted(context, cleanTitle, curAlarmId)
+                            val completedAlarm = (curExisting ?: SmartAlarmEntity(
+                                alarmId = curAlarmId,
+                                taskTitle = cleanTitle,
+                                targetTimeMillis = System.currentTimeMillis(),
+                                targetDateLabel = "Đã xong",
+                                status = SmartAlarmStatus.COMPLETED
+                            )).copy(status = SmartAlarmStatus.COMPLETED, updatedAt = System.currentTimeMillis())
+                            alarmDbMap = alarmDbMap + (curAlarmId to completedAlarm) + (generatedAlarmId to completedAlarm)
+                            alarmNormalizedTitleMap = alarmNormalizedTitleMap + (SystemAlarmHelper.normalizeTitle(cleanTitle) to completedAlarm)
+                            Toast.makeText(context, "✓ Đã hoàn thành: ${cleanTitle.take(24)}...", Toast.LENGTH_SHORT).show()
                             v.animate().translationX(v.width.toFloat()).setDuration(160).withEndAction {
-                                SystemAlarmHelper.markTaskCompleted(context, cleanTitle, curAlarmId)
-                                val completedAlarm = (curExisting ?: SmartAlarmEntity(
-                                    alarmId = curAlarmId,
-                                    taskTitle = cleanTitle,
-                                    targetTimeMillis = System.currentTimeMillis(),
-                                    targetDateLabel = "Đã xong",
-                                    status = SmartAlarmStatus.COMPLETED
-                                )).copy(status = SmartAlarmStatus.COMPLETED, updatedAt = System.currentTimeMillis())
-                                alarmDbMap = alarmDbMap + (curAlarmId to completedAlarm) + (generatedAlarmId to completedAlarm)
-                                alarmNormalizedTitleMap = alarmNormalizedTitleMap + (SystemAlarmHelper.normalizeTitle(cleanTitle) to completedAlarm)
-                                Toast.makeText(context, "✓ Đã hoàn thành: ${cleanTitle.take(24)}...", Toast.LENGTH_SHORT).show()
-                                isSwipeAnimating = false
                                 isUserInteractingWithTask = false
-                                if (hasPendingTaskBoardUpdate) {
-                                    hasPendingTaskBoardUpdate = false
-                                    refreshTasksBoardOnly()
-                                }
                                 collapseAndRemoveRow()
                             }.start()
                         } else if (dx < -swipeThreshold && !isCancelled) {
                             isSwipeAnimating = true
                             dismissedTaskTitles.add(cleanTitle)
                             UserPreferences.getInstance(context).setTaskPinned(cleanTitle, false)
+                            SystemAlarmHelper.markTaskCancelled(context, cleanTitle, curAlarmId)
+                            val cancelledAlarm = (curExisting ?: SmartAlarmEntity(
+                                alarmId = curAlarmId,
+                                taskTitle = cleanTitle,
+                                targetTimeMillis = System.currentTimeMillis(),
+                                targetDateLabel = "Đã hủy",
+                                status = SmartAlarmStatus.CANCELLED
+                            )).copy(status = SmartAlarmStatus.CANCELLED, updatedAt = System.currentTimeMillis())
+                            alarmDbMap = alarmDbMap + (curAlarmId to cancelledAlarm) + (generatedAlarmId to cancelledAlarm)
+                            alarmNormalizedTitleMap = alarmNormalizedTitleMap + (SystemAlarmHelper.normalizeTitle(cleanTitle) to cancelledAlarm)
+                            Toast.makeText(context, "✕ Đã hủy: ${cleanTitle.take(24)}...", Toast.LENGTH_SHORT).show()
                             v.animate().translationX(-v.width.toFloat()).setDuration(160).withEndAction {
-                                SystemAlarmHelper.markTaskCancelled(context, cleanTitle, curAlarmId)
-                                val cancelledAlarm = (curExisting ?: SmartAlarmEntity(
-                                    alarmId = curAlarmId,
-                                    taskTitle = cleanTitle,
-                                    targetTimeMillis = System.currentTimeMillis(),
-                                    targetDateLabel = "Đã hủy",
-                                    status = SmartAlarmStatus.CANCELLED
-                                )).copy(status = SmartAlarmStatus.CANCELLED, updatedAt = System.currentTimeMillis())
-                                alarmDbMap = alarmDbMap + (curAlarmId to cancelledAlarm) + (generatedAlarmId to cancelledAlarm)
-                                alarmNormalizedTitleMap = alarmNormalizedTitleMap + (SystemAlarmHelper.normalizeTitle(cleanTitle) to cancelledAlarm)
-                                Toast.makeText(context, "✕ Đã hủy: ${cleanTitle.take(24)}...", Toast.LENGTH_SHORT).show()
-                                isSwipeAnimating = false
                                 isUserInteractingWithTask = false
-                                if (hasPendingTaskBoardUpdate) {
-                                    hasPendingTaskBoardUpdate = false
-                                    refreshTasksBoardOnly()
-                                }
                                 collapseAndRemoveRow()
                             }.start()
                         } else {
@@ -1176,7 +1205,7 @@ class BubbleTaskBoardController(
                                 leftSwipeAction.visibility = View.GONE
                                 rightSwipeAction.visibility = View.GONE
                                 isUserInteractingWithTask = false
-                                if (hasPendingTaskBoardUpdate) {
+                                if (!isSwipeAnimating && hasPendingTaskBoardUpdate) {
                                     hasPendingTaskBoardUpdate = false
                                     refreshTasksBoardOnly()
                                 }
@@ -1195,7 +1224,7 @@ class BubbleTaskBoardController(
                                 holder.alarmPill.performClick()
                             }
                         }
-                        if (hasPendingTaskBoardUpdate) {
+                        if (!isSwipeAnimating && hasPendingTaskBoardUpdate) {
                             hasPendingTaskBoardUpdate = false
                             refreshTasksBoardOnly()
                         }
@@ -1216,8 +1245,7 @@ class BubbleTaskBoardController(
                             rightSwipeAction.visibility = View.GONE
                         }.start()
                     }
-                    isSwipeAnimating = false
-                    if (hasPendingTaskBoardUpdate) {
+                    if (!isSwipeAnimating && hasPendingTaskBoardUpdate) {
                         hasPendingTaskBoardUpdate = false
                         refreshTasksBoardOnly()
                     }

@@ -109,9 +109,10 @@ internal fun ScheduledHoursSection(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
-                text = "AI sẽ quét thông báo và hiện bong bóng tổng hợp báo cáo vào đúng các khung giờ này.",
+                text = "Khung giờ tự động (${scheduledHours.size})",
                 style = MaterialTheme.typography.bodySmall,
                 color = TextSecondaryDark,
+                fontWeight = FontWeight.Medium,
                 modifier = Modifier.weight(1f)
             )
 
@@ -221,17 +222,10 @@ internal fun AppMonitoredSection(
 ) {
     Column(
         modifier = Modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        Text(
-            text = "Chọn các ứng dụng nhận tin nhắn mà AI sẽ theo dõi để phát hiện công việc. Nhấn giữ vào từng ứng dụng để cài đặt Bộ lọc (Chặn hoặc Chỉ định riêng).",
-            style = MaterialTheme.typography.bodySmall,
-            color = TextSecondaryDark
-        )
-
         AppToggleRow(
             appName = "Zalo",
-            packageDescription = UserPreferences.PACKAGE_ZALO,
             isChecked = zaloEnabled,
             rule = filterRules[UserPreferences.PACKAGE_ZALO],
             onCheckedChange = onToggleZalo,
@@ -240,7 +234,6 @@ internal fun AppMonitoredSection(
 
         AppToggleRow(
             appName = "Telegram",
-            packageDescription = UserPreferences.PACKAGE_TELEGRAM,
             isChecked = telegramEnabled,
             rule = filterRules[UserPreferences.PACKAGE_TELEGRAM],
             onCheckedChange = onToggleTelegram,
@@ -249,7 +242,6 @@ internal fun AppMonitoredSection(
 
         AppToggleRow(
             appName = "Facebook Messenger",
-            packageDescription = UserPreferences.PACKAGE_MESSENGER,
             isChecked = messengerEnabled,
             rule = filterRules[UserPreferences.PACKAGE_MESSENGER],
             onCheckedChange = onToggleMessenger,
@@ -262,7 +254,6 @@ internal fun AppMonitoredSection(
 @Composable
 private fun AppToggleRow(
     appName: String,
-    packageDescription: String,
     isChecked: Boolean,
     rule: AppFilterRule? = null,
     onCheckedChange: (Boolean) -> Unit,
@@ -270,16 +261,11 @@ private fun AppToggleRow(
 ) {
     val ruleMode = rule?.mode ?: ChatFilterMode.NORMAL_WITH_BLOCK
     val ruleCount = rule?.chatNames?.size ?: 0
-    val statusText = if (ruleCount > 0) {
-        when (ruleMode) {
-            ChatFilterMode.NORMAL_WITH_BLOCK -> "Nghe thường (Chặn $ruleCount chat)"
-            ChatFilterMode.STRICT_WHITELIST -> "Chỉ định riêng ($ruleCount chat)"
-        }
-    } else {
-        when (ruleMode) {
-            ChatFilterMode.NORMAL_WITH_BLOCK -> "Nghe thường (chưa chặn ai)"
-            ChatFilterMode.STRICT_WHITELIST -> "Chỉ định riêng (chưa thêm)"
-        }
+    val statusText: String? = when {
+        ruleCount > 0 && ruleMode == ChatFilterMode.NORMAL_WITH_BLOCK -> "Chặn $ruleCount"
+        ruleCount > 0 && ruleMode == ChatFilterMode.STRICT_WHITELIST -> "Chỉ định $ruleCount"
+        ruleMode == ChatFilterMode.STRICT_WHITELIST -> "Chỉ định (trống)"
+        else -> null
     }
 
     val statusColor = if (ruleCount > 0) {
@@ -303,28 +289,21 @@ private fun AppToggleRow(
         verticalAlignment = Alignment.CenterVertically
     ) {
         Column(modifier = Modifier.weight(1f)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                text = appName,
+                color = TextPrimaryDark,
+                fontWeight = FontWeight.SemiBold,
+                fontSize = 14.5.sp
+            )
+            if (statusText != null) {
+                Spacer(modifier = Modifier.height(2.dp))
                 Text(
-                    text = appName,
-                    color = TextPrimaryDark,
-                    fontWeight = FontWeight.SemiBold,
-                    fontSize = 14.5.sp
-                )
-                Spacer(modifier = Modifier.width(6.dp))
-                Text(
-                    text = "• Giữ để cài lọc",
-                    color = PrimaryIndigoLight,
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Normal
+                    text = statusText,
+                    color = statusColor,
+                    style = MaterialTheme.typography.labelSmall,
+                    fontSize = 11.5.sp
                 )
             }
-            Spacer(modifier = Modifier.height(2.dp))
-            Text(
-                text = "$statusText • $packageDescription",
-                color = statusColor,
-                style = MaterialTheme.typography.labelSmall,
-                fontSize = 11.5.sp
-            )
         }
         Switch(
             checked = isChecked,
@@ -577,12 +556,6 @@ internal fun WallpaperSection(
     onRequestSwitchMode: (WallpaperMode) -> Unit
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Text(
-            text = "Hỗ trợ 3 chế độ: Trong suốt, Kính mờ và Động con quay hồi chuyển 3D Parallax.",
-            style = MaterialTheme.typography.bodySmall,
-            color = TextSecondaryDark
-        )
-
         Box(
             modifier = Modifier
                 .fillMaxWidth()
@@ -596,20 +569,13 @@ internal fun WallpaperSection(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = if (wallpaperPath != null) "Ảnh nền: Đang áp dụng" else "Ảnh nền: Mặc định tối giản",
-                            style = MaterialTheme.typography.bodySmall,
-                            fontWeight = FontWeight.Bold,
-                            color = if (wallpaperPath != null) AccentEmerald else TextPrimaryDark
-                        )
-                        Text(
-                            text = if (wallpaperPath != null) "Chế độ hiện tại: ${wallpaperMode.title}" else "Chưa cài đặt ảnh nền tùy chỉnh",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = TextMutedDark,
-                            fontSize = 11.sp
-                        )
-                    }
+                    Text(
+                        text = if (wallpaperPath != null) wallpaperMode.title else "Mặc định",
+                        style = MaterialTheme.typography.bodySmall,
+                        fontWeight = FontWeight.Bold,
+                        color = if (wallpaperPath != null) AccentEmerald else TextPrimaryDark,
+                        modifier = Modifier.weight(1f)
+                    )
 
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         Button(

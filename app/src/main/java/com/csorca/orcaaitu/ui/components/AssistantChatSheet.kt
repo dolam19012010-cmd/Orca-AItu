@@ -15,6 +15,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -52,7 +53,6 @@ import androidx.compose.ui.platform.LocalTextToolbar
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
-import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
@@ -99,10 +99,12 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.csorca.orcaaitu.R
 import com.csorca.orcaaitu.data.local.SharedNoteEntity
 import com.csorca.orcaaitu.data.preferences.AssistantThinkingLevel
 import com.csorca.orcaaitu.ui.locale.AppLanguage
@@ -610,11 +612,10 @@ private fun AssistantSheetHeader(
                     .border(1.dp, AccentCyan.copy(alpha = 0.4f), CircleShape),
                 contentAlignment = Alignment.Center
             ) {
-                Icon(
-                    imageVector = Icons.Default.AutoAwesome,
-                    contentDescription = null,
-                    tint = AccentCyan,
-                    modifier = Modifier.size(18.dp)
+                Image(
+                    painter = painterResource(id = R.drawable.ic_aitu_logo),
+                    contentDescription = "AItu",
+                    modifier = Modifier.size(22.dp)
                 )
             }
             Spacer(modifier = Modifier.width(10.dp))
@@ -755,11 +756,10 @@ private fun AssistantChatBubble(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(
-                        imageVector = Icons.Default.AutoAwesome,
-                        contentDescription = null,
-                        tint = AccentCyan,
-                        modifier = Modifier.size(16.dp)
+                    Image(
+                        painter = painterResource(id = R.drawable.ic_aitu_logo),
+                        contentDescription = "AItu",
+                        modifier = Modifier.size(18.dp)
                     )
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(
@@ -1359,11 +1359,10 @@ private fun EmptyConversationView(onSelectSuggestion: (String) -> Unit) {
                 .border(1.dp, AccentCyan.copy(alpha = 0.35f), CircleShape),
             contentAlignment = Alignment.Center
         ) {
-            Icon(
-                imageVector = Icons.Default.AutoAwesome,
-                contentDescription = null,
-                tint = AccentCyan,
-                modifier = Modifier.size(26.dp)
+            Image(
+                painter = painterResource(id = R.drawable.ic_aitu_logo),
+                contentDescription = "AItu",
+                modifier = Modifier.size(34.dp)
             )
         }
 

@@ -10,6 +10,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -36,7 +37,6 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.HelpOutline
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.BookmarkBorder
 import androidx.compose.material.icons.filled.Clear
@@ -85,11 +85,13 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.csorca.orcaaitu.R
 import com.csorca.orcaaitu.data.local.SharedNoteEntity
 import com.csorca.orcaaitu.domain.filter.NotificationFilter
 import com.csorca.orcaaitu.domain.notes.SharedNoteRepositoryImpl
@@ -599,36 +601,12 @@ private fun NotesHeader(
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Column {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    text = strings.notesTitle,
-                    color = TextPrimaryDark,
-                    fontSize = 22.sp,
-                    fontWeight = FontWeight.Bold
-                )
-                Spacer(modifier = Modifier.width(8.dp))
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(AccentCyan.copy(alpha = 0.15f))
-                        .border(1.dp, AccentCyan.copy(alpha = 0.35f), RoundedCornerShape(8.dp))
-                        .padding(horizontal = 8.dp, vertical = 2.dp)
-                ) {
-                    Text(
-                        text = "$activeCount",
-                        color = AccentCyan,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Bold
-                    )
-                }
-            }
-            Text(
-                text = strings.notesSubtitle,
-                color = TextMutedDark,
-                fontSize = 12.sp
-            )
-        }
+        Text(
+            text = strings.notesTitle,
+            color = TextPrimaryDark,
+            fontSize = 22.sp,
+            fontWeight = FontWeight.Bold
+        )
 
         Row(
             verticalAlignment = Alignment.CenterVertically,
@@ -663,29 +641,19 @@ private fun NotesHeader(
                 }
             }
 
-            // AI Assistant button (glowing AccentCyan badge)
+            // AItu Assistant button
             Surface(
                 onClick = onOpenAssistant,
-                shape = RoundedCornerShape(12.dp),
+                shape = CircleShape,
                 color = GlassSurfaceInner,
-                border = BorderStroke(1.dp, AccentCyan.copy(alpha = 0.5f))
+                border = BorderStroke(1.dp, AccentCyan.copy(alpha = 0.5f)),
+                modifier = Modifier.size(34.dp)
             ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.AutoAwesome,
+                Box(contentAlignment = Alignment.Center) {
+                    Image(
+                        painter = painterResource(id = R.drawable.ic_aitu_logo),
                         contentDescription = strings.notesAssistantButton,
-                        tint = AccentCyan,
-                        modifier = Modifier.size(16.dp)
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(
-                        text = strings.notesAssistantButton,
-                        color = AccentCyan,
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.SemiBold
+                        modifier = Modifier.size(20.dp)
                     )
                 }
             }
@@ -868,46 +836,12 @@ private fun NoteCardItem(
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     if (note.isPrivate) {
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(6.dp))
-                                .background(AccentCyan.copy(alpha = 0.16f))
-                                .border(1.dp, AccentCyan.copy(alpha = 0.4f), RoundedCornerShape(6.dp))
-                                .padding(horizontal = 6.dp, vertical = 2.dp)
-                        ) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(
-                                    imageVector = Icons.Default.Lock,
-                                    contentDescription = null,
-                                    tint = AccentCyan,
-                                    modifier = Modifier.size(11.dp)
-                                )
-                                Spacer(modifier = Modifier.width(4.dp))
-                                Text(
-                                    text = "Riêng tư",
-                                    color = AccentCyan,
-                                    fontSize = 10.sp,
-                                    fontWeight = FontWeight.Bold
-                                )
-                            }
-                        }
-                    }
-
-                    if (note.isPinned && !isTrash) {
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(6.dp))
-                                .background(AccentEmerald.copy(alpha = 0.16f))
-                                .border(1.dp, AccentEmerald.copy(alpha = 0.4f), RoundedCornerShape(6.dp))
-                                .padding(horizontal = 6.dp, vertical = 2.dp)
-                        ) {
-                            Text(
-                                text = "ĐÃ GHIM",
-                                color = AccentEmerald,
-                                fontSize = 10.sp,
-                                fontWeight = FontWeight.Bold
-                            )
-                        }
+                        Icon(
+                            imageVector = Icons.Default.Lock,
+                            contentDescription = "Riêng tư",
+                            tint = AccentCyan,
+                            modifier = Modifier.size(14.dp)
+                        )
                     }
                 }
 

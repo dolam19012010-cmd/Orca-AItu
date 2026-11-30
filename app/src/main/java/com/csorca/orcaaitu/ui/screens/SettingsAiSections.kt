@@ -208,16 +208,6 @@ private fun ManagedCodeKeyPanel(
         modifier = Modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        Text(
-            text = if (isEnUi) {
-                "Use managed server keys via an issued Access Code. Administrators can rotate codes or pause service anytime."
-            } else {
-                "Sử dụng nguồn AI sẵn trên máy chủ bằng Mã truy cập được phát hành theo đợt. Quản trị viên có thể đổi mã hoặc bật/tắt dịch vụ bất cứ lúc nào."
-            },
-            style = MaterialTheme.typography.bodySmall,
-            color = TextSecondaryDark
-        )
-
         // Status Card
         val (statusText, statusColor) = when {
             isCheckingCode -> (if (isEnUi) "Checking access code with server..." else "Đang kiểm tra mã với máy chủ...") to AccentCyan
@@ -342,9 +332,9 @@ private fun ManagedCodeKeyPanel(
 
         Text(
             text = if (isEnUi) {
-                "Note: Background auto-summaries only run with Own Keys to preserve daily code turns."
+                "Background auto-summaries require Own Keys."
             } else {
-                "Lưu ý: Tự động tóm tắt chạy ngầm chỉ bật khi dùng Key riêng để giữ trọn lượt hỏi chủ động cho mã."
+                "Key sẵn chỉ dùng cho hỏi & tóm tắt chủ động."
             },
             style = MaterialTheme.typography.labelSmall,
             color = TextMutedDark
@@ -380,7 +370,7 @@ internal fun MultiKeyPoolSection(
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Text(
-            text = "Tự động nhận diện: Gemini (3.8/3.5 Flash, 4 Argon), Groq (Llama 3.3, GPT-OSS), DeepSeek (V4.1 Flash/Pro), OpenRouter (Claude 5.5, Free), OpenAI (GPT-5, o3-mini). Nếu Key 1 quá tải, app tự động chuyển key tiếp theo.",
+            text = "Tự nhận diện nhà cung cấp & tự chuyển Key dự phòng khi quá tải.",
             style = MaterialTheme.typography.bodySmall,
             color = TextSecondaryDark
         )

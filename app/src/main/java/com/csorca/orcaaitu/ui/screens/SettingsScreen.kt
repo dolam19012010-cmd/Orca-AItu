@@ -15,9 +15,11 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.ui.draw.rotate
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -39,8 +41,10 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.HelpOutline
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Info
@@ -74,6 +78,10 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
+import androidx.compose.material3.Tab
+import androidx.compose.material3.TabRow
+import androidx.compose.material3.TabRowDefaults
+import androidx.compose.material3.TabRowDefaults.tabIndicatorOffset
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -89,13 +97,17 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
+import com.csorca.orcaaitu.data.local.SmartAlarmStatus
 import com.csorca.orcaaitu.data.local.getBestSummaryForSession
 import com.csorca.orcaaitu.data.preferences.SummarySessionConfig
 import com.csorca.orcaaitu.data.preferences.UserPreferences
@@ -146,9 +158,6 @@ private fun SettingsCategoryCard(
     iconBgColor: Color,
     iconTint: Color = Color.White,
     title: String,
-    subtitle: String,
-    badgeText: String? = null,
-    badgeColor: Color = AccentCyan,
     content: @Composable () -> Unit
 ) {
     val rotationState by animateFloatAsState(
@@ -185,7 +194,7 @@ private fun SettingsCategoryCard(
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(36.dp)
+                            .size(34.dp)
                             .background(iconBgColor, CircleShape),
                         contentAlignment = Alignment.Center
                     ) {
@@ -193,45 +202,19 @@ private fun SettingsCategoryCard(
                             imageVector = icon,
                             contentDescription = null,
                             tint = iconTint,
-                            modifier = Modifier.size(18.dp)
+                            modifier = Modifier.size(17.dp)
                         )
                     }
                     Spacer(modifier = Modifier.width(12.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(
-                                text = title,
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.SemiBold,
-                                color = TextPrimaryDark,
-                                fontSize = 14.5.sp
-                            )
-                            if (badgeText != null) {
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Box(
-                                    modifier = Modifier
-                                        .background(badgeColor.copy(alpha = 0.15f), RoundedCornerShape(6.dp))
-                                        .border(0.5.dp, badgeColor.copy(alpha = 0.4f), RoundedCornerShape(6.dp))
-                                        .padding(horizontal = 6.dp, vertical = 1.5.dp)
-                                ) {
-                                    Text(
-                                        text = badgeText,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = badgeColor,
-                                        fontSize = 10.sp,
-                                        fontWeight = FontWeight.Bold
-                                    )
-                                }
-                            }
-                        }
-                        Spacer(modifier = Modifier.height(2.dp))
-                        Text(
-                            text = subtitle,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = TextSecondaryDark,
-                            fontSize = 11.5.sp
-                        )
-                    }
+                    Text(
+                        text = title,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = TextPrimaryDark,
+                        fontSize = 14.5.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
 
                 IconButton(onClick = onToggle, modifier = Modifier.size(32.dp)) {
@@ -260,6 +243,63 @@ private fun SettingsCategoryCard(
                 }
             }
         }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun SettingsContextToggleRow(
+    title: String,
+    subtitle: String? = null,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+    onLongClick: (() -> Unit)? = null
+) {
+    val haptic = LocalHapticFeedback.current
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(10.dp))
+            .background(SurfaceVariantDark.copy(alpha = 0.4f))
+            .border(1.dp, CardBorder, RoundedCornerShape(10.dp))
+            .combinedClickable(
+                onClick = { onCheckedChange(!checked) },
+                onLongClick = onLongClick?.let { callback ->
+                    {
+                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                        callback()
+                    }
+                }
+            )
+            .padding(horizontal = 10.dp, vertical = 8.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.bodySmall,
+                fontWeight = FontWeight.Bold,
+                color = TextPrimaryDark
+            )
+            if (!subtitle.isNullOrBlank()) {
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = TextSecondaryDark,
+                    fontSize = 11.sp
+                )
+            }
+        }
+        Spacer(modifier = Modifier.width(8.dp))
+        Switch(
+            checked = checked,
+            onCheckedChange = null,
+            colors = SwitchDefaults.colors(
+                checkedThumbColor = BackgroundDark,
+                checkedTrackColor = PrimaryIndigo
+            )
+        )
     }
 }
 
@@ -293,6 +333,9 @@ fun SettingsScreen(
     val summaryStatusBarNotifEnabled by preferences.summaryStatusBarNotifFlow.collectAsState()
     val contextualMemories by remember {
         com.csorca.orcaaitu.data.local.AppDatabase.getDatabase(context).dailyMemoryDao().getAllDailyMemoriesFlow()
+    }.collectAsState(initial = emptyList())
+    val longTermAlarms by remember {
+        com.csorca.orcaaitu.data.local.AppDatabase.getDatabase(context).smartAlarmDao().getAllAlarmsFlow()
     }.collectAsState(initial = emptyList())
     val wallpaperPath by preferences.wallpaperPathFlow.collectAsState()
     val wallpaperMode by preferences.wallpaperModeFlow.collectAsState()
@@ -352,7 +395,7 @@ fun SettingsScreen(
     var showRestoreDialog by remember { mutableStateOf(false) }
     var restoreJsonInput by remember { mutableStateOf("") }
     var isRestoring by remember { mutableStateOf(false) }
-    var showContextualMemoryDialog by remember { mutableStateOf(false) }
+    var longTermMemoryDialogTab by remember { mutableStateOf<Int?>(null) }
 
     val backupExportLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("application/json")
@@ -458,13 +501,29 @@ fun SettingsScreen(
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         item(key = "header") {
-            Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                Text(
-                    text = "Cấu Hình & Dự Phòng AI",
-                    style = MaterialTheme.typography.titleLarge,
-                    color = TextPrimaryDark,
-                    fontWeight = FontWeight.Bold
-                )
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = if (isEnUi) "Settings" else "Cấu Hình & AI",
+                        style = MaterialTheme.typography.titleLarge,
+                        color = TextPrimaryDark,
+                        fontWeight = FontWeight.Bold
+                    )
+                    IconButton(
+                        onClick = { showIntroDialog = true },
+                        modifier = Modifier.size(34.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.HelpOutline,
+                            contentDescription = if (isEnUi) "Guide" else "Hướng dẫn",
+                            tint = AccentCyan
+                        )
+                    }
+                }
 
                 // Banner: Cấu hình đề xuất (Cấp quyền hệ thống) - Tự ẩn mượt mà khi cấp đủ hoặc khi người dùng bấm ẩn
                 AnimatedVisibility(
@@ -503,43 +562,20 @@ fun SettingsScreen(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(
-                            text = "\uD83C\uDFAD Phi\u00EAn C\u1EA5u H\u00ECnh",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = TextPrimaryDark,
-                            fontSize = 14.5.sp
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Box(
-                            modifier = Modifier
-                                .background(AccentCyan.copy(alpha = 0.15f), RoundedCornerShape(6.dp))
-                                .border(0.5.dp, AccentCyan.copy(alpha = 0.4f), RoundedCornerShape(6.dp))
-                                .padding(horizontal = 6.dp, vertical = 2.dp)
-                        ) {
-                            Text(
-                                text = "App-Cloning",
-                                color = AccentCyan,
-                                fontSize = 10.sp,
-                                fontWeight = FontWeight.Bold
-                            )
-                        }
-                    }
+                    Text(
+                        text = if (isEnUi) "Sessions" else "Phiên cấu hình",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = TextPrimaryDark,
+                        fontSize = 14.5.sp
+                    )
 
                     Text(
-                        text = "${sessions.size} phi\u00EAn",
+                        text = "${sessions.size} ${if (isEnUi) "active" else "phiên"}",
                         fontSize = 11.5.sp,
                         color = TextSecondaryDark
                     )
                 }
-
-                Text(
-                    text = "M\u1ED7i phi\u00EAn l\u00E0 m\u1ED9t b\u1EA3n c\u1EA5u h\u00ECnh ri\u00EAng bi\u1EC7t (App qu\u00E9t, Ca t\u00F3m t\u1EAFt, V\u0103n phong, B\u1ED1i c\u1EA3nh). Chuy\u1EC3n phi\u00EAn \u0111\u1EC3 xem v\u00E0 s\u1EEDa c\u00E0i \u0111\u1EB7t:",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = TextSecondaryDark,
-                    fontSize = 11.5.sp
-                )
 
                 Row(
                     modifier = Modifier
@@ -638,9 +674,7 @@ fun SettingsScreen(
             onToggle = { expandedSectionIndex = if (expandedSectionIndex == 11) null else 11 },
             icon = Icons.Default.Language,
             iconBgColor = Color(0xFF06B6D4),
-            title = strings.catLanguageTitle,
-            subtitle = "${appLanguage.displayName} • ${aiLanguage.getDisplayName(appLanguage)}",
-            badgeText = "${appLanguage.code.uppercase()} | ${aiLanguage.code.uppercase()}"
+            title = strings.catLanguageTitle
         ) {
             LanguageConfigSection(
                 appLanguage = appLanguage,
@@ -658,9 +692,7 @@ fun SettingsScreen(
             onToggle = { expandedSectionIndex = if (expandedSectionIndex == 0) null else 0 },
             icon = Icons.Default.Notifications,
             iconBgColor = Color(0xFF3B82F6),
-            title = strings.catFilterTitle,
-            subtitle = "${currentSession.name}: Zalo, Telegram, Facebook Messenger",
-            badgeText = "${listOf(currentSession.zaloEnabled, currentSession.telegramEnabled, currentSession.messengerEnabled).count { it }}/3 " + if (isEnUi) "On" else "Bật"
+            title = strings.catFilterTitle
         ) {
             AppMonitoredSection(
                 zaloEnabled = currentSession.zaloEnabled,
@@ -694,9 +726,7 @@ fun SettingsScreen(
             onToggle = { expandedSectionIndex = if (expandedSectionIndex == 1) null else 1 },
             icon = Icons.Default.Schedule,
             iconBgColor = Color(0xFF10B981),
-            title = strings.catScheduleTitle,
-            subtitle = if (isEnUi) "Schedule AI notification digests for [${currentSession.name}]" else "Lên lịch AI quét thông báo cho [${currentSession.name}]",
-            badgeText = "${currentSession.scheduledHours.size} " + if (isEnUi) "slots" else "mốc (${currentSession.name})"
+            title = strings.catScheduleTitle
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 ScheduledHoursSection(
@@ -776,24 +806,12 @@ fun SettingsScreen(
                 }
             }
         }
-        val cat2Badge = when (aiSourceMode) {
-            AiKeySourceMode.CUSTOM_KEYS -> "${keyPool.size} key"
-            AiKeySourceMode.MANAGED_CODE -> when {
-                proxyAccessCode.isBlank() -> if (isEnUi) "Preset • Need Code" else "Key sẵn • Cần Code"
-                proxyQuota?.serviceOpen == false -> if (isEnUi) "Preset • Closed" else "Key sẵn • Đóng"
-                proxyQuota?.accessCodeValid == false -> if (isEnUi) "Preset • Invalid" else "Key sẵn • Sai mã"
-                proxyQuota != null -> if (isEnUi) "Preset • ${proxyQuota!!.remaining}/${proxyQuota!!.limit}" else "Key sẵn • ${proxyQuota!!.remaining}/${proxyQuota!!.limit}"
-                else -> if (isEnUi) "Preset • Saved" else "Key sẵn • Đã lưu"
-            }
-        }
         SettingsCategoryCard(
             isExpanded = expandedSectionIndex == 2,
             onToggle = { expandedSectionIndex = if (expandedSectionIndex == 2) null else 2 },
             icon = Icons.Default.Key,
             iconBgColor = Color(0xFFF59E0B),
-            title = strings.catApiKeyTitle,
-            subtitle = if (isEnUi) "Own keys (Gemini, Groq, OpenRouter) or Preset Key via Code" else "Tự nhập Key riêng hoặc dùng Key sẵn (Cần Code)",
-            badgeText = cat2Badge
+            title = strings.catApiKeyTitle
         ) {
             AiKeyConfigurationSection(
                 aiSourceMode = aiSourceMode,
@@ -887,9 +905,7 @@ fun SettingsScreen(
             onToggle = { expandedSectionIndex = if (expandedSectionIndex == 99) null else 99 },
             icon = Icons.Default.FilterAlt,
             iconBgColor = Color(0xFF8B5CF6),
-            title = strings.catMultiSessionTitle,
-            subtitle = strings.catMultiSessionSubtitle,
-            badgeText = "${sessions.size} " + if (isEnUi) "sessions" else "phiên"
+            title = strings.catMultiSessionTitle
         ) {
             MultiSessionManagementSection(
                 sessions = sessions,
@@ -932,9 +948,7 @@ fun SettingsScreen(
             onToggle = { expandedSectionIndex = if (expandedSectionIndex == 3) null else 3 },
             icon = Icons.Default.Psychology,
             iconBgColor = Color(0xFF27272A),
-            title = strings.catPersonaTitle,
-            subtitle = strings.catPersonaSubtitle,
-            badgeText = "${currentSessionPersona.title} (${currentSession.name})"
+            title = strings.catPersonaTitle
         ) {
             PersonaStyleSection(
                 currentPersona = currentSessionPersona,
@@ -955,121 +969,36 @@ fun SettingsScreen(
             onToggle = { expandedSectionIndex = if (expandedSectionIndex == 4) null else 4 },
             icon = Icons.Default.Visibility,
             iconBgColor = Color(0xFF06B6D4),
-            title = "Tr\u00ED Nh\u1EDB Ng\u1EEF C\u1EA3nh AI",
-            subtitle = "B\u1ED1i c\u1EA3nh ri\u00EAng [${currentSession.name}], ca g\u1EA7n nh\u1EA5t & vi\u1EC7c qu\u00E1 h\u1EA1n"
+            title = if (isEnUi) "AI Context & Memory" else "Trí Nhớ Ngữ Cảnh AI"
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text(
-                    text = "T\u00F9y ch\u1ECDn ng\u1EEF c\u1EA3nh truy\u1EC1n v\u00E0o m\u1ED7i l\u1EA7n AI ph\u00E2n t\u00EDch cho phi\u00EAn [${currentSession.name}].",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = TextSecondaryDark
+                SettingsContextToggleRow(
+                    title = if (isEnUi) "Include latest shift summary" else "Nạp tóm tắt ca gần nhất",
+                    checked = isRecentSummaryContextEnabled,
+                    onCheckedChange = { preferences.setRecentSummaryContextEnabled(it) }
                 )
 
-                // Toggle 1: Recent summary context
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(SurfaceVariantDark.copy(alpha = 0.4f), RoundedCornerShape(10.dp))
-                        .border(1.dp, CardBorder, RoundedCornerShape(10.dp))
-                        .padding(10.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "Nạp tóm tắt ca gần nhất",
-                            style = MaterialTheme.typography.bodySmall,
-                            fontWeight = FontWeight.Bold,
-                            color = TextPrimaryDark
-                        )
-                        Text(
-                            text = "AI nhận bối cảnh ca trước để nối mạch câu chuyện mượt mà",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = TextSecondaryDark,
-                            fontSize = 11.sp
-                        )
-                    }
-                    Switch(
-                        checked = isRecentSummaryContextEnabled,
-                        onCheckedChange = { preferences.setRecentSummaryContextEnabled(it) },
-                        colors = SwitchDefaults.colors(
-                            checkedThumbColor = BackgroundDark,
-                            checkedTrackColor = PrimaryIndigo
-                        )
-                    )
-                }
+                SettingsContextToggleRow(
+                    title = if (isEnUi) "Long-term tasks & future dates" else "Nạp nhiệm vụ dài hạn & tương lai",
+                    subtitle = if (isEnUi) "Hold switch to inspect (${longTermAlarms.size})" else "Nhấn giữ để xem kho việc (${longTermAlarms.size})",
+                    checked = isLongTermTasksContextEnabled,
+                    onCheckedChange = { preferences.setLongTermTasksContextEnabled(it) },
+                    onLongClick = { longTermMemoryDialogTab = 0 }
+                )
 
-                // Toggle 2: Long term tasks context
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(SurfaceVariantDark.copy(alpha = 0.4f), RoundedCornerShape(10.dp))
-                        .border(1.dp, CardBorder, RoundedCornerShape(10.dp))
-                        .padding(10.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "Nạp nhiệm vụ dài hạn & ngày tương lai",
-                            style = MaterialTheme.typography.bodySmall,
-                            fontWeight = FontWeight.Bold,
-                            color = TextPrimaryDark
-                        )
-                        Text(
-                            text = "AI luôn theo dõi việc ngày mai, tuần sau và việc chưa xong",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = TextSecondaryDark,
-                            fontSize = 11.sp
-                        )
+                SettingsContextToggleRow(
+                    title = if (isEnUi) "Auto-complete overdue tasks" else "Tự hoàn thành việc quá hạn",
+                    checked = currentSession.autoCompleteOverdue,
+                    onCheckedChange = { isChecked ->
+                        val updated = currentSession.copy(autoCompleteOverdue = isChecked)
+                        preferences.saveSession(updated)
+                        Toast.makeText(
+                            context,
+                            if (isChecked) "Đã bật tự hoàn thành quá hạn [${currentSession.name}]" else "Đã tắt tự hoàn thành quá hạn [${currentSession.name}]",
+                            Toast.LENGTH_SHORT
+                        ).show()
                     }
-                    Switch(
-                        checked = isLongTermTasksContextEnabled,
-                        onCheckedChange = { preferences.setLongTermTasksContextEnabled(it) },
-                        colors = SwitchDefaults.colors(
-                            checkedThumbColor = BackgroundDark,
-                            checkedTrackColor = PrimaryIndigo
-                        )
-                    )
-                }
-
-                // Toggle 3: Auto-complete overdue tasks
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(SurfaceVariantDark.copy(alpha = 0.4f), RoundedCornerShape(10.dp))
-                        .border(1.dp, CardBorder, RoundedCornerShape(10.dp))
-                        .padding(10.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "T\u1EF1 \u0111\u1ED9ng ho\u00E0n th\u00E0nh vi\u1EC7c qu\u00E1 h\u1EA1n",
-                            style = MaterialTheme.typography.bodySmall,
-                            fontWeight = FontWeight.Bold,
-                            color = TextPrimaryDark
-                        )
-                        Text(
-                            text = "Vi\u1EC7c c\u00F3 h\u1EA1n tr\u01B0\u1EDBc hi\u1EC7n t\u1EA1i s\u1EBD t\u1EF1 \u0111\u01B0\u1EE3c x\u1EBFp v\u00E0o \u0110\u00C3 L\u00C0M (DONE)",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = TextSecondaryDark,
-                            fontSize = 11.sp
-                        )
-                    }
-                    Switch(
-                        checked = currentSession.autoCompleteOverdue,
-                        onCheckedChange = { isChecked ->
-                            val updated = currentSession.copy(autoCompleteOverdue = isChecked)
-                            preferences.saveSession(updated)
-                            Toast.makeText(context, if (isChecked) "\u0110\u00E3 b\u1EADt t\u1EF1 ho\u00E0n th\u00E0nh qu\u00E1 h\u1EA1n cho [${currentSession.name}]" else "\u0110\u00E3 t\u1EAFt t\u1EF1 ho\u00E0n th\u00E0nh qu\u00E1 h\u1EA1n cho [${currentSession.name}]", Toast.LENGTH_SHORT).show()
-                        },
-                        colors = SwitchDefaults.colors(
-                            checkedThumbColor = BackgroundDark,
-                            checkedTrackColor = PrimaryIndigo
-                        )
-                    )
-                }
+                )
 
                 FixedContextSection(
                     customFixedContext = currentSession.customFixedContext,
@@ -1085,49 +1014,34 @@ fun SettingsScreen(
 
                 HorizontalDivider(color = GlassBorderSubtle)
 
-                // Toggle 4: Trí nhớ ngữ cảnh cô đọng cuối ngày (ẩn sâu trong mục Trí nhớ ngữ cảnh)
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(SurfaceVariantDark.copy(alpha = 0.4f), RoundedCornerShape(10.dp))
-                        .border(1.dp, CardBorder, RoundedCornerShape(10.dp))
-                        .padding(10.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = if (isEnUi) "Contextual Memory (23:50 digest)" else "Trí nhớ ngữ cảnh tự động (23:50)",
-                            style = MaterialTheme.typography.bodySmall,
-                            fontWeight = FontWeight.Bold,
-                            color = TextPrimaryDark
-                        )
-                        Text(
-                            text = if (isEnUi) "Condense daily work into long-term contextual memory for AI" else "Tổng hợp ngữ cảnh quan trọng cuối ngày để AI ghi nhớ dài hạn qua các ca sau",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = TextSecondaryDark,
-                            fontSize = 11.sp
-                        )
-                    }
-                    Switch(
-                        checked = isContextualMemoryEnabled,
-                        onCheckedChange = { preferences.setContextualMemoryRollupEnabled(it) },
-                        colors = SwitchDefaults.colors(
-                            checkedThumbColor = BackgroundDark,
-                            checkedTrackColor = PrimaryIndigo
-                        )
-                    )
-                }
+                SettingsContextToggleRow(
+                    title = if (isEnUi) "Daily contextual memory (23:50)" else "Trí nhớ ngữ cảnh tự động (23:50)",
+                    subtitle = if (isEnUi) "Hold switch to inspect (${contextualMemories.size})" else "Nhấn giữ để xem (${contextualMemories.size} ngày)",
+                    checked = isContextualMemoryEnabled,
+                    onCheckedChange = { preferences.setContextualMemoryRollupEnabled(it) },
+                    onLongClick = { longTermMemoryDialogTab = 1 }
+                )
 
                 OutlinedButton(
-                    onClick = { showContextualMemoryDialog = true },
+                    onClick = { longTermMemoryDialogTab = 0 },
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(10.dp),
                     colors = ButtonDefaults.outlinedButtonColors(contentColor = AccentCyan),
                     border = BorderStroke(1.dp, AccentCyan.copy(alpha = 0.45f))
                 ) {
+                    Icon(
+                        imageVector = Icons.Default.Visibility,
+                        contentDescription = null,
+                        modifier = Modifier.size(15.dp),
+                        tint = AccentCyan
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
                     Text(
-                        text = if (isEnUi) "🧠 Manage Contextual Memory Archive (${contextualMemories.size})" else "🧠 Xem & Quản Lý Trí Nhớ Ngữ Cảnh (${contextualMemories.size})",
+                        text = if (isEnUi) {
+                            "Inspect Long-Term Memory (${longTermAlarms.size} · ${contextualMemories.size})"
+                        } else {
+                            "Xem trí nhớ dài hạn (${longTermAlarms.size} việc · ${contextualMemories.size} ngày)"
+                        },
                         fontSize = 12.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = AccentCyan
@@ -1144,9 +1058,7 @@ fun SettingsScreen(
             onToggle = { expandedSectionIndex = if (expandedSectionIndex == 5) null else 5 },
             icon = Icons.Default.Wallpaper,
             iconBgColor = Color(0xFFEC4899),
-            title = "Hình Nền Cá Nhân & 3D Parallax",
-            subtitle = "Trong suốt, Kính mờ (Frosted) và Động con quay 3D",
-            badgeText = if (wallpaperPath != null) wallpaperMode.title else "Mặc định"
+            title = if (isEnUi) "Wallpaper & 3D Parallax" else "Hình Nền & 3D Parallax"
         ) {
             WallpaperSection(
                 wallpaperPath = wallpaperPath,
@@ -1171,10 +1083,7 @@ fun SettingsScreen(
             onToggle = { expandedSectionIndex = if (expandedSectionIndex == 6) null else 6 },
             icon = Icons.Default.Visibility,
             iconBgColor = Color(0xFF27272A),
-            title = strings.catBubbleTitle,
-            subtitle = strings.catBubbleSubtitle,
-            badgeText = if (isEnUi) "3 States" else "3 Trạng thái",
-            badgeColor = PrimaryIndigo
+            title = strings.catBubbleTitle
         ) {
             BubbleConfigSection(
                 isOverlayGranted = isOverlayGranted,
@@ -1226,10 +1135,7 @@ fun SettingsScreen(
             onToggle = { expandedSectionIndex = if (expandedSectionIndex == 7) null else 7 },
             icon = Icons.Default.Security,
             iconBgColor = Color(0xFFEF4444),
-            title = "Quyền Hệ Thống & Chạy Ngầm",
-            subtitle = "Đọc thông báo, Tắt tối ưu pin, Cửa sổ nổi & Mẹo Samsung",
-            badgeText = if (allPermissionsGranted) "Đủ quyền" else "Cần cấp quyền",
-            badgeColor = if (allPermissionsGranted) AccentEmerald else AccentRose
+            title = if (isEnUi) "System Permissions" else "Quyền Hệ Thống & Chạy Ngầm"
         ) {
             PermissionsSection(
                 isNotificationAccessGranted = isNotificationAccessGranted,
@@ -1247,9 +1153,7 @@ fun SettingsScreen(
             onToggle = { expandedSectionIndex = if (expandedSectionIndex == 8) null else 8 },
             icon = Icons.Default.Public,
             iconBgColor = Color(0xFF27272A),
-            title = strings.catTimezoneTitle,
-            subtitle = strings.catTimezoneSubtitle,
-            badgeText = userTimezone
+            title = strings.catTimezoneTitle
         ) {
             TimezoneAndBackupSection(
                 userTimezone = userTimezone,
@@ -1270,37 +1174,6 @@ fun SettingsScreen(
         }
         }
 
-        // Category 9: Hướng dẫn sử dụng chi tiết
-        item(key = "cat_9") {
-        SettingsCategoryCard(
-            isExpanded = expandedSectionIndex == 9,
-            onToggle = { expandedSectionIndex = if (expandedSectionIndex == 9) null else 9 },
-            icon = Icons.Default.Info,
-            iconBgColor = Color(0xFF14B8A6),
-            title = if (isEnUi) "Detailed User Guide" else "Hướng Dẫn Sử Dụng Chi Tiết",
-            subtitle = if (isEnUi) "Free API keys, task swipe gestures, smart alarms" else "Lấy API key miễn phí, Cử chỉ nhiệm vụ, Báo thức"
-        ) {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text(
-                    text = if (isEnUi) "Interactive manual for obtaining free AI API keys, granting system permissions, and gesture controls." else "Cẩm nang hướng dẫn lấy API key miễn phí, cấp quyền hệ thống và các thao tác cử chỉ.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = TextSecondaryDark
-                )
-                OutlinedButton(
-                    onClick = { showIntroDialog = true },
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(10.dp),
-                    colors = ButtonDefaults.outlinedButtonColors(contentColor = TextPrimaryDark),
-                    border = BorderStroke(1.dp, GlassBorder)
-                ) {
-                    Icon(imageVector = Icons.Default.Info, contentDescription = null, modifier = Modifier.size(16.dp), tint = AccentCyan)
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(if (isEnUi) "📖 Open Detailed Guide" else "\uD83D\uDCD6 M\u1EDF C\u1EA9m Nang H\u01B0\u1EDBng D\u1EABn Chi Ti\u1EBFt", fontSize = 12.5.sp, color = TextPrimaryDark)
-                }
-            }
-        }
-        }
-
         // Category 10: Thông tin ứng dụng
         item(key = "cat_10") {
         SettingsCategoryCard(
@@ -1308,8 +1181,7 @@ fun SettingsScreen(
             onToggle = { expandedSectionIndex = if (expandedSectionIndex == 10) null else 10 },
             icon = Icons.Default.Info,
             iconBgColor = Color(0xFF64748B),
-            title = strings.catAboutTitle,
-            subtitle = strings.catAboutSubtitle
+            title = strings.catAboutTitle
         ) {
             AppInfoSection()
         }
@@ -1659,83 +1531,212 @@ fun SettingsScreen(
         )
     }
 
-    if (showContextualMemoryDialog) {
+    longTermMemoryDialogTab?.let { selectedMemoryTab ->
+        val sortedLongTermAlarms = remember(longTermAlarms) {
+            val priority = mapOf(
+                SmartAlarmStatus.ACTIVE to 0,
+                SmartAlarmStatus.PROPOSED to 1,
+                SmartAlarmStatus.COMPLETED to 2,
+                SmartAlarmStatus.CANCELLED to 3,
+                SmartAlarmStatus.EXPIRED to 4
+            )
+            longTermAlarms.sortedWith(compareBy<com.csorca.orcaaitu.data.local.SmartAlarmEntity> { priority[it.status] ?: 5 }.thenByDescending { it.updatedAt })
+        }
+        val activeCount = sortedLongTermAlarms.count { it.status == SmartAlarmStatus.ACTIVE }
+        val completedCount = sortedLongTermAlarms.count { it.status == SmartAlarmStatus.COMPLETED }
+
         AlertDialog(
-            onDismissRequest = { showContextualMemoryDialog = false },
+            onDismissRequest = { longTermMemoryDialogTab = null },
             title = {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = "🧠 Kho Trí Nhớ Ngữ Cảnh",
-                        fontWeight = FontWeight.Bold,
-                        color = TextPrimaryDark,
-                        fontSize = 16.sp
-                    )
-                    if (contextualMemories.isNotEmpty()) {
-                        TextButton(
-                            onClick = {
-                                scope.launch(Dispatchers.IO) {
-                                    com.csorca.orcaaitu.data.local.AppDatabase.getDatabase(context).dailyMemoryDao().clearAll()
-                                }
-                                Toast.makeText(context, "Đã dọn sạch kho trí nhớ ngữ cảnh!", Toast.LENGTH_SHORT).show()
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = if (isEnUi) "Long-Term Memory" else "Trí Nhớ Dài Hạn AI",
+                            fontWeight = FontWeight.Bold,
+                            color = TextPrimaryDark,
+                            fontSize = 16.sp
+                        )
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            IconButton(
+                                onClick = {
+                                    val snapshot = buildString {
+                                        appendLine("=== LONG-TERM MEMORY DEBUG SNAPSHOT ===")
+                                        appendLine("Tasks Context Enabled: $isLongTermTasksContextEnabled (active=$activeCount, done=$completedCount)")
+                                        appendLine("Daily Rollup Enabled: $isContextualMemoryEnabled (days=${contextualMemories.size})")
+                                        appendLine()
+                                        appendLine("--- SMART ALARMS / LONG-TERM TASKS ---")
+                                        sortedLongTermAlarms.forEach { task ->
+                                            appendLine("[${task.status}] ${task.taskTitle} | ${task.targetDateLabel} | id=${task.alarmId}")
+                                        }
+                                        appendLine()
+                                        appendLine("--- DAILY CONTEXTUAL MEMORIES ---")
+                                        contextualMemories.forEach { mem ->
+                                            appendLine("[${mem.dateString}] (${mem.shiftCount} ca, ${mem.totalMessagesProcessed} tin)")
+                                            appendLine(mem.condensedMemory)
+                                            appendLine()
+                                        }
+                                    }
+                                    clipboardManager.setText(androidx.compose.ui.text.AnnotatedString(snapshot))
+                                    Toast.makeText(context, "Đã sao chép debug snapshot!", Toast.LENGTH_SHORT).show()
+                                },
+                                modifier = Modifier.size(30.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.ContentCopy,
+                                    contentDescription = "Copy snapshot",
+                                    tint = AccentCyan,
+                                    modifier = Modifier.size(16.dp)
+                                )
                             }
-                        ) {
-                            Text("Xóa hết", color = AccentRose, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                            if (selectedMemoryTab == 1 && contextualMemories.isNotEmpty()) {
+                                TextButton(
+                                    onClick = {
+                                        scope.launch(Dispatchers.IO) {
+                                            com.csorca.orcaaitu.data.local.AppDatabase.getDatabase(context).dailyMemoryDao().clearAll()
+                                        }
+                                        Toast.makeText(context, "Đã dọn sạch kho trí nhớ ngữ cảnh!", Toast.LENGTH_SHORT).show()
+                                    },
+                                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp)
+                                ) {
+                                    Text("Xóa hết", color = AccentRose, fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
+                                }
+                            }
                         }
+                    }
+
+                    TabRow(
+                        selectedTabIndex = selectedMemoryTab,
+                        containerColor = SurfaceVariantDark.copy(alpha = 0.5f),
+                        contentColor = AccentCyan,
+                        indicator = { tabPositions ->
+                            TabRowDefaults.SecondaryIndicator(
+                                modifier = Modifier.tabIndicatorOffset(tabPositions[selectedMemoryTab]),
+                                color = AccentCyan
+                            )
+                        }
+                    ) {
+                        Tab(
+                            selected = selectedMemoryTab == 0,
+                            onClick = { longTermMemoryDialogTab = 0 },
+                            text = {
+                                Text(
+                                    text = if (isEnUi) "Tasks (${sortedLongTermAlarms.size})" else "Việc (${sortedLongTermAlarms.size})",
+                                    fontSize = 12.sp,
+                                    maxLines = 1
+                                )
+                            }
+                        )
+                        Tab(
+                            selected = selectedMemoryTab == 1,
+                            onClick = { longTermMemoryDialogTab = 1 },
+                            text = {
+                                Text(
+                                    text = if (isEnUi) "Digest (${contextualMemories.size})" else "Ngữ cảnh (${contextualMemories.size})",
+                                    fontSize = 12.sp,
+                                    maxLines = 1
+                                )
+                            }
+                        )
                     }
                 }
             },
             text = {
-                if (contextualMemories.isEmpty()) {
-                    Text(
-                        text = "Chưa có bản trí nhớ ngữ cảnh nào được tổng hợp. Hệ thống tự động cô đọng vào 23:50 mỗi ngày khi bật tính năng này.",
-                        color = TextSecondaryDark,
-                        style = MaterialTheme.typography.bodySmall
-                    )
-                } else {
-                    LazyColumn(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(max = 380.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        items(contextualMemories, key = { it.id }) { memory ->
-                            Card(
+                if (selectedMemoryTab == 0) {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(
+                            text = "Nạp AI: ${if (isLongTermTasksContextEnabled) "BẬT" else "TẮT"} • $activeCount đang theo dõi · $completedCount hoàn thành",
+                            color = if (isLongTermTasksContextEnabled) AccentEmerald else TextMutedDark,
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.Medium
+                        )
+                        if (sortedLongTermAlarms.isEmpty()) {
+                            Text(
+                                text = "Chưa có nhiệm vụ dài hạn nào trong DB.",
+                                color = TextSecondaryDark,
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                        } else {
+                            LazyColumn(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .border(1.dp, AccentEmerald.copy(alpha = 0.35f), RoundedCornerShape(10.dp)),
-                                shape = RoundedCornerShape(10.dp),
-                                colors = CardDefaults.cardColors(containerColor = GlassSurfaceInner)
+                                    .heightIn(max = 360.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                        verticalAlignment = Alignment.CenterVertically
+                                items(sortedLongTermAlarms, key = { it.alarmId }) { task ->
+                                    val statusColor = when (task.status) {
+                                        SmartAlarmStatus.ACTIVE -> AccentCyan
+                                        SmartAlarmStatus.COMPLETED -> AccentEmerald
+                                        SmartAlarmStatus.PROPOSED -> PrimaryIndigo
+                                        SmartAlarmStatus.CANCELLED -> AccentRose
+                                        SmartAlarmStatus.EXPIRED -> TextMutedDark
+                                    }
+                                    Card(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .border(1.dp, statusColor.copy(alpha = 0.35f), RoundedCornerShape(10.dp)),
+                                        shape = RoundedCornerShape(10.dp),
+                                        colors = CardDefaults.cardColors(containerColor = GlassSurfaceInner)
                                     ) {
-                                        Text(
-                                            text = "📅 ${memory.dateString} • ${memory.shiftCount} ca (${memory.totalMessagesProcessed} tin)",
-                                            color = AccentEmerald,
-                                            fontWeight = FontWeight.Bold,
-                                            fontSize = 11.5.sp
-                                        )
-                                        Row {
-                                            IconButton(
-                                                onClick = {
-                                                    clipboardManager.setText(androidx.compose.ui.text.AnnotatedString(memory.condensedMemory))
-                                                    Toast.makeText(context, "Đã sao chép trí nhớ ngữ cảnh!", Toast.LENGTH_SHORT).show()
-                                                },
-                                                modifier = Modifier.size(28.dp)
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(10.dp),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.Top
+                                        ) {
+                                            Column(
+                                                modifier = Modifier.weight(1f),
+                                                verticalArrangement = Arrangement.spacedBy(3.dp)
                                             ) {
-                                                Icon(Icons.Default.Check, contentDescription = "Sao chép", tint = AccentCyan, modifier = Modifier.size(15.dp))
+                                                Row(
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                                ) {
+                                                    Text(
+                                                        text = task.status.name,
+                                                        color = statusColor,
+                                                        fontSize = 10.sp,
+                                                        fontWeight = FontWeight.Bold
+                                                    )
+                                                    if (task.targetDateLabel.isNotBlank()) {
+                                                        Text(
+                                                            text = "• ${task.targetDateLabel}",
+                                                            color = TextSecondaryDark,
+                                                            fontSize = 10.5.sp,
+                                                            maxLines = 1,
+                                                            overflow = TextOverflow.Ellipsis
+                                                        )
+                                                    }
+                                                }
+                                                Text(
+                                                    text = task.taskTitle,
+                                                    color = TextPrimaryDark,
+                                                    fontSize = 12.5.sp,
+                                                    fontWeight = FontWeight.Medium
+                                                )
+                                                Text(
+                                                    text = "id: ${task.alarmId}",
+                                                    color = TextMutedDark,
+                                                    fontSize = 10.sp,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
                                             }
                                             IconButton(
                                                 onClick = {
                                                     scope.launch(Dispatchers.IO) {
-                                                        com.csorca.orcaaitu.data.local.AppDatabase.getDatabase(context).dailyMemoryDao().deleteById(memory.id)
+                                                        if (task.status == SmartAlarmStatus.ACTIVE) {
+                                                            com.csorca.orcaaitu.domain.alarm.SystemAlarmHelper.cancelAlarmManagerIntents(
+                                                                context,
+                                                                task.alarmId,
+                                                                task.intervalMinutes
+                                                            )
+                                                        }
+                                                        com.csorca.orcaaitu.data.local.AppDatabase.getDatabase(context).smartAlarmDao().deleteAlarmById(task.alarmId)
                                                     }
                                                 },
                                                 modifier = Modifier.size(28.dp)
@@ -1744,12 +1745,73 @@ fun SettingsScreen(
                                             }
                                         }
                                     }
-                                    Text(
-                                        text = memory.condensedMemory,
-                                        color = TextPrimaryDark,
-                                        fontSize = 12.sp,
-                                        lineHeight = 17.sp
-                                    )
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    if (contextualMemories.isEmpty()) {
+                        Text(
+                            text = "Chưa có bản trí nhớ ngữ cảnh nào được tổng hợp (tự chạy lúc 23:50 mỗi ngày khi bật).",
+                            color = TextSecondaryDark,
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    } else {
+                        LazyColumn(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(max = 380.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            items(contextualMemories, key = { it.id }) { memory ->
+                                Card(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .border(1.dp, AccentEmerald.copy(alpha = 0.35f), RoundedCornerShape(10.dp)),
+                                    shape = RoundedCornerShape(10.dp),
+                                    colors = CardDefaults.cardColors(containerColor = GlassSurfaceInner)
+                                ) {
+                                    Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Text(
+                                                text = "${memory.dateString} • ${memory.shiftCount} ca (${memory.totalMessagesProcessed} tin)",
+                                                color = AccentEmerald,
+                                                fontWeight = FontWeight.Bold,
+                                                fontSize = 11.5.sp
+                                            )
+                                            Row {
+                                                IconButton(
+                                                    onClick = {
+                                                        clipboardManager.setText(androidx.compose.ui.text.AnnotatedString(memory.condensedMemory))
+                                                        Toast.makeText(context, "Đã sao chép trí nhớ ngữ cảnh!", Toast.LENGTH_SHORT).show()
+                                                    },
+                                                    modifier = Modifier.size(28.dp)
+                                                ) {
+                                                    Icon(Icons.Default.ContentCopy, contentDescription = "Sao chép", tint = AccentCyan, modifier = Modifier.size(15.dp))
+                                                }
+                                                IconButton(
+                                                    onClick = {
+                                                        scope.launch(Dispatchers.IO) {
+                                                            com.csorca.orcaaitu.data.local.AppDatabase.getDatabase(context).dailyMemoryDao().deleteById(memory.id)
+                                                        }
+                                                    },
+                                                    modifier = Modifier.size(28.dp)
+                                                ) {
+                                                    Icon(Icons.Default.Delete, contentDescription = "Xóa", tint = AccentRose, modifier = Modifier.size(15.dp))
+                                                }
+                                            }
+                                        }
+                                        Text(
+                                            text = memory.condensedMemory,
+                                            color = TextPrimaryDark,
+                                            fontSize = 12.sp,
+                                            lineHeight = 17.sp
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -1757,7 +1819,7 @@ fun SettingsScreen(
                 }
             },
             confirmButton = {
-                TextButton(onClick = { showContextualMemoryDialog = false }) {
+                TextButton(onClick = { longTermMemoryDialogTab = null }) {
                     Text(strings.close, color = AccentCyan, fontWeight = FontWeight.Bold)
                 }
             },

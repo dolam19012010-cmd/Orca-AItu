@@ -4,6 +4,7 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.widget.Toast
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -29,9 +30,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Message
 import androidx.compose.material.icons.filled.Alarm
-import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Lightbulb
 import androidx.compose.material.icons.filled.PendingActions
@@ -62,9 +61,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.csorca.orcaaitu.R
 import com.csorca.orcaaitu.data.local.SmartAlarmEntity
 import com.csorca.orcaaitu.data.local.SmartAlarmStatus
 import com.csorca.orcaaitu.data.local.SummaryHistoryEntity
@@ -257,11 +258,10 @@ fun TwoPartSummaryCard(
                             .background(PrimaryIndigo.copy(alpha = 0.2f), RoundedCornerShape(8.dp)),
                         contentAlignment = Alignment.Center
                     ) {
-                        Icon(
-                            imageVector = Icons.Default.AutoAwesome,
-                            contentDescription = null,
-                            tint = AccentCyan,
-                            modifier = Modifier.size(18.dp)
+                        Image(
+                            painter = painterResource(id = R.drawable.ic_aitu_logo),
+                            contentDescription = "AItu",
+                            modifier = Modifier.size(22.dp)
                         )
                     }
                     Spacer(modifier = Modifier.width(10.dp))
@@ -272,29 +272,16 @@ fun TwoPartSummaryCard(
                             fontWeight = FontWeight.Bold,
                             color = TextPrimaryDark
                         )
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Filled.Message,
-                                contentDescription = null,
-                                tint = TextMutedDark,
-                                modifier = Modifier.size(11.dp)
-                            )
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text(
-                                text = "Phân tích ${item.messageCount} tin nhắn • ${parsed.totalTaskCount} việc",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = TextSecondaryDark
-                            )
+                        val metaSummary = buildString {
+                            if (item.messageCount > 0) {
+                                append(if (isEn) "${item.messageCount} msgs · " else "${item.messageCount} tin · ")
+                            }
+                            append(if (isEn) "${parsed.totalTaskCount} tasks" else "${parsed.totalTaskCount} việc")
                         }
-                    }
-                }
-
-                Row {
-                    IconButton(onClick = { onCopy(parsed) }) {
-                        Icon(
-                            imageVector = Icons.Default.ContentCopy,
-                            contentDescription = "Sao chép",
-                            tint = AccentCyan
+                        Text(
+                            text = metaSummary,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = TextSecondaryDark
                         )
                     }
                 }
@@ -371,7 +358,7 @@ fun TwoPartSummaryCard(
                                 )
                                 Spacer(modifier = Modifier.width(6.dp))
                                 Text(
-                                    text = if (isEn) "💡 Advice & Notes" else "💡 Lời khuyên & Lưu ý",
+                                    text = if (isEn) "Advice" else "Lời khuyên",
                                     color = AccentCyan,
                                     style = MaterialTheme.typography.labelSmall,
                                     fontWeight = FontWeight.Bold
@@ -399,12 +386,6 @@ fun TwoPartSummaryCard(
                                         fontWeight = FontWeight.Bold
                                     )
                                 }
-                            } else {
-                                Text(
-                                    text = if (isEn) "Hold to listen 🎧" else "Nhấn giữ để nghe 🎧",
-                                    color = TextMutedDark,
-                                    fontSize = 10.5.sp
-                                )
                             }
                         }
 
@@ -472,7 +453,7 @@ fun TwoPartSummaryCard(
                                 )
                                 Spacer(modifier = Modifier.width(6.dp))
                                 Text(
-                                    text = if (isEn) "📋 Tasks & Plans" else "📋 Nhiệm vụ & Kế hoạch",
+                                    text = if (isEn) "Tasks" else "Nhiệm vụ",
                                     color = AccentEmerald,
                                     style = MaterialTheme.typography.labelSmall,
                                     fontWeight = FontWeight.Bold

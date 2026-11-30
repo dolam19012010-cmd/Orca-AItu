@@ -23,6 +23,9 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
+import androidx.compose.ui.res.painterResource
+import com.csorca.orcaaitu.R
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -43,7 +46,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Message
-import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.History
@@ -247,11 +249,6 @@ fun HistoryScreen() {
             color = TextPrimaryDark,
             fontWeight = FontWeight.Bold
         )
-        Text(
-            text = if (isEn) "Shift summaries & automated task dispatch" else "Báo cáo ca & Nhiệm vụ tự động",
-            style = MaterialTheme.typography.bodySmall,
-            color = TextSecondaryDark
-        )
 
         Spacer(modifier = Modifier.height(10.dp))
 
@@ -381,10 +378,6 @@ fun HistoryScreen() {
                         translationY = headerOffsetPx
                         alpha = if (headerHeightPx > 0) (1f + headerOffsetPx / headerHeightPx).coerceIn(0f, 1f) else 1f
                     }
-                    .background(
-                        if (wallpaperPath != null) Color(0xE009090B) else BackgroundDark.copy(alpha = 0.96f),
-                        RoundedCornerShape(bottomStart = 16.dp, bottomEnd = 16.dp)
-                    )
                     .padding(bottom = 10.dp)
             ) {
                 HistoryAiPromptCard(
@@ -547,6 +540,7 @@ private fun HistoryNotificationsTab(
     onRequestClear: () -> Unit,
     onCopy: (String) -> Unit
 ) {
+    val isEn = strings.language == AppLanguage.ENGLISH
     val recentNotifications by database.notificationDao().getRecentNotificationsFlow().collectAsState(initial = emptyList())
 
     LaunchedEffect(recentNotifications.isEmpty()) {
@@ -583,20 +577,12 @@ private fun HistoryNotificationsTab(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Column {
-                        Text(
-                            text = "Đang lưu trữ ${recentNotifications.size} tin gần nhất",
-                            style = MaterialTheme.typography.bodySmall,
-                            fontWeight = FontWeight.SemiBold,
-                            color = TextPrimaryDark
-                        )
-                        Text(
-                            text = "Lưu trữ tối đa 200 tin trong 24h • Tối đa 100 tin chưa đọc",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = TextMutedDark,
-                            fontSize = 11.sp
-                        )
-                    }
+                    Text(
+                        text = if (isEn) "${recentNotifications.size} notifications" else "${recentNotifications.size} tin gần nhất",
+                        style = MaterialTheme.typography.bodySmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = TextPrimaryDark
+                    )
 
                     OutlinedButton(
                         onClick = onRequestClear,
@@ -612,7 +598,7 @@ private fun HistoryNotificationsTab(
                             modifier = Modifier.size(14.dp)
                         )
                         Spacer(modifier = Modifier.width(4.dp))
-                        Text("X\u00F3a s\u1EA1ch", color = AccentRose, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                        Text(if (isEn) "Clear" else "X\u00F3a", color = AccentRose, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                     }
                 }
             }
@@ -657,32 +643,18 @@ private fun HistoryAiPromptCard(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    HistoryThinkingChip(
-                        label = if (isEn) "⚡ Fast" else "⚡ Nhanh",
-                        selected = thinkingLevel == AssistantThinkingLevel.FAST,
-                        onClick = {
-                            preferences.setAssistantThinkingLevel(AssistantThinkingLevel.FAST)
-                        }
-                    )
-                    HistoryThinkingChip(
-                        label = if (isEn) "⚖ Balanced" else "⚖ Cân bằng",
-                        selected = thinkingLevel == AssistantThinkingLevel.BALANCED,
-                        onClick = {
-                            preferences.setAssistantThinkingLevel(AssistantThinkingLevel.BALANCED)
-                        }
-                    )
-                    HistoryThinkingChip(
-                        label = if (isEn) "🧠 Deep" else "🧠 Sâu sắc",
-                        selected = thinkingLevel == AssistantThinkingLevel.DEEP,
-                        onClick = {
-                            preferences.setAssistantThinkingLevel(AssistantThinkingLevel.DEEP)
-                        }
-                    )
+                val (nextThinkingLevel, thinkingLabel) = when (thinkingLevel) {
+                    AssistantThinkingLevel.FAST -> AssistantThinkingLevel.BALANCED to (if (isEn) "⚡ Fast" else "⚡ Nhanh")
+                    AssistantThinkingLevel.BALANCED -> AssistantThinkingLevel.DEEP to (if (isEn) "⚖ Balanced" else "⚖ Cân bằng")
+                    AssistantThinkingLevel.DEEP -> AssistantThinkingLevel.FAST to (if (isEn) "🧠 Deep" else "🧠 Sâu sắc")
                 }
+                HistoryThinkingChip(
+                    label = "$thinkingLabel ▾",
+                    selected = true,
+                    onClick = {
+                        preferences.setAssistantThinkingLevel(nextThinkingLevel)
+                    }
+                )
 
                 Surface(
                     onClick = {
@@ -717,22 +689,15 @@ private fun HistoryAiPromptCard(
                     border = BorderStroke(1.dp, GlassBorderSubtle),
                     modifier = Modifier.height(26.dp)
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier.padding(horizontal = 10.dp)
                     ) {
                         Icon(
                             imageVector = Icons.Default.ChatBubbleOutline,
-                            contentDescription = null,
-                            modifier = Modifier.size(12.dp),
+                            contentDescription = if (isEn) "Bubble" else "Bong bóng",
+                            modifier = Modifier.size(14.dp),
                             tint = AccentCyan
-                        )
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text(
-                            text = if (isEn) "Bubble" else "Bong bóng",
-                            fontSize = 11.sp,
-                            color = TextPrimaryDark,
-                            fontWeight = FontWeight.Medium
                         )
                     }
                 }
@@ -810,11 +775,10 @@ private fun HistoryAiPromptCard(
                             modifier = Modifier.size(18.dp)
                         )
                     } else {
-                        Icon(
-                            imageVector = Icons.Default.AutoAwesome,
-                            contentDescription = "AI Assistant",
-                            tint = AccentCyan,
-                            modifier = Modifier.size(20.dp)
+                        Image(
+                            painter = painterResource(id = R.drawable.ic_aitu_logo),
+                            contentDescription = "AItu",
+                            modifier = Modifier.size(22.dp)
                         )
                     }
                 }
