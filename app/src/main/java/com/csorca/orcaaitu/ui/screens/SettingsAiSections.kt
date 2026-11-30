@@ -759,7 +759,6 @@ internal fun LanguageConfigSection(
     onAiLanguageChange: (AiLanguage) -> Unit
 ) {
     val strings = LocalAppStrings.current
-    val isEn = appLanguage == AppLanguage.ENGLISH
 
     Column(
         modifier = Modifier
@@ -784,12 +783,6 @@ internal fun LanguageConfigSection(
                     color = TextPrimaryDark
                 )
             }
-            Text(
-                text = strings.descUiLanguage,
-                style = MaterialTheme.typography.bodySmall,
-                color = TextSecondaryDark,
-                fontSize = 11.5.sp
-            )
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -876,12 +869,6 @@ internal fun LanguageConfigSection(
                     color = TextPrimaryDark
                 )
             }
-            Text(
-                text = strings.descAiLanguage,
-                style = MaterialTheme.typography.bodySmall,
-                color = TextSecondaryDark,
-                fontSize = 11.5.sp
-            )
 
             Column(
                 modifier = Modifier
@@ -896,7 +883,7 @@ internal fun LanguageConfigSection(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clickable { onAiLanguageChange(option) }
-                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         RadioButton(
@@ -908,50 +895,20 @@ internal fun LanguageConfigSection(
                             )
                         )
                         Spacer(modifier = Modifier.width(8.dp))
-                        Column {
-                            val flag = when (option) {
-                                AiLanguage.AUTO -> "🔄"
-                                AiLanguage.VIETNAMESE -> "🇻🇳"
-                                AiLanguage.ENGLISH -> "🇬🇧"
-                            }
-                            Text(
-                                text = "$flag ${option.getDisplayName(appLanguage)}",
-                                style = MaterialTheme.typography.bodyMedium,
-                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
-                                color = if (isSelected) AccentCyan else TextPrimaryDark,
-                                fontSize = 13.sp
-                            )
-                            val subdesc = when (option) {
-                                AiLanguage.AUTO -> if (isEn) "Automatically follows app display language" else "Tự động chọn ngôn ngữ giống với giao diện ứng dụng"
-                                AiLanguage.VIETNAMESE -> if (isEn) "Force Vietnamese prompts & Vietnamese task summaries" else "Bắt buộc viết prompt & xuất bản tóm tắt bằng tiếng Việt"
-                                AiLanguage.ENGLISH -> if (isEn) "Force English prompts & English task summaries" else "Bắt buộc viết prompt & xuất bản tóm tắt bằng tiếng Anh"
-                            }
-                            Text(
-                                text = subdesc,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = TextMutedDark,
-                                fontSize = 11.sp
-                            )
+                        val flag = when (option) {
+                            AiLanguage.AUTO -> "🔄"
+                            AiLanguage.VIETNAMESE -> "🇻🇳"
+                            AiLanguage.ENGLISH -> "🇬🇧"
                         }
+                        Text(
+                            text = "$flag ${option.getDisplayName(appLanguage)}",
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
+                            color = if (isSelected) AccentCyan else TextPrimaryDark,
+                            fontSize = 13.sp
+                        )
                     }
                 }
-            }
-
-            // Info Box Hint
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(Color(0xFF131B2A), RoundedCornerShape(8.dp))
-                    .border(1.dp, AccentCyan.copy(alpha = 0.3f), RoundedCornerShape(8.dp))
-                    .padding(10.dp)
-            ) {
-                Text(
-                    text = strings.langAiHint,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = AccentCyan,
-                    fontSize = 11.5.sp,
-                    lineHeight = 16.sp
-                )
             }
         }
     }

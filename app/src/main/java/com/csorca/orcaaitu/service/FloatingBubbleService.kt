@@ -1995,22 +1995,27 @@ class FloatingBubbleService : Service() {
 
         val prefs = UserPreferences.getInstance(this)
         var activeThinkingLevel = prefs.getAssistantThinkingLevel()
+        val thinkingChipViews = mutableMapOf<AssistantThinkingLevel, TextView>()
 
-        fun thinkingLabelFor(level: AssistantThinkingLevel): String = when (level) {
-            AssistantThinkingLevel.FAST -> if (isEn) "⚡ Fast ▾" else "⚡ Nhanh ▾"
-            AssistantThinkingLevel.BALANCED -> if (isEn) "⚖ Balanced ▾" else "⚖ Cân bằng ▾"
-            AssistantThinkingLevel.DEEP -> if (isEn) "🧠 Deep ▾" else "🧠 Sâu sắc ▾"
-        }
-
-        fun nextThinkingLevel(level: AssistantThinkingLevel): AssistantThinkingLevel = when (level) {
-            AssistantThinkingLevel.FAST -> AssistantThinkingLevel.BALANCED
-            AssistantThinkingLevel.BALANCED -> AssistantThinkingLevel.DEEP
-            AssistantThinkingLevel.DEEP -> AssistantThinkingLevel.FAST
+        fun updateThinkingChipStyle(chipView: TextView, isSelected: Boolean) {
+            chipView.typeface = if (isSelected) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
+            chipView.setTextColor(if (isSelected) Color.parseColor("#38BDF8") else Color.parseColor("#94A3B8"))
+            chipView.background = GradientDrawable().apply {
+                if (isSelected) {
+                    setColor(Color.parseColor("#1E3A5F"))
+                    cornerRadius = dpToPx(12).toFloat()
+                    setStroke(dpToPx(1), Color.parseColor("#38BDF8"))
+                } else {
+                    setColor(Color.parseColor("#18181B"))
+                    cornerRadius = dpToPx(12).toFloat()
+                    setStroke(dpToPx(1), Color.parseColor("#33FFFFFF"))
+                }
+            }
         }
 
         val thinkingChipRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.START or Gravity.CENTER_VERTICAL
+            gravity = Gravity.CENTER_VERTICAL
             visibility = View.GONE
             alpha = 0f
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
@@ -2018,30 +2023,40 @@ class FloatingBubbleService : Service() {
             }
         }
 
-        val thinkingCycleChip = TextView(this).apply {
-            text = thinkingLabelFor(activeThinkingLevel)
-            textSize = 11f
-            typeface = Typeface.DEFAULT_BOLD
-            setTextColor(Color.parseColor("#38BDF8"))
-            gravity = Gravity.CENTER
-            isSingleLine = true
-            isFocusable = false
-            background = GradientDrawable().apply {
-                setColor(Color.parseColor("#1E3A5F"))
-                cornerRadius = dpToPx(12).toFloat()
-                setStroke(dpToPx(1), Color.parseColor("#38BDF8"))
+        val thinkingLevels = listOf(
+            AssistantThinkingLevel.FAST to (if (isEn) "⚡ Fast" else "⚡ Nhanh"),
+            AssistantThinkingLevel.BALANCED to (if (isEn) "⚖ Balanced" else "⚖ Cân bằng"),
+            AssistantThinkingLevel.DEEP to (if (isEn) "🧠 Deep" else "🧠 Sâu sắc")
+        )
+
+        for ((index, item) in thinkingLevels.withIndex()) {
+            val (level, label) = item
+            val chip = TextView(this).apply {
+                text = label
+                textSize = 11f
+                gravity = Gravity.CENTER
+                isSingleLine = true
+                isFocusable = false
+                setPadding(dpToPx(6), dpToPx(4), dpToPx(6), dpToPx(4))
+                layoutParams = LinearLayout.LayoutParams(0, dpToPx(28), 1f).apply {
+                    if (index > 0) leftMargin = dpToPx(6)
+                }
+                isClickable = true
+                addMicroPressEffect()
+                setOnClickListener {
+                    if (activeThinkingLevel != level) {
+                        activeThinkingLevel = level
+                        prefs.setAssistantThinkingLevel(level)
+                        thinkingChipViews.forEach { (lvl, view) ->
+                            updateThinkingChipStyle(view, isSelected = (lvl == level))
+                        }
+                    }
+                }
             }
-            setPadding(dpToPx(10), dpToPx(4), dpToPx(10), dpToPx(4))
-            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dpToPx(26))
-            isClickable = true
-            addMicroPressEffect()
-            setOnClickListener {
-                activeThinkingLevel = nextThinkingLevel(activeThinkingLevel)
-                prefs.setAssistantThinkingLevel(activeThinkingLevel)
-                text = thinkingLabelFor(activeThinkingLevel)
-            }
+            updateThinkingChipStyle(chip, isSelected = (level == activeThinkingLevel))
+            thinkingChipViews[level] = chip
+            thinkingChipRow.addView(chip)
         }
-        thinkingChipRow.addView(thinkingCycleChip)
         inputCard.addView(thinkingChipRow)
 
         val quickActionScroll = HorizontalScrollView(this).apply {

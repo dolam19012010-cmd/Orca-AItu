@@ -69,6 +69,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.csorca.orcaaitu.R
@@ -105,19 +106,9 @@ internal fun ScheduledHoursSection(
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
+            horizontalArrangement = Arrangement.End,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text(
-                text = "Khung giờ tự động (${scheduledHours.size})",
-                style = MaterialTheme.typography.bodySmall,
-                color = TextSecondaryDark,
-                fontWeight = FontWeight.Medium,
-                modifier = Modifier.weight(1f)
-            )
-
-            Spacer(modifier = Modifier.width(8.dp))
-
             OutlinedButton(
                 onClick = onAddHourClick,
                 shape = RoundedCornerShape(8.dp),
@@ -810,12 +801,9 @@ private fun PermissionStatusRow(
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun TimezoneAndBackupSection(
+internal fun TimezoneSection(
     userTimezone: String,
-    onSetUserTimezone: (String) -> Unit,
-    isBackingUp: Boolean,
-    onBackupClick: () -> Unit,
-    onRestoreClick: () -> Unit
+    onSetUserTimezone: (String) -> Unit
 ) {
     var showCustomTzDialog by remember { mutableStateOf(false) }
     var customTzInput by remember { mutableStateOf("") }
@@ -825,133 +813,73 @@ internal fun TimezoneAndBackupSection(
         "Asia/Bangkok" to "Thái Lan (GMT+7)",
         "Asia/Tokyo" to "Nhật Bản (GMT+9)",
         "Asia/Seoul" to "Hàn Quốc (GMT+9)",
-        "UTC" to "Giờ Quốc Tế (UTC)"
+        "UTC" to "UTC"
     )
 
-    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        // --- Phần Múi Giờ ---
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(
-                text = "Múi Giờ Hệ Thống & Thời Gian AI",
-                style = MaterialTheme.typography.labelLarge,
-                fontWeight = FontWeight.Bold,
-                color = AccentCyan
-            )
-            Text(
-                text = "Múi giờ chuẩn để AI đặt báo thức và tổng hợp chính xác.",
-                style = MaterialTheme.typography.bodySmall,
-                color = TextSecondaryDark
-            )
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(
+            text = "Múi giờ",
+            style = MaterialTheme.typography.bodyMedium,
+            fontWeight = FontWeight.Bold,
+            color = TextPrimaryDark
+        )
 
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(SurfaceVariantDark.copy(alpha = 0.6f), RoundedCornerShape(8.dp))
-                    .border(1.dp, CardBorder, RoundedCornerShape(8.dp))
-                    .padding(horizontal = 12.dp, vertical = 8.dp)
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column {
-                        Text("Múi giờ hiện tại:", fontSize = 11.sp, color = TextMutedDark)
-                        Text(userTimezone, fontWeight = FontWeight.Bold, color = AccentEmerald, fontSize = 13.sp)
-                    }
-                    OutlinedButton(
-                        onClick = {
-                            customTzInput = userTimezone
-                            showCustomTzDialog = true
-                        },
-                        shape = RoundedCornerShape(6.dp),
-                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
-                        modifier = Modifier.height(28.dp),
-                        colors = ButtonDefaults.outlinedButtonColors(contentColor = AccentCyan),
-                        border = BorderStroke(1.dp, AccentCyan.copy(alpha = 0.6f))
-                    ) {
-                        Text("T\u00F9y Ch\u1EC9nh Kh\u00E1c", fontSize = 11.sp, color = AccentCyan)
-                    }
-                }
-            }
-
-            FlowRow(
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(SurfaceVariantDark.copy(alpha = 0.6f), RoundedCornerShape(8.dp))
+                .border(1.dp, CardBorder, RoundedCornerShape(8.dp))
+                .padding(horizontal = 12.dp, vertical = 8.dp)
+        ) {
+            Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                commonTimezones.forEach { (tzId, label) ->
-                    val isSelected = (userTimezone == tzId)
-                    Box(
-                        modifier = Modifier
-                            .background(
-                                if (isSelected) PrimaryIndigo else SurfaceVariantDark.copy(alpha = 0.4f),
-                                RoundedCornerShape(6.dp)
-                            )
-                            .border(
-                                1.dp,
-                                if (isSelected) AccentCyan else CardBorder,
-                                RoundedCornerShape(6.dp)
-                            )
-                            .clickable { onSetUserTimezone(tzId) }
-                            .padding(horizontal = 8.dp, vertical = 4.dp)
-                    ) {
-                        Text(
-                            text = label,
-                            fontSize = 11.sp,
-                            color = if (isSelected) BackgroundDark else TextPrimaryDark,
-                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal
-                        )
-                    }
+                Text(userTimezone, fontWeight = FontWeight.Bold, color = AccentEmerald, fontSize = 13.sp)
+                OutlinedButton(
+                    onClick = {
+                        customTzInput = userTimezone
+                        showCustomTzDialog = true
+                    },
+                    shape = RoundedCornerShape(6.dp),
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                    modifier = Modifier.height(28.dp),
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = AccentCyan),
+                    border = BorderStroke(1.dp, AccentCyan.copy(alpha = 0.6f))
+                ) {
+                    Text("T\u00F9y Ch\u1EC9nh", fontSize = 11.sp, color = AccentCyan)
                 }
             }
         }
 
-        HorizontalDivider(color = GlassBorderSubtle, thickness = 0.8.dp)
-
-        // --- Phần Sao Lưu & Phục Hồi ---
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(
-                text = "Sao Lưu & Phục Hồi Dữ Liệu",
-                style = MaterialTheme.typography.labelLarge,
-                fontWeight = FontWeight.Bold,
-                color = AccentCyan
-            )
-            Text(
-                text = "Sao lưu toàn bộ cấu hình vào JSON hoặc khôi phục từ bản cũ.",
-                style = MaterialTheme.typography.bodySmall,
-                color = TextSecondaryDark
-            )
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Button(
-                    onClick = onBackupClick,
-                    modifier = Modifier.weight(1f),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = PrimaryIndigo,
-                        contentColor = BackgroundDark
-                    ),
-                    shape = RoundedCornerShape(10.dp),
-                    enabled = !isBackingUp
+        FlowRow(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            commonTimezones.forEach { (tzId, label) ->
+                val isSelected = (userTimezone == tzId)
+                Box(
+                    modifier = Modifier
+                        .background(
+                            if (isSelected) PrimaryIndigo else SurfaceVariantDark.copy(alpha = 0.4f),
+                            RoundedCornerShape(6.dp)
+                        )
+                        .border(
+                            1.dp,
+                            if (isSelected) AccentCyan else CardBorder,
+                            RoundedCornerShape(6.dp)
+                        )
+                        .clickable { onSetUserTimezone(tzId) }
+                        .padding(horizontal = 8.dp, vertical = 4.dp)
                 ) {
-                    if (isBackingUp) {
-                        CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = BackgroundDark)
-                    } else {
-                        Text("Sao Lưu (Backup)", fontSize = 12.sp, color = BackgroundDark, fontWeight = FontWeight.Bold)
-                    }
-                }
-
-                OutlinedButton(
-                    onClick = onRestoreClick,
-                    modifier = Modifier.weight(1f),
-                    shape = RoundedCornerShape(10.dp),
-                    colors = ButtonDefaults.outlinedButtonColors(contentColor = TextPrimaryDark),
-                    border = BorderStroke(1.dp, CardBorder)
-                ) {
-                    Text("Ph\u1EE5c H\u1ED3i (Restore)", fontSize = 12.sp, color = TextPrimaryDark)
+                    Text(
+                        text = label,
+                        fontSize = 11.sp,
+                        color = if (isSelected) BackgroundDark else TextPrimaryDark,
+                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal
+                    )
                 }
             }
         }
@@ -966,7 +894,7 @@ internal fun TimezoneAndBackupSection(
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
-                        text = "Nhập mã định danh múi giờ chuẩn Java/IANA (Ví dụ: Asia/Ho_Chi_Minh, Asia/Tokyo, America/New_York, UTC):",
+                        text = "Ví dụ: Asia/Ho_Chi_Minh, Asia/Tokyo, UTC",
                         style = MaterialTheme.typography.bodySmall,
                         color = TextSecondaryDark
                     )
@@ -1013,115 +941,60 @@ internal fun TimezoneAndBackupSection(
 }
 
 @Composable
+internal fun BackupRestoreSection(
+    isBackingUp: Boolean,
+    onBackupClick: () -> Unit,
+    onRestoreClick: () -> Unit
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(
+            text = "Sao Lưu & Phục Hồi",
+            style = MaterialTheme.typography.labelLarge,
+            fontWeight = FontWeight.Bold,
+            color = AccentCyan
+        )
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Button(
+                onClick = onBackupClick,
+                modifier = Modifier.weight(1f),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = PrimaryIndigo,
+                    contentColor = BackgroundDark
+                ),
+                shape = RoundedCornerShape(10.dp),
+                enabled = !isBackingUp
+            ) {
+                if (isBackingUp) {
+                    CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = BackgroundDark)
+                } else {
+                    Text("Sao lưu", fontSize = 12.sp, color = BackgroundDark, fontWeight = FontWeight.Bold)
+                }
+            }
+
+            OutlinedButton(
+                onClick = onRestoreClick,
+                modifier = Modifier.weight(1f),
+                shape = RoundedCornerShape(10.dp),
+                colors = ButtonDefaults.outlinedButtonColors(contentColor = TextPrimaryDark),
+                border = BorderStroke(1.dp, CardBorder)
+            ) {
+                Text("Ph\u1EE5c h\u1ED3i", fontSize = 12.sp, color = TextPrimaryDark)
+            }
+        }
+    }
+}
+
+@Composable
 internal fun BubbleConfigSection(
     isOverlayGranted: Boolean,
     onRequestOverlayPermission: () -> Unit,
     onRestartBubble: () -> Unit
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Text(
-            text = "Bong bóng chat AItu hoạt động theo chu trình 3 trạng thái công thái học hoàn toàn tự động:",
-            style = MaterialTheme.typography.bodySmall,
-            color = TextSecondaryDark
-        )
-
-        Card(
-            modifier = Modifier
-                .fillMaxWidth()
-                .border(1.dp, CardBorder, RoundedCornerShape(12.dp)),
-            shape = RoundedCornerShape(12.dp),
-            colors = CardDefaults.cardColors(containerColor = SurfaceVariantDark.copy(alpha = 0.35f))
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(14.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                // State 1
-                Row(verticalAlignment = Alignment.Top) {
-                    Box(
-                        modifier = Modifier
-                            .background(PrimaryIndigo.copy(alpha = 0.25f), RoundedCornerShape(6.dp))
-                            .padding(horizontal = 7.dp, vertical = 3.dp)
-                    ) {
-                        Text("1", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = AccentCyan)
-                    }
-                    Spacer(modifier = Modifier.width(10.dp))
-                    Column {
-                        Text(
-                            text = "Hiện rõ thò ra (Sáng 100%)",
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.Bold,
-                            color = TextPrimaryDark
-                        )
-                        Text(
-                            text = "Nhô ra ngoài mép 8dp, sáng rõ. Sau 1.5s không thao tác sẽ tự chuyển sang Trạng thái 2.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = TextSecondaryDark,
-                            fontSize = 11.5.sp
-                        )
-                    }
-                }
-
-                HorizontalDivider(color = CardBorder.copy(alpha = 0.5f))
-
-                // State 2
-                Row(verticalAlignment = Alignment.Top) {
-                    Box(
-                        modifier = Modifier
-                            .background(AccentEmerald.copy(alpha = 0.25f), RoundedCornerShape(6.dp))
-                            .padding(horizontal = 7.dp, vertical = 3.dp)
-                    ) {
-                        Text("2", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = AccentEmerald)
-                    }
-                    Spacer(modifier = Modifier.width(10.dp))
-                    Column {
-                        Text(
-                            text = "Mờ sâu & Thụt vào viền (Mờ 20%)",
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.Bold,
-                            color = TextPrimaryDark
-                        )
-                        Text(
-                            text = "Thụt sâu vào viền chỉ nhô 12dp, độ mờ sâu 20% không che mắt. Sau 4s không chạm sẽ tự động ẩn đi hoàn toàn.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = TextSecondaryDark,
-                            fontSize = 11.5.sp
-                        )
-                    }
-                }
-
-                HorizontalDivider(color = CardBorder.copy(alpha = 0.5f))
-
-                // State 3
-                Row(verticalAlignment = Alignment.Top) {
-                    Box(
-                        modifier = Modifier
-                            .background(Color(0xFF27272A), RoundedCornerShape(6.dp))
-                            .padding(horizontal = 7.dp, vertical = 3.dp)
-                    ) {
-                        Text("3", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color.White)
-                    }
-                    Spacer(modifier = Modifier.width(10.dp))
-                    Column {
-                        Text(
-                            text = "Tự động ẩn hoàn toàn (Tàng hình 100%)",
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.Bold,
-                            color = TextPrimaryDark
-                        )
-                        Text(
-                            text = "Ẩn 100% không vướng màn hình. Chỉ cần Lắc nhẹ cổ tay 2 nhịp (Shake to Wake) để mở lại Trạng thái 2. Màn hình thông suốt 100%, không bị che phím nhắn tin hay nút chơi game.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = TextSecondaryDark,
-                            fontSize = 11.5.sp
-                        )
-                    }
-                }
-            }
-        }
-
         val context = LocalContext.current
         val prefs = remember { UserPreferences.getInstance(context) }
         var isShakeEnabled by remember { mutableStateOf(prefs.isShakeToWakeEnabled()) }
@@ -1131,24 +1004,17 @@ internal fun BubbleConfigSection(
                 .fillMaxWidth()
                 .background(SurfaceVariantDark.copy(alpha = 0.4f), RoundedCornerShape(10.dp))
                 .border(1.dp, CardBorder, RoundedCornerShape(10.dp))
-                .padding(10.dp),
+                .padding(horizontal = 12.dp, vertical = 8.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = "Lắc tay gọi bóng chat (Shake to Wake)",
-                    style = MaterialTheme.typography.bodySmall,
-                    fontWeight = FontWeight.Bold,
-                    color = TextPrimaryDark
-                )
-                Text(
-                    text = "Lắc nhẹ cổ tay 2 nhịp để gọi bóng khi đang ẩn. Giải phóng 100% cảm ứng mép cho Game và Bàn phím.",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = TextSecondaryDark,
-                    fontSize = 11.sp
-                )
-            }
+            Text(
+                text = "Lắc mở bong bóng (Shake to Wake)",
+                style = MaterialTheme.typography.bodySmall,
+                fontWeight = FontWeight.Bold,
+                color = TextPrimaryDark,
+                modifier = Modifier.weight(1f)
+            )
             Switch(
                 checked = isShakeEnabled,
                 onCheckedChange = {
@@ -1164,8 +1030,6 @@ internal fun BubbleConfigSection(
             )
         }
 
-        Spacer(modifier = Modifier.height(2.dp))
-
         if (!isOverlayGranted) {
             Button(
                 onClick = onRequestOverlayPermission,
@@ -1173,7 +1037,7 @@ internal fun BubbleConfigSection(
                 shape = RoundedCornerShape(10.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = AccentRose)
             ) {
-                Text("⚠️ Cấp Quyền Cửa Sổ Nổi Để Dùng Bóng Chat", fontSize = 12.sp, color = Color.White, fontWeight = FontWeight.Bold)
+                Text("Cấp quyền cửa sổ nổi", fontSize = 12.sp, color = Color.White, fontWeight = FontWeight.Bold)
             }
         } else {
             OutlinedButton(
@@ -1183,14 +1047,18 @@ internal fun BubbleConfigSection(
                 colors = ButtonDefaults.outlinedButtonColors(contentColor = AccentCyan),
                 border = BorderStroke(1.dp, AccentCyan.copy(alpha = 0.6f))
             ) {
-                Text("\uD83D\uDE80 Kh\u1EDFi \u0110\u1ED9ng / M\u1EDF Bong B\u00F3ng Chat Ngay", fontSize = 12.5.sp, color = AccentCyan, fontWeight = FontWeight.SemiBold)
+                Text("Mở bong bóng nổi", fontSize = 12.5.sp, color = AccentCyan, fontWeight = FontWeight.SemiBold)
             }
         }
     }
 }
 
 @Composable
-internal fun AppInfoSection() {
+internal fun AppInfoSection(
+    isBackingUp: Boolean,
+    onBackupClick: () -> Unit,
+    onRestoreClick: () -> Unit
+) {
     Card(
         modifier = Modifier
             .fillMaxWidth()
@@ -1202,7 +1070,7 @@ internal fun AppInfoSection() {
             modifier = Modifier.padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            // Header: App Logo, Name & Version
+            // Header: App Logo, Name, Version & Copyright
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically
@@ -1227,27 +1095,40 @@ internal fun AppInfoSection() {
                 Spacer(modifier = Modifier.width(12.dp))
 
                 Column(modifier = Modifier.weight(1f)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(
-                            text = "AItu",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = TextPrimaryDark
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Box(
-                            modifier = Modifier
-                                .background(AccentEmerald.copy(alpha = 0.15f), RoundedCornerShape(6.dp))
-                                .border(1.dp, AccentEmerald.copy(alpha = 0.35f), RoundedCornerShape(6.dp))
-                                .padding(horizontal = 6.dp, vertical = 2.dp)
-                        ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(
-                                text = "v2.4.0",
-                                color = AccentEmerald,
-                                fontSize = 10.sp,
-                                fontWeight = FontWeight.Bold
+                                text = "AItu",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = TextPrimaryDark
                             )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Box(
+                                modifier = Modifier
+                                    .background(AccentEmerald.copy(alpha = 0.15f), RoundedCornerShape(6.dp))
+                                    .border(1.dp, AccentEmerald.copy(alpha = 0.35f), RoundedCornerShape(6.dp))
+                                    .padding(horizontal = 6.dp, vertical = 2.dp)
+                            ) {
+                                Text(
+                                    text = "v2.4.0",
+                                    color = AccentEmerald,
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
                         }
+
+                        Text(
+                            text = "© 2026 AItu • CS Orca",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = TextMutedDark,
+                            fontSize = 10.sp
+                        )
                     }
                     Spacer(modifier = Modifier.height(2.dp))
                     Text(
@@ -1264,57 +1145,34 @@ internal fun AppInfoSection() {
             // Technical Specs Grid
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 AppInfoRow(
-                    label = "Bản dựng (Build)",
+                    label = "Bản dựng",
                     value = "2026.11.01-Release"
                 )
                 AppInfoRow(
                     label = "Nhà phát triển",
-                    value = "CS AItu"
+                    value = "CS Orca"
                 )
                 AppInfoRow(
                     label = "Động cơ AI",
                     value = "Universal Multi-LLM (Gemini, Groq, OpenRouter)"
                 )
                 AppInfoRow(
-                    label = "Kiến trúc hệ thống",
-                    value = "Local-First • On-Device Room & WorkManager"
+                    label = "Kiến trúc",
+                    value = "Local-First • Room & WorkManager"
                 )
                 AppInfoRow(
-                    label = "Bảo vệ riêng tư",
-                    value = "PII Data Masking • 100% Cục bộ"
+                    label = "Riêng tư",
+                    value = "PII Masking • 100% Cục bộ"
                 )
             }
 
             HorizontalDivider(color = GlassBorderSubtle, thickness = 0.8.dp)
 
-            // Status Badge & Footer
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(
-                        modifier = Modifier
-                            .size(8.dp)
-                            .background(AccentEmerald, CircleShape)
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(
-                        text = "Hệ thống hoạt động ổn định",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = AccentEmerald,
-                        fontWeight = FontWeight.Medium
-                    )
-                }
-
-                Text(
-                    text = "© 2026 AItu • CS AItu",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = TextMutedDark,
-                    fontSize = 10.sp
-                )
-            }
+            BackupRestoreSection(
+                isBackingUp = isBackingUp,
+                onBackupClick = onBackupClick,
+                onRestoreClick = onRestoreClick
+            )
 
             HorizontalDivider(color = GlassBorderSubtle, thickness = 0.8.dp)
 
@@ -1328,7 +1186,7 @@ internal fun AppInfoSection() {
                 border = androidx.compose.foundation.BorderStroke(1.dp, PrimaryIndigoLight.copy(alpha = 0.6f))
             ) {
                 Text(
-                    text = "🛠️ Mở Bảng Debug API & Kiểm Tra Lỗi Hệ Thống",
+                    text = "Bảng Debug",
                     fontSize = 12.sp,
                     fontWeight = FontWeight.Bold,
                     color = AccentCyan
@@ -1352,7 +1210,7 @@ private fun AppInfoRow(
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically
+        verticalAlignment = Alignment.Top
     ) {
         Text(
             text = label,
@@ -1360,12 +1218,15 @@ private fun AppInfoRow(
             color = TextSecondaryDark,
             fontSize = 11.5.sp
         )
+        Spacer(modifier = Modifier.width(12.dp))
         Text(
             text = value,
             style = MaterialTheme.typography.labelSmall,
             color = TextPrimaryDark,
             fontWeight = FontWeight.SemiBold,
-            fontSize = 11.5.sp
+            fontSize = 11.5.sp,
+            textAlign = TextAlign.End,
+            modifier = Modifier.weight(1f)
         )
     }
 }

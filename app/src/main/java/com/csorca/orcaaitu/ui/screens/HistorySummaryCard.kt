@@ -91,6 +91,7 @@ import com.csorca.orcaaitu.ui.theme.GlassSurfaceDark
 import com.csorca.orcaaitu.ui.theme.GlassSurfaceInner
 import com.csorca.orcaaitu.ui.theme.PrimaryIndigo
 import com.csorca.orcaaitu.ui.theme.SurfaceDark
+import com.csorca.orcaaitu.ui.theme.SurfaceVariantDark
 import com.csorca.orcaaitu.ui.theme.TextMutedDark
 import com.csorca.orcaaitu.ui.theme.TextPrimaryDark
 import com.csorca.orcaaitu.ui.theme.TextSecondaryDark
@@ -118,7 +119,6 @@ fun TwoPartSummaryCard(
     val parsed = remember(preParsed, item.summaryContent) {
         preParsed ?: SummaryParser.parse(item.summaryContent)
     }
-    var showRawText by remember { mutableStateOf(false) }
     var selectedTaskForAlarm by remember { mutableStateOf<TaskItem?>(null) }
     var taskToConfirmCancel by remember { mutableStateOf<Pair<TaskItem, String>?>(null) }
     var taskToConfirmRestore by remember { mutableStateOf<Pair<TaskItem, String>?>(null) }
@@ -287,32 +287,15 @@ fun TwoPartSummaryCard(
                 }
             }
 
-            if (showRawText) {
-                // Raw View
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(GlassSurfaceInner, RoundedCornerShape(10.dp))
-                        .border(1.dp, GlassBorderSubtle, RoundedCornerShape(10.dp))
-                        .padding(12.dp)
-                ) {
-                    Text(
-                        text = parsed.rawCleanText,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = TextPrimaryDark,
-                        lineHeight = 20.sp
+            // ================= PHẦN 1: GÓC NHÌN PHẢN BIỆN & LỜI KHUYÊN (Nhấn giữ để nghe giọng đọc) =================
+            Card(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .border(
+                        width = 1.dp,
+                        color = if (isThisCardSpeaking) AccentCyan else PrimaryIndigo.copy(alpha = 0.35f),
+                        shape = RoundedCornerShape(12.dp)
                     )
-                }
-            } else {
-                // ================= PHẦN 1: GÓC NHÌN PHẢN BIỆN & LỜI KHUYÊN (Nhấn giữ để nghe giọng đọc) =================
-                Card(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .border(
-                            width = 1.dp,
-                            color = if (isThisCardSpeaking) AccentCyan else PrimaryIndigo.copy(alpha = 0.35f),
-                            shape = RoundedCornerShape(12.dp)
-                        )
                         .combinedClickable(
                             onClick = {
                                 if (isThisCardSpeaking) {
@@ -600,16 +583,6 @@ fun TwoPartSummaryCard(
                         }
                     }
                 }
-            }
-
-            // Toggle raw markdown view
-            Text(
-                text = if (showRawText) "← Quay lại dạng bảng phân tích" else "Xem văn bản gốc đầy đủ →",
-                color = AccentCyan,
-                style = MaterialTheme.typography.labelSmall,
-                fontWeight = FontWeight.Medium,
-                modifier = Modifier.clickable { showRawText = !showRawText }
-            )
         }
     }
 
@@ -771,7 +744,9 @@ private fun SwipeableTaskItemRow(
     val parsedDt = preParsedDeadline ?: remember(task.deadline) { SystemAlarmHelper.parseDateTimeFromText(task.deadline) }
     val proposedTimeLabel = parsedDt?.timeLabel ?: (if (isEn) "Alarm" else "Hẹn giờ")
 
+    val haptic = LocalHapticFeedback.current
     val dismissState = rememberSwipeToDismissBoxState(
+        positionalThreshold = { totalDistance -> totalDistance * 0.42f },
         confirmValueChange = { dismissValue ->
             when (dismissValue) {
                 SwipeToDismissBoxValue.StartToEnd -> {
@@ -787,15 +762,25 @@ private fun SwipeableTaskItemRow(
         }
     )
 
+    val isArmed = dismissState.targetValue == SwipeToDismissBoxValue.StartToEnd ||
+        dismissState.targetValue == SwipeToDismissBoxValue.EndToStart
+    LaunchedEffect(isArmed) {
+        if (isArmed) {
+            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+        }
+    }
+
     SwipeToDismissBox(
         state = dismissState,
         enableDismissFromStartToEnd = !isCompleted && !isCancelled,
         enableDismissFromEndToStart = !isCancelled,
         backgroundContent = {
             val direction = dismissState.dismissDirection
-            val color = when (direction) {
-                SwipeToDismissBoxValue.StartToEnd -> AccentEmerald.copy(alpha = 0.85f)
-                SwipeToDismissBoxValue.EndToStart -> AccentRose.copy(alpha = 0.85f)
+            val color = when {
+                direction == SwipeToDismissBoxValue.Settled -> Color.Transparent
+                !isArmed -> SurfaceVariantDark.copy(alpha = 0.45f)
+                direction == SwipeToDismissBoxValue.StartToEnd -> AccentEmerald.copy(alpha = 0.85f)
+                direction == SwipeToDismissBoxValue.EndToStart -> AccentRose.copy(alpha = 0.85f)
                 else -> Color.Transparent
             }
             val alignment = when (direction) {
@@ -813,6 +798,7 @@ private fun SwipeableTaskItemRow(
                 SwipeToDismissBoxValue.EndToStart -> if (isEn) "Cancel task ✕" else "Hủy việc ✕"
                 else -> ""
             }
+            val contentTint = if (isArmed) Color.White else TextMutedDark
 
             Box(
                 modifier = Modifier
@@ -823,9 +809,9 @@ private fun SwipeableTaskItemRow(
             ) {
                 if (icon != null) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(icon, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
+                        Icon(icon, contentDescription = null, tint = contentTint, modifier = Modifier.size(16.dp))
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text(text, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                        Text(text, color = contentTint, fontWeight = FontWeight.Bold, fontSize = 12.sp)
                     }
                 }
             }

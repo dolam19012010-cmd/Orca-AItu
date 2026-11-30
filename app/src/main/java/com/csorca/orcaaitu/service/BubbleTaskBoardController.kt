@@ -909,10 +909,11 @@ class BubbleTaskBoardController(
         var lastRawX = 0f
         var lastRawY = 0f
         var isSwiping = false
+        var wasSwipeArmed = false
         var isPillActive = false
         var hasCancelledHold = false
         val touchSlop = ViewConfiguration.get(context).scaledTouchSlop
-        val swipeThreshold = dpToPx(72)
+        val swipeThreshold = maxOf(dpToPx(104), (cardWidth * 0.36f).toInt())
         val taskHandler = Handler(Looper.getMainLooper())
 
         val cardRect = Rect()
@@ -1051,12 +1052,17 @@ class BubbleTaskBoardController(
                     if (isSwipeAnimating || holder.collapseAnimator != null || container.visibility != View.VISIBLE) {
                         return@setOnTouchListener false
                     }
+                    v.animate().cancel()
+                    if (v.translationX != 0f) v.translationX = 0f
+                    if (leftSwipeAction.visibility != View.GONE) leftSwipeAction.visibility = View.GONE
+                    if (rightSwipeAction.visibility != View.GONE) rightSwipeAction.visibility = View.GONE
                     isUserInteractingWithTask = true
                     startX = event.rawX
                     startY = event.rawY
                     lastRawX = event.rawX
                     lastRawY = event.rawY
                     isSwiping = false
+                    wasSwipeArmed = false
                     isPillActive = false
                     hasCancelledHold = false
                     taskHandler.removeCallbacks(longPressRunnable)
@@ -1093,12 +1099,21 @@ class BubbleTaskBoardController(
                                 else -> dx
                             }
                             v.translationX = clampedDx
+                            val isArmed = Math.abs(clampedDx) >= swipeThreshold
+                            if (isArmed && !wasSwipeArmed) {
+                                wasSwipeArmed = true
+                                v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                            } else if (!isArmed) {
+                                wasSwipeArmed = false
+                            }
                             if (clampedDx > 0) {
                                 leftSwipeAction.visibility = View.VISIBLE
+                                leftSwipeAction.alpha = if (isArmed) 1.0f else 0.22f
                                 rightSwipeAction.visibility = View.GONE
                             } else if (clampedDx < 0) {
                                 leftSwipeAction.visibility = View.GONE
                                 rightSwipeAction.visibility = View.VISIBLE
+                                rightSwipeAction.alpha = if (isArmed) 1.0f else 0.22f
                             }
                             true
                         } else {
@@ -1220,6 +1235,7 @@ class BubbleTaskBoardController(
                             Toast.makeText(context, "✕ Đã hủy: ${cleanTitle.take(24)}...", Toast.LENGTH_SHORT).show()
                             startDismissSlide(v, -v.width.toFloat())
                         } else {
+                            wasSwipeArmed = false
                             v.animate().translationX(0f).setDuration(180).withEndAction {
                                 leftSwipeAction.visibility = View.GONE
                                 rightSwipeAction.visibility = View.GONE
@@ -1253,6 +1269,7 @@ class BubbleTaskBoardController(
                 MotionEvent.ACTION_CANCEL -> {
                     taskHandler.removeCallbacks(longPressRunnable)
                     isUserInteractingWithTask = false
+                    wasSwipeArmed = false
                     if (isPillActive) {
                         isPillActive = false
                         removePillSafely()

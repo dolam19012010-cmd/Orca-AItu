@@ -51,8 +51,6 @@ import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.Notifications
-import androidx.compose.material.icons.filled.Psychology
-import androidx.compose.material.icons.filled.Public
 import com.csorca.orcaaitu.ui.locale.AppLanguage
 import com.csorca.orcaaitu.ui.locale.LocalAppStrings
 import androidx.compose.material.icons.filled.Schedule
@@ -667,32 +665,42 @@ fun SettingsScreen(
         }
         }
 
-        // Category 11: Ngôn Ngữ & Bản Địa Hóa (Language & AI Localization)
+        // Category 11: Ngôn ngữ (& Múi giờ)
         item(key = "cat_11") {
         SettingsCategoryCard(
             isExpanded = expandedSectionIndex == 11,
             onToggle = { expandedSectionIndex = if (expandedSectionIndex == 11) null else 11 },
             icon = Icons.Default.Language,
             iconBgColor = Color(0xFF06B6D4),
-            title = strings.catLanguageTitle
+            title = if (isEnUi) "Language" else "Ngôn ngữ"
         ) {
-            LanguageConfigSection(
-                appLanguage = appLanguage,
-                aiLanguage = aiLanguage,
-                onAppLanguageChange = { preferences.setAppLanguage(it) },
-                onAiLanguageChange = { preferences.setAiLanguage(it) }
-            )
+            Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                LanguageConfigSection(
+                    appLanguage = appLanguage,
+                    aiLanguage = aiLanguage,
+                    onAppLanguageChange = { preferences.setAppLanguage(it) },
+                    onAiLanguageChange = { preferences.setAiLanguage(it) }
+                )
+                HorizontalDivider(color = GlassBorderSubtle)
+                TimezoneSection(
+                    userTimezone = userTimezone,
+                    onSetUserTimezone = { tz: String ->
+                        preferences.setUserTimezone(tz)
+                        Toast.makeText(context, if (isEnUi) "Timezone updated: $tz" else "Đã cập nhật múi giờ: $tz", Toast.LENGTH_SHORT).show()
+                    }
+                )
+            }
         }
         }
 
-        // Category 0: Ứng dụng quét thông báo
+        // Category 0: Bộ lọc tin nhắn
         item(key = "cat_0") {
         SettingsCategoryCard(
             isExpanded = expandedSectionIndex == 0,
             onToggle = { expandedSectionIndex = if (expandedSectionIndex == 0) null else 0 },
             icon = Icons.Default.Notifications,
             iconBgColor = Color(0xFF3B82F6),
-            title = strings.catFilterTitle
+            title = if (isEnUi) "Message Filter" else "Bộ lọc tin nhắn"
         ) {
             AppMonitoredSection(
                 zaloEnabled = currentSession.zaloEnabled,
@@ -719,14 +727,14 @@ fun SettingsScreen(
         }
         }
 
-        // Category 1: Khung giờ tóm tắt tự động
+        // Category 1: Khung giờ tóm tắt
         item(key = "cat_1") {
         SettingsCategoryCard(
             isExpanded = expandedSectionIndex == 1,
             onToggle = { expandedSectionIndex = if (expandedSectionIndex == 1) null else 1 },
             icon = Icons.Default.Schedule,
             iconBgColor = Color(0xFF10B981),
-            title = strings.catScheduleTitle
+            title = if (isEnUi) "Summary Schedule" else "Khung giờ tóm tắt"
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 ScheduledHoursSection(
@@ -811,7 +819,7 @@ fun SettingsScreen(
             onToggle = { expandedSectionIndex = if (expandedSectionIndex == 2) null else 2 },
             icon = Icons.Default.Key,
             iconBgColor = Color(0xFFF59E0B),
-            title = strings.catApiKeyTitle
+            title = if (isEnUi) "API Key Config" else "Cấu hình API Key"
         ) {
             AiKeyConfigurationSection(
                 aiSourceMode = aiSourceMode,
@@ -905,7 +913,7 @@ fun SettingsScreen(
             onToggle = { expandedSectionIndex = if (expandedSectionIndex == 99) null else 99 },
             icon = Icons.Default.FilterAlt,
             iconBgColor = Color(0xFF8B5CF6),
-            title = strings.catMultiSessionTitle
+            title = if (isEnUi) "Multi-Session" else "Quản lý đa phiên"
         ) {
             MultiSessionManagementSection(
                 sessions = sessions,
@@ -941,37 +949,28 @@ fun SettingsScreen(
         }
         }
 
-        // Category 3: Phong cách văn phong trợ lý AI
-        item(key = "cat_3") {
-        SettingsCategoryCard(
-            isExpanded = expandedSectionIndex == 3,
-            onToggle = { expandedSectionIndex = if (expandedSectionIndex == 3) null else 3 },
-            icon = Icons.Default.Psychology,
-            iconBgColor = Color(0xFF27272A),
-            title = strings.catPersonaTitle
-        ) {
-            PersonaStyleSection(
-                currentPersona = currentSessionPersona,
-                onSelectPersona = { persona ->
-                    val updated = currentSession.copy(promptPersonaId = persona.id)
-                    preferences.saveSession(updated)
-                    if (currentSession.isMain) preferences.setPromptPersona(persona)
-                    Toast.makeText(context, "\u0110\u00E3 ch\u1ECDn: ${persona.title} cho [${currentSession.name}]", Toast.LENGTH_SHORT).show()
-                }
-            )
-        }
-        }
-
-        // Category 4: Trí nhớ ngữ cảnh AI & Bối cảnh
+        // Category 4: Trí nhớ ngữ cảnh (gộp Văn phong AI vào cùng mục)
         item(key = "cat_4") {
         SettingsCategoryCard(
             isExpanded = expandedSectionIndex == 4,
             onToggle = { expandedSectionIndex = if (expandedSectionIndex == 4) null else 4 },
             icon = Icons.Default.Visibility,
             iconBgColor = Color(0xFF06B6D4),
-            title = if (isEnUi) "AI Context & Memory" else "Trí Nhớ Ngữ Cảnh AI"
+            title = if (isEnUi) "Contextual Memory" else "Trí nhớ ngữ cảnh"
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                PersonaStyleSection(
+                    currentPersona = currentSessionPersona,
+                    onSelectPersona = { persona ->
+                        val updated = currentSession.copy(promptPersonaId = persona.id)
+                        preferences.saveSession(updated)
+                        if (currentSession.isMain) preferences.setPromptPersona(persona)
+                        Toast.makeText(context, "\u0110\u00E3 ch\u1ECDn: ${persona.title} cho [${currentSession.name}]", Toast.LENGTH_SHORT).show()
+                    }
+                )
+
+                HorizontalDivider(color = GlassBorderSubtle)
+
                 SettingsContextToggleRow(
                     title = if (isEnUi) "Include latest shift summary" else "Nạp tóm tắt ca gần nhất",
                     checked = isRecentSummaryContextEnabled,
@@ -980,7 +979,6 @@ fun SettingsScreen(
 
                 SettingsContextToggleRow(
                     title = if (isEnUi) "Long-term tasks & future dates" else "Nạp nhiệm vụ dài hạn & tương lai",
-                    subtitle = if (isEnUi) "Hold this card to inspect (${longTermAlarms.size})" else "Nhấn giữ ô này để xem kho việc (${longTermAlarms.size})",
                     checked = isLongTermTasksContextEnabled,
                     onCheckedChange = { preferences.setLongTermTasksContextEnabled(it) },
                     onLongClick = { longTermMemoryDialogTab = 0 }
@@ -1016,7 +1014,6 @@ fun SettingsScreen(
 
                 SettingsContextToggleRow(
                     title = if (isEnUi) "Daily contextual memory (23:50)" else "Trí nhớ ngữ cảnh tự động (23:50)",
-                    subtitle = if (isEnUi) "Hold this card to inspect (${contextualMemories.size})" else "Nhấn giữ ô này để xem (${contextualMemories.size} ngày)",
                     checked = isContextualMemoryEnabled,
                     onCheckedChange = { preferences.setContextualMemoryRollupEnabled(it) },
                     onLongClick = { longTermMemoryDialogTab = 1 }
@@ -1051,14 +1048,14 @@ fun SettingsScreen(
         }
         }
 
-        // Category 5: Hình nền & 3D Parallax
+        // Category 5: Hình nền
         item(key = "cat_5") {
         SettingsCategoryCard(
             isExpanded = expandedSectionIndex == 5,
             onToggle = { expandedSectionIndex = if (expandedSectionIndex == 5) null else 5 },
             icon = Icons.Default.Wallpaper,
             iconBgColor = Color(0xFFEC4899),
-            title = if (isEnUi) "Wallpaper & 3D Parallax" else "Hình Nền & 3D Parallax"
+            title = if (isEnUi) "Wallpaper" else "Hình nền"
         ) {
             WallpaperSection(
                 wallpaperPath = wallpaperPath,
@@ -1076,14 +1073,14 @@ fun SettingsScreen(
         }
         }
 
-        // Category 6: Bong bóng chat AI thông minh AItu
+        // Category 6: Bong bóng nổi
         item(key = "cat_6") {
         SettingsCategoryCard(
             isExpanded = expandedSectionIndex == 6,
             onToggle = { expandedSectionIndex = if (expandedSectionIndex == 6) null else 6 },
             icon = Icons.Default.Visibility,
             iconBgColor = Color(0xFF27272A),
-            title = strings.catBubbleTitle
+            title = if (isEnUi) "Floating Bubble" else "Bong bóng nổi"
         ) {
             BubbleConfigSection(
                 isOverlayGranted = isOverlayGranted,
@@ -1128,14 +1125,14 @@ fun SettingsScreen(
         }
         }
 
-        // Category 7: Quyền hệ thống & Bền bỉ chạy ngầm
+        // Category 7: Quyền hệ thống
         item(key = "cat_7") {
         SettingsCategoryCard(
             isExpanded = expandedSectionIndex == 7,
             onToggle = { expandedSectionIndex = if (expandedSectionIndex == 7) null else 7 },
             icon = Icons.Default.Security,
             iconBgColor = Color(0xFFEF4444),
-            title = if (isEnUi) "System Permissions" else "Quyền Hệ Thống & Chạy Ngầm"
+            title = if (isEnUi) "System Permissions" else "Quyền hệ thống"
         ) {
             PermissionsSection(
                 isNotificationAccessGranted = isNotificationAccessGranted,
@@ -1146,21 +1143,16 @@ fun SettingsScreen(
         }
         }
 
-        // Category 8: Múi giờ & Sao lưu dữ liệu
-        item(key = "cat_8") {
+        // Category 10: Thông tin về AItu (gộp Sao lưu & Phục hồi)
+        item(key = "cat_10") {
         SettingsCategoryCard(
-            isExpanded = expandedSectionIndex == 8,
-            onToggle = { expandedSectionIndex = if (expandedSectionIndex == 8) null else 8 },
-            icon = Icons.Default.Public,
-            iconBgColor = Color(0xFF27272A),
-            title = strings.catTimezoneTitle
+            isExpanded = expandedSectionIndex == 10,
+            onToggle = { expandedSectionIndex = if (expandedSectionIndex == 10) null else 10 },
+            icon = Icons.Default.Info,
+            iconBgColor = Color(0xFF64748B),
+            title = if (isEnUi) "About AItu" else "Thông tin về AItu"
         ) {
-            TimezoneAndBackupSection(
-                userTimezone = userTimezone,
-                onSetUserTimezone = { tz: String ->
-                    preferences.setUserTimezone(tz)
-                    Toast.makeText(context, "Đã cập nhật múi giờ: $tz", Toast.LENGTH_SHORT).show()
-                },
+            AppInfoSection(
                 isBackingUp = isBackingUp,
                 onBackupClick = {
                     val timeStamp = ZonedDateTime.now().format(BACKUP_TIMESTAMP_FORMATTER)
@@ -1171,19 +1163,6 @@ fun SettingsScreen(
                     showRestoreDialog = true
                 }
             )
-        }
-        }
-
-        // Category 10: Thông tin ứng dụng
-        item(key = "cat_10") {
-        SettingsCategoryCard(
-            isExpanded = expandedSectionIndex == 10,
-            onToggle = { expandedSectionIndex = if (expandedSectionIndex == 10) null else 10 },
-            icon = Icons.Default.Info,
-            iconBgColor = Color(0xFF64748B),
-            title = strings.catAboutTitle
-        ) {
-            AppInfoSection()
         }
         }
     }

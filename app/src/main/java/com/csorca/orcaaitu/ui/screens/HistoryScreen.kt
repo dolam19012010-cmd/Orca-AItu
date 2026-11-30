@@ -23,9 +23,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Image
-import androidx.compose.ui.res.painterResource
-import com.csorca.orcaaitu.R
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -254,16 +251,6 @@ fun HistoryScreen() {
             .background(Color.Transparent)
             .padding(16.dp)
     ) {
-        // Fixed Top Bar: Title Header & TabRow
-        Text(
-            text = if (isEn) "AI Memory & Tasks" else "Trí nhớ AI",
-            style = MaterialTheme.typography.titleLarge,
-            color = TextPrimaryDark,
-            fontWeight = FontWeight.Bold
-        )
-
-        Spacer(modifier = Modifier.height(10.dp))
-
         // Switch Tabs: Shift Summaries vs Raw Notifications (Only 2 clean tabs!)
         TabRow(
             selectedTabIndex = selectedTab,
@@ -657,18 +644,32 @@ private fun HistoryAiPromptCard(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                val (nextThinkingLevel, thinkingLabel) = when (thinkingLevel) {
-                    AssistantThinkingLevel.FAST -> AssistantThinkingLevel.BALANCED to (if (isEn) "⚡ Fast" else "⚡ Nhanh")
-                    AssistantThinkingLevel.BALANCED -> AssistantThinkingLevel.DEEP to (if (isEn) "⚖ Balanced" else "⚖ Cân bằng")
-                    AssistantThinkingLevel.DEEP -> AssistantThinkingLevel.FAST to (if (isEn) "🧠 Deep" else "🧠 Sâu sắc")
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    HistoryThinkingChip(
+                        label = if (isEn) "⚡ Fast" else "⚡ Nhanh",
+                        selected = thinkingLevel == AssistantThinkingLevel.FAST,
+                        onClick = {
+                            preferences.setAssistantThinkingLevel(AssistantThinkingLevel.FAST)
+                        }
+                    )
+                    HistoryThinkingChip(
+                        label = if (isEn) "⚖ Balanced" else "⚖ Cân bằng",
+                        selected = thinkingLevel == AssistantThinkingLevel.BALANCED,
+                        onClick = {
+                            preferences.setAssistantThinkingLevel(AssistantThinkingLevel.BALANCED)
+                        }
+                    )
+                    HistoryThinkingChip(
+                        label = if (isEn) "🧠 Deep" else "🧠 Sâu sắc",
+                        selected = thinkingLevel == AssistantThinkingLevel.DEEP,
+                        onClick = {
+                            preferences.setAssistantThinkingLevel(AssistantThinkingLevel.DEEP)
+                        }
+                    )
                 }
-                HistoryThinkingChip(
-                    label = "$thinkingLabel ▾",
-                    selected = true,
-                    onClick = {
-                        preferences.setAssistantThinkingLevel(nextThinkingLevel)
-                    }
-                )
 
                 Surface(
                     onClick = {
@@ -767,7 +768,10 @@ private fun HistoryAiPromptCard(
                         promptInput = ""
                         focusManager.clearFocus()
                         keyboardController?.hide()
-                        onSubmitQuery(trimmed.ifBlank { null })
+                        val queryToSend = trimmed.ifBlank {
+                            if (isEn) "Summarize recent key tasks and messages" else "Tóm tắt các tin nhắn quan trọng gần đây"
+                        }
+                        onSubmitQuery(queryToSend)
                     },
                     modifier = Modifier
                         .size(42.dp)
@@ -781,20 +785,12 @@ private fun HistoryAiPromptCard(
                             CircleShape
                         )
                 ) {
-                    if (promptInput.isNotBlank()) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.Send,
-                            contentDescription = "Send",
-                            tint = BackgroundDark,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    } else {
-                        Image(
-                            painter = painterResource(id = R.drawable.ic_aitu_logo),
-                            contentDescription = "AItu",
-                            modifier = Modifier.size(22.dp)
-                        )
-                    }
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.Send,
+                        contentDescription = if (isEn) "Send" else "Gửi",
+                        tint = if (promptInput.isNotBlank()) BackgroundDark else TextSecondaryDark,
+                        modifier = Modifier.size(18.dp)
+                    )
                 }
             }
         }
@@ -822,7 +818,7 @@ private fun HistoryThinkingChip(
                 text = label,
                 fontSize = 11.sp,
                 fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
-                color = if (selected) AccentCyan else TextSecondaryDark
+                color = if (selected) Color.White else TextSecondaryDark
             )
         }
     }

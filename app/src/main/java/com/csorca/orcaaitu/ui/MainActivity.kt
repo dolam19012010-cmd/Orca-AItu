@@ -271,12 +271,6 @@ fun MainAppNavHost(
                                         )
                                     }
                                 },
-                                label = {
-                                    Text(
-                                        text = screen.getTitle(strings),
-                                        color = if (selected) AccentCyan else TextSecondaryDark
-                                    )
-                                },
                                 colors = NavigationBarItemDefaults.colors(
                                     selectedIconColor = AccentCyan,
                                     unselectedIconColor = TextSecondaryDark,
