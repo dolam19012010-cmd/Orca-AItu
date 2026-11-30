@@ -9,12 +9,14 @@ import com.google.gson.JsonParser
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 import okhttp3.Call
 import okhttp3.Callback
 import okhttp3.MediaType.Companion.toMediaType
@@ -25,6 +27,7 @@ import okhttp3.Response
 import java.io.IOException
 import java.util.UUID
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.TimeoutException
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
@@ -284,7 +287,8 @@ class ManagedProxyClient(
         systemInstruction: String = "",
         thinkingLevel: AssistantThinkingLevel = AssistantThinkingLevel.BALANCED,
         turnId: String,
-        round: String
+        round: String,
+        hardTimeoutMs: Long = 300_000L
     ): Flow<StreamUiEvent> = flow {
         val base = config.baseUrl.trimEnd('/')
         val jsonBody = buildGeminiPayload(prompt, systemInstruction, thinkingLevel)
@@ -305,8 +309,11 @@ class ManagedProxyClient(
         val maskedEndpoint = "$base/v1/chat?stream=true&round=$round"
         val call = httpClient.newCall(request)
         val cancelled = AtomicBoolean(false)
+        val parentCancelled = AtomicBoolean(false)
+        val timedOut = AtomicBoolean(false)
         val completionHandle = currentCoroutineContext()[Job]?.invokeOnCompletion { cause ->
             if (cause != null) {
+                parentCancelled.set(true)
                 cancelled.set(true)
                 try {
                     call.cancel()
@@ -315,109 +322,140 @@ class ManagedProxyClient(
         }
 
         try {
-            call.execute().use { response ->
-                val headerSnapshot = extractQuotaFromHeaders(response.headers)
-                if (headerSnapshot != null) {
-                    config.onQuotaUpdated?.invoke(headerSnapshot)
-                }
-
-                if (!response.isSuccessful) {
-                    val errBody = try { response.body?.string().orEmpty() } catch (_: Exception) { "" }
-                    val proxyErr = parseErrorResponse(response.code, errBody, headerSnapshot)
-                    notifyGateRejectionIfApplicable(config, proxyErr)
-                    ApiDebugLogManager.log(
-                        ApiDebugLogEntry(
-                            provider = "Cloud Key (Code)",
-                            model = response.header("X-Proxy-Model") ?: "proxy-auto",
-                            endpoint = maskedEndpoint,
-                            httpCode = response.code,
-                            isSuccess = false,
-                            durationMs = System.currentTimeMillis() - startMs,
-                            promptPreview = prompt.take(160),
-                            rawResponseSnippet = errBody.take(400),
-                            errorMessage = proxyErr.message ?: "HTTP ${response.code}"
-                        )
-                    )
-                    emit(StreamUiEvent.Error(proxyErr))
-                    return@flow
-                }
-
-                val displayConfig = buildDisplayKeyConfig(
-                    providerHeader = response.header("X-Proxy-Provider"),
-                    modelHeader = response.header("X-Proxy-Model"),
-                    jsonBody = null
-                )
-                val body = response.body
-                if (body == null) {
-                    emit(StreamUiEvent.Error(IOException("Máy chủ Key sẵn trả về luồng rỗng.")))
-                    return@flow
-                }
-
-                val source = body.source()
-                val fullContentAcc = StringBuilder()
-                val fullThoughtAcc = StringBuilder()
-                var startedEmitted = false
-
-                while (!cancelled.get()) {
-                    val line = source.readUtf8Line() ?: break
-                    if (StreamingSseParser.isDone(line)) break
-
-                    val parsedPairs = StreamingSseParser.parseGeminiLine(line)
-                    if (parsedPairs.isEmpty()) continue
-
-                    if (!startedEmitted) {
-                        emit(StreamUiEvent.Started(displayConfig.provider, displayConfig.modelName))
-                        startedEmitted = true
-                    }
-
-                    for ((text, isThought) in parsedPairs) {
-                        if (isThought) {
-                            fullThoughtAcc.append(text)
-                            emit(StreamUiEvent.ThoughtDelta(text))
-                        } else {
-                            fullContentAcc.append(text)
-                            emit(StreamUiEvent.ContentDelta(text))
+            withTimeout(hardTimeoutMs) {
+                val timeoutHandle = coroutineContext[Job]?.invokeOnCompletion { cause ->
+                    if (cause != null) {
+                        if (cause is TimeoutCancellationException) {
+                            timedOut.set(true)
                         }
+                        cancelled.set(true)
+                        try {
+                            call.cancel()
+                        } catch (_: Throwable) {}
                     }
                 }
+                try {
+                    call.execute().use { response ->
+                        val headerSnapshot = extractQuotaFromHeaders(response.headers)
+                        if (headerSnapshot != null) {
+                            config.onQuotaUpdated?.invoke(headerSnapshot)
+                        }
 
-                val totalDuration = System.currentTimeMillis() - startMs
-                val finalContent = fullContentAcc.toString()
-                val finalThought = fullThoughtAcc.toString()
-                if (finalContent.isEmpty()) {
-                    emit(StreamUiEvent.Error(IOException("Luồng phản hồi từ Key sẵn bị ngắt trước khi nhận đủ nội dung.")))
-                    return@flow
+                        if (!response.isSuccessful) {
+                            val errBody = try { response.body?.string().orEmpty() } catch (_: Exception) { "" }
+                            val proxyErr = parseErrorResponse(response.code, errBody, headerSnapshot)
+                            notifyGateRejectionIfApplicable(config, proxyErr)
+                            ApiDebugLogManager.log(
+                                ApiDebugLogEntry(
+                                    provider = "Cloud Key (Code)",
+                                    model = response.header("X-Proxy-Model") ?: "proxy-auto",
+                                    endpoint = maskedEndpoint,
+                                    httpCode = response.code,
+                                    isSuccess = false,
+                                    durationMs = System.currentTimeMillis() - startMs,
+                                    promptPreview = prompt.take(160),
+                                    rawResponseSnippet = errBody.take(400),
+                                    errorMessage = proxyErr.message ?: "HTTP ${response.code}"
+                                )
+                            )
+                            emit(StreamUiEvent.Error(proxyErr))
+                            return@withTimeout
+                        }
+
+                        val displayConfig = buildDisplayKeyConfig(
+                            providerHeader = response.header("X-Proxy-Provider"),
+                            modelHeader = response.header("X-Proxy-Model"),
+                            jsonBody = null
+                        )
+                        val body = response.body
+                        if (body == null) {
+                            emit(StreamUiEvent.Error(IOException("Máy chủ Key sẵn trả về luồng rỗng.")))
+                            return@withTimeout
+                        }
+
+                        val source = body.source()
+                        val fullContentAcc = StringBuilder()
+                        val fullThoughtAcc = StringBuilder()
+                        var startedEmitted = false
+
+                        while (!cancelled.get()) {
+                            val line = source.readUtf8Line() ?: break
+                            if (StreamingSseParser.isDone(line)) break
+
+                            val parsedPairs = StreamingSseParser.parseGeminiLine(line)
+                            if (parsedPairs.isEmpty()) continue
+
+                            if (!startedEmitted) {
+                                emit(StreamUiEvent.Started(displayConfig.provider, displayConfig.modelName))
+                                startedEmitted = true
+                            }
+
+                            for ((text, isThought) in parsedPairs) {
+                                if (isThought) {
+                                    fullThoughtAcc.append(text)
+                                    emit(StreamUiEvent.ThoughtDelta(text))
+                                } else {
+                                    fullContentAcc.append(text)
+                                    emit(StreamUiEvent.ContentDelta(text))
+                                }
+                            }
+                        }
+
+                        if (timedOut.get()) {
+                            emit(StreamUiEvent.Error(TimeoutException("Cloud streaming timed out after ${hardTimeoutMs}ms")))
+                            return@withTimeout
+                        }
+                        if (parentCancelled.get() || cancelled.get()) {
+                            throw CancellationException("Cloud streaming cancelled")
+                        }
+
+                        val totalDuration = System.currentTimeMillis() - startMs
+                        val finalContent = fullContentAcc.toString()
+                        val finalThought = fullThoughtAcc.toString()
+                        if (finalContent.isEmpty()) {
+                            emit(StreamUiEvent.Error(IOException("Luồng phản hồi từ Key sẵn bị ngắt trước khi nhận đủ nội dung.")))
+                            return@withTimeout
+                        }
+
+                        ApiDebugLogManager.log(
+                            ApiDebugLogEntry(
+                                provider = displayConfig.provider.displayName,
+                                model = displayConfig.modelName,
+                                endpoint = maskedEndpoint,
+                                httpCode = 200,
+                                isSuccess = true,
+                                durationMs = totalDuration,
+                                promptPreview = prompt.take(160),
+                                rawResponseSnippet = finalContent.take(200)
+                            )
+                        )
+
+                        emit(
+                            StreamUiEvent.Complete(
+                                fullContent = finalContent,
+                                fullThought = finalThought,
+                                usedKey = displayConfig,
+                                durationMs = totalDuration
+                            )
+                        )
+                    }
+                } finally {
+                    timeoutHandle?.dispose()
                 }
-
-                ApiDebugLogManager.log(
-                    ApiDebugLogEntry(
-                        provider = displayConfig.provider.displayName,
-                        model = displayConfig.modelName,
-                        endpoint = maskedEndpoint,
-                        httpCode = 200,
-                        isSuccess = true,
-                        durationMs = totalDuration,
-                        promptPreview = prompt.take(160),
-                        rawResponseSnippet = finalContent.take(200)
-                    )
-                )
-
-                emit(
-                    StreamUiEvent.Complete(
-                        fullContent = finalContent,
-                        fullThought = finalThought,
-                        usedKey = displayConfig,
-                        durationMs = totalDuration
-                    )
-                )
             }
+        } catch (e: TimeoutCancellationException) {
+            cancelled.set(true)
+            call.cancel()
+            emit(StreamUiEvent.Error(TimeoutException("Cloud streaming timed out after ${hardTimeoutMs}ms")))
         } catch (e: CancellationException) {
             cancelled.set(true)
             call.cancel()
             throw e
         } catch (t: Throwable) {
-            if (!call.isCanceled()) {
-                emit(StreamUiEvent.Error(t))
+            when {
+                timedOut.get() -> emit(StreamUiEvent.Error(TimeoutException("Cloud streaming timed out after ${hardTimeoutMs}ms")))
+                parentCancelled.get() -> throw CancellationException("Cloud streaming cancelled", t)
+                !call.isCanceled() -> emit(StreamUiEvent.Error(t))
             }
         } finally {
             completionHandle?.dispose()

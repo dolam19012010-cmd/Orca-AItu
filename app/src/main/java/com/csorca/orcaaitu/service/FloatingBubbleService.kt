@@ -158,6 +158,8 @@ class FloatingBubbleService : Service() {
     private val serviceScope = CoroutineScope(Dispatchers.Main + Job())
     @Volatile private var isDestroyedService = false
     private var isCallingAi = false
+    private val isUserCancelledStream = AtomicBoolean(false)
+    private var hasPendingAiErrorInShell = false
     private var activeStreamingJob: Job? = null
     private var activeWatchdogJob: Job? = null
     private var isExpanded = false
@@ -284,9 +286,9 @@ class FloatingBubbleService : Service() {
 
     private val sendBtnBgCallingAi by lazy {
         GradientDrawable().apply {
-            setColor(Color.parseColor("#3327272A"))
+            setColor(Color.parseColor("#2B1E24"))
             cornerRadius = dpToPx(18).toFloat()
-            setStroke(dpToPx(1), Color.parseColor("#4DFFFFFF"))
+            setStroke(dpToPx(1), Color.parseColor("#66FB7185"))
         }
     }
     private val sendBtnBgActive by lazy {
@@ -1381,17 +1383,20 @@ class FloatingBubbleService : Service() {
 
     private fun collapseExpandedCard(
         root: FrameLayout,
-        preserveStreamingJob: Boolean = false,
+        preserveStreamingJob: Boolean = true,
         targetState: BubbleState = BubbleState.STATE_1_ACTIVE
     ) {
         if (!preserveStreamingJob) {
             activeStreamingJob?.cancel()
             activeStreamingJob = null
+            activeWatchdogJob?.cancel()
+            activeWatchdogJob = null
         }
-        activeWatchdogJob?.cancel()
-        activeWatchdogJob = null
         stopTextShimmer(null)
-        activeChatAnswer = null
+        if (!isCallingAi) {
+            activeChatAnswer = null
+            hasPendingAiErrorInShell = false
+        }
         currentCardLayoutRef = null
         taskBoardController.clearSessionTransientState()
         dialogRenderer.dismissActiveDialogs()
@@ -1669,6 +1674,7 @@ class FloatingBubbleService : Service() {
                             updateSummaryTextAndParseEagerly(cached.first)
                             latestModelInfo = cached.second
                             activeChatAnswer = null
+                            hasPendingAiErrorInShell = false
                             updateBubbleContent()
                         }
 
@@ -1695,6 +1701,7 @@ class FloatingBubbleService : Service() {
                                     updateSummaryTextAndParseEagerly(newSummaryText)
                                     latestModelInfo = newModelInfo
                                     activeChatAnswer = null
+                                    hasPendingAiErrorInShell = false
                                     withContext(Dispatchers.Main) {
                                         if (prefs.getSelectedSessionId() == targetSessionId) {
                                             updateBubbleContent()
@@ -2392,7 +2399,7 @@ class FloatingBubbleService : Service() {
         fun updateSendBtnState(hasText: Boolean) {
             val btn = sendBtnRef ?: return
             if (isRecordingVoice) return
-            btn.isClickable = !isCallingAi
+            btn.isClickable = true
             val targetState = when {
                 isCallingAi -> SendBtnState.CALLING_AI
                 hasText -> SendBtnState.HAS_TEXT
@@ -2405,19 +2412,22 @@ class FloatingBubbleService : Service() {
             btn.setCompoundDrawables(null, null, null, null)
             when (targetState) {
                 SendBtnState.CALLING_AI -> {
-                    btn.text = "..."
-                    btn.setTextColor(Color.parseColor("#94A3B8"))
+                    btn.text = "■"
+                    btn.setTextColor(Color.parseColor("#FB7185"))
                     btn.background = sendBtnBgCallingAi
+                    btn.contentDescription = if (isEn) "Stop" else "Dừng"
                 }
                 SendBtnState.HAS_TEXT -> {
                     btn.text = if (isEn) "Send" else "Gửi"
                     btn.setTextColor(Color.parseColor("#0F172A"))
                     btn.background = sendBtnBgActive
+                    btn.contentDescription = btn.text
                 }
                 SendBtnState.EMPTY -> {
                     btn.text = if (isEn) "Send" else "Gửi"
                     btn.setTextColor(Color.parseColor("#94A3B8"))
                     btn.background = sendBtnBgInactive
+                    btn.contentDescription = btn.text
                 }
             }
         }
@@ -2435,8 +2445,8 @@ class FloatingBubbleService : Service() {
         })
 
         val sendBtn = TextView(this).apply {
-            text = if (isCallingAi) "..." else (if (isEn) "Send" else "Gửi")
-            setTextColor(Color.parseColor("#94A3B8"))
+            text = if (isCallingAi) "■" else (if (isEn) "Send" else "Gửi")
+            setTextColor(if (isCallingAi) Color.parseColor("#FB7185") else Color.parseColor("#94A3B8"))
             textSize = 12f
             gravity = Gravity.CENTER
             typeface = Typeface.DEFAULT_BOLD
@@ -2449,7 +2459,7 @@ class FloatingBubbleService : Service() {
                 leftMargin = dpToPx(8)
                 bottomMargin = dpToPx(1)
             }
-            isClickable = !isCallingAi
+            isClickable = true
         }
         sendBtnRef = sendBtn
         updateSendBtnState(false)
@@ -2458,6 +2468,8 @@ class FloatingBubbleService : Service() {
         executeAiCall = { queryText ->
             if (!isCallingAi) {
                 isCallingAi = true
+                isUserCancelledStream.set(false)
+                hasPendingAiErrorInShell = false
                 activeStreamingJob?.cancel()
 
                 val promptToSend = queryText.ifBlank { if (isEn) "Summarize recent key tasks and messages" else "Tóm tắt các tin nhắn quan trọng gần đây" }
@@ -2477,6 +2489,8 @@ class FloatingBubbleService : Service() {
 
                 targetSec1Box.visibility = View.VISIBLE
                 targetNotesContainer.removeAllViews()
+                targetAdviceTv.setOnClickListener(null)
+                targetAdviceTv.setTextColor(Color.WHITE)
                 targetAdviceTv.isClickable = false
                 targetAdviceTv.text = if (isEn) "⏳ Connecting to AI..." else "⏳ Đang kết nối AI..."
                 startTextShimmer(targetAdviceTv)
@@ -2520,6 +2534,7 @@ class FloatingBubbleService : Service() {
                     val streamParentScope = this
                     val streamThrottleJobRef = AtomicReference<Job?>(null)
                     val isStreamActive = AtomicBoolean(true)
+                    var activeRequestSessionId = prefs.getSelectedSessionId()
                     try {
                         val allSessions = prefs.loadSessions()
                         val selectedSession = prefs.getSelectedSession()
@@ -2528,6 +2543,7 @@ class FloatingBubbleService : Service() {
                             allSessions,
                             selectedSession
                         )
+                        activeRequestSessionId = currentSession.id
                         if (currentSession.id != selectedSession.id) {
                             prefs.setSelectedSessionId(currentSession.id)
                             bubbleRootView?.let { root ->
@@ -2610,37 +2626,71 @@ class FloatingBubbleService : Service() {
                         stopTextShimmer(targetAdviceTv)
                         if (result.isSuccess) {
                             val (cleanSummary, usedKey, shownCards) = result.getOrThrow()
-                            val (parsed, cleanAdvice) = withContext(Dispatchers.Default) {
-                                val p = SummaryParser.parse(cleanSummary)
-                                val a = SummaryParser.cleanAdviceText(p.conciseAdvice)
-                                p to a
+                            val modelLabel = "${usedKey.provider.displayName} • ${usedKey.modelName}"
+                            sessionSummaryCache[currentSession.id] = Pair(cleanSummary, modelLabel)
+                            if (prefs.getSelectedSessionId() == currentSession.id) {
+                                hasPendingAiErrorInShell = false
+                                val (parsed, cleanAdvice) = withContext(Dispatchers.Default) {
+                                    val p = SummaryParser.parse(cleanSummary)
+                                    val a = SummaryParser.cleanAdviceText(p.conciseAdvice)
+                                    p to a
+                                }
+                                updateSummaryTextAndParseEagerly(cleanSummary, preParsed = parsed)
+                                activeChatAnswer = null
+                                latestModelInfo = modelLabel
+                                modelTv.text = latestModelInfo
+
+                                targetAdviceTv.setOnClickListener(null)
+                                targetAdviceTv.setTextColor(Color.WHITE)
+                                targetAdviceTv.text = if (cleanAdvice.isNotBlank()) cleanAdvice else parsed.conciseAdvice.ifBlank { cleanSummary }
+
+                                dialogRenderer.renderLocalNoteCardsInBubble(targetNotesContainer, shownCards)
+                                taskBoardController.refreshTasksBoardOnly()
                             }
-                            updateSummaryTextAndParseEagerly(cleanSummary, preParsed = parsed)
-                            activeChatAnswer = null
-                            latestModelInfo = "${usedKey.provider.displayName} • ${usedKey.modelName}"
-                            sessionSummaryCache[currentSession.id] = Pair(cleanSummary, latestModelInfo)
-                            modelTv.text = latestModelInfo
-
-                            targetAdviceTv.text = if (cleanAdvice.isNotBlank()) cleanAdvice else parsed.conciseAdvice.ifBlank { cleanSummary }
-
-                            dialogRenderer.renderLocalNoteCardsInBubble(targetNotesContainer, shownCards)
-                            taskBoardController.refreshTasksBoardOnly()
-                        } else {
+                        } else if (prefs.getSelectedSessionId() == currentSession.id) {
                             val err = result.exceptionOrNull()
                             val (title, detail) = buildAiErrorMessage(this@FloatingBubbleService, err, isWatchdogTimedOut.get())
                             renderAiErrorUi(targetAdviceTv, targetNotesContainer, title, detail, promptToSend, executeAiCall)
+                            hasPendingAiErrorInShell = !isExpanded || isCollapsing
                         }
                     } catch (e: CancellationException) {
                         stopTextShimmer(targetAdviceTv)
-                        if (!isWatchdogTimedOut.get()) {
+                        if (isUserCancelledStream.get()) {
+                            if (prefs.getSelectedSessionId() == activeRequestSessionId) {
+                                val stoppedText = if (hasReceivedFirstToken.get()) {
+                                    val partial = targetAdviceTv.text?.toString()
+                                        ?.removeSuffix("▌")
+                                        ?.trim()
+                                        ?.takeIf { it.isNotBlank() && it != "..." }
+                                    if (partial == null) {
+                                        if (isEn) "⏹ Stopped." else "⏹ Đã dừng."
+                                    } else {
+                                        "$partial\n\n${if (isEn) "⏹ Stopped" else "⏹ Đã dừng"}"
+                                    }
+                                } else {
+                                    if (isEn) "⏹ Stopped." else "⏹ Đã dừng."
+                                }
+                                targetAdviceTv.setOnClickListener(null)
+                                targetAdviceTv.text = stoppedText
+                                targetAdviceTv.setTextColor(Color.WHITE)
+                                targetAdviceTv.isClickable = true
+                                activeChatAnswer = stoppedText
+                                hasPendingAiErrorInShell = false
+                            }
+                        } else if (!isWatchdogTimedOut.get()) {
                             throw e
+                        } else if (prefs.getSelectedSessionId() == activeRequestSessionId) {
+                            val (title, detail) = buildAiErrorMessage(this@FloatingBubbleService, e, true)
+                            renderAiErrorUi(targetAdviceTv, targetNotesContainer, title, detail, promptToSend, executeAiCall)
+                            hasPendingAiErrorInShell = !isExpanded || isCollapsing
                         }
-                        val (title, detail) = buildAiErrorMessage(this@FloatingBubbleService, e, true)
-                        renderAiErrorUi(targetAdviceTv, targetNotesContainer, title, detail, promptToSend, executeAiCall)
                     } catch (t: Throwable) {
                         stopTextShimmer(targetAdviceTv)
-                        val (title, detail) = buildAiErrorMessage(this@FloatingBubbleService, t, isWatchdogTimedOut.get())
-                        renderAiErrorUi(targetAdviceTv, targetNotesContainer, title, detail, promptToSend, executeAiCall)
+                        if (prefs.getSelectedSessionId() == activeRequestSessionId) {
+                            val (title, detail) = buildAiErrorMessage(this@FloatingBubbleService, t, isWatchdogTimedOut.get())
+                            renderAiErrorUi(targetAdviceTv, targetNotesContainer, title, detail, promptToSend, executeAiCall)
+                            hasPendingAiErrorInShell = !isExpanded || isCollapsing
+                        }
                     } finally {
                         isStreamActive.set(false)
                         streamThrottleJobRef.getAndSet(null)?.cancel()
@@ -2729,7 +2779,28 @@ class FloatingBubbleService : Service() {
         }
 
         sendBtn.setOnTouchListener { v, event ->
-            if (isCallingAi) return@setOnTouchListener false
+            if (isCallingAi) {
+                return@setOnTouchListener when (event.actionMasked) {
+                    MotionEvent.ACTION_DOWN -> {
+                        v.animate().scaleX(0.92f).scaleY(0.92f).setDuration(80L).start()
+                        true
+                    }
+                    MotionEvent.ACTION_UP -> {
+                        v.animate().scaleX(1.0f).scaleY(1.0f).setDuration(80L).start()
+                        v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                        isUserCancelledStream.set(true)
+                        activeWatchdogJob?.cancel()
+                        activeWatchdogJob = null
+                        activeStreamingJob?.cancel(CancellationException("USER_CANCELLED_STREAM"))
+                        true
+                    }
+                    MotionEvent.ACTION_CANCEL -> {
+                        v.animate().scaleX(1.0f).scaleY(1.0f).setDuration(80L).start()
+                        true
+                    }
+                    else -> true
+                }
+            }
 
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
@@ -3235,17 +3306,7 @@ class FloatingBubbleService : Service() {
         applyExpandedCardImeBounds()
         ViewCompat.requestApplyInsets(root)
 
-        // Update session chips and model header in skeleton
-        renderSessionChips(shell.sessionsLayout, shell.addSessionBtn, root)
-        shell.modelTv.text = if (latestModelInfo.isNotBlank()) latestModelInfo else "Trợ lý AI điều phối thông minh"
-
-        // Populate Advice immediately from cachedParsedSummary (0.0ms pointer dereference)
-        val parsed = cachedParsedSummary ?: SummaryParser.parse(latestSummaryText).also { cachedParsedSummary = it }
-        val cleanAdvice = SummaryParser.cleanAdviceText(parsed.conciseAdvice)
-        val adviceText = if (cleanAdvice.isNotBlank()) cleanAdvice else parsed.conciseAdvice.ifBlank { latestSummaryText }
-        shell.adviceTv.text = adviceText
-        shell.adviceTv.isClickable = true
-        shell.sec1Box.visibility = if (adviceText.isNotBlank()) View.VISIBLE else View.GONE
+        syncExpandedCardContent(root, shell, populateTasks = !animate)
 
         // Telemetry onPreDraw listener: tap-to-render latency
         var hasLoggedTelemetry = false
@@ -3294,7 +3355,6 @@ class FloatingBubbleService : Service() {
             cardLayout.translationY = 0f
             cardLayout.scaleX = 1.0f
             cardLayout.scaleY = 1.0f
-            taskBoardController.populateTaskBoard(shell.tasksBoardLayout, cardLayout, hasAdvice = shell.sec1Box.visibility == View.VISIBLE)
         }
     }
 
@@ -3420,22 +3480,70 @@ class FloatingBubbleService : Service() {
         }
     }
 
-    private fun syncExpandedCardContent(root: FrameLayout, shell: CardShellHolder) {
+    private fun syncExpandedCardContent(
+        root: FrameLayout,
+        shell: CardShellHolder,
+        populateTasks: Boolean = true
+    ) {
+        val isEn = UserPreferences.getInstance(this).getAppLanguage() == com.csorca.orcaaitu.ui.locale.AppLanguage.ENGLISH
         renderSessionChips(shell.sessionsLayout, shell.addSessionBtn, root)
         shell.modelTv.text = if (latestModelInfo.isNotBlank()) latestModelInfo else "Trợ lý AI điều phối thông minh"
 
-        if (!isCallingAi) {
+        if (isCallingAi) {
+            shell.sec1Box.visibility = View.VISIBLE
+            shell.queryEt.isEnabled = false
+            shell.queryEt.hint = if (isEn) "AI is thinking..." else "AI đang xử lý..."
+            currentSendBtnState = SendBtnState.CALLING_AI
+            shell.sendBtn.setPadding(0, 0, 0, 0)
+            shell.sendBtn.setCompoundDrawables(null, null, null, null)
+            shell.sendBtn.text = "■"
+            shell.sendBtn.setTextColor(Color.parseColor("#FB7185"))
+            shell.sendBtn.background = sendBtnBgCallingAi
+            shell.sendBtn.isClickable = true
+            val curAdvice = shell.adviceTv.text?.toString().orEmpty()
+            if (curAdvice.startsWith("⏳") || curAdvice.startsWith("🤖") || curAdvice.startsWith("🔍")) {
+                startTextShimmer(shell.adviceTv)
+            }
+            if (populateTasks) {
+                taskBoardController.populateTaskBoard(shell.tasksBoardLayout, shell.cardLayout, hasAdvice = true)
+            }
+        } else {
             UserPreferences.getInstance(this).setHasUnreadSummary(false)
-            shell.notesContainer.removeAllViews()
-            shell.adviceTv.setOnClickListener(null)
-            shell.adviceTv.setTextColor(Color.WHITE)
-            val parsed = cachedParsedSummary ?: SummaryParser.parse(latestSummaryText).also { cachedParsedSummary = it }
-            val cleanAdvice = SummaryParser.cleanAdviceText(parsed.conciseAdvice)
-            val adviceText = if (cleanAdvice.isNotBlank()) cleanAdvice else parsed.conciseAdvice.ifBlank { latestSummaryText }
-            shell.adviceTv.text = adviceText
-            shell.adviceTv.isClickable = true
-            shell.sec1Box.visibility = if (adviceText.isNotBlank()) View.VISIBLE else View.GONE
-            taskBoardController.populateTaskBoard(shell.tasksBoardLayout, shell.cardLayout, hasAdvice = shell.sec1Box.visibility == View.VISIBLE)
+            shell.queryEt.isEnabled = true
+            shell.queryEt.hint = if (isEn) "Ask AI or command..." else "Nhập lệnh hoặc câu hỏi..."
+            val hasText = shell.queryEt.text?.isNotBlank() == true
+            currentSendBtnState = if (hasText) SendBtnState.HAS_TEXT else SendBtnState.EMPTY
+            shell.sendBtn.setPadding(0, 0, 0, 0)
+            shell.sendBtn.setCompoundDrawables(null, null, null, null)
+            shell.sendBtn.text = if (isEn) "Send" else "Gửi"
+            shell.sendBtn.setTextColor(if (hasText) Color.parseColor("#0F172A") else Color.parseColor("#94A3B8"))
+            shell.sendBtn.background = if (hasText) sendBtnBgActive else sendBtnBgInactive
+            shell.sendBtn.isClickable = true
+
+            if (hasPendingAiErrorInShell) {
+                hasPendingAiErrorInShell = false
+                shell.sec1Box.visibility = View.VISIBLE
+            } else {
+                shell.notesContainer.removeAllViews()
+                shell.adviceTv.setOnClickListener(null)
+                shell.adviceTv.setTextColor(Color.WHITE)
+                val cachedChatAnswer = activeChatAnswer
+                if (!cachedChatAnswer.isNullOrBlank()) {
+                    shell.adviceTv.text = cachedChatAnswer
+                    shell.adviceTv.isClickable = true
+                    shell.sec1Box.visibility = View.VISIBLE
+                } else {
+                    val parsed = cachedParsedSummary ?: SummaryParser.parse(latestSummaryText).also { cachedParsedSummary = it }
+                    val cleanAdvice = SummaryParser.cleanAdviceText(parsed.conciseAdvice)
+                    val adviceText = if (cleanAdvice.isNotBlank()) cleanAdvice else parsed.conciseAdvice.ifBlank { latestSummaryText }
+                    shell.adviceTv.text = adviceText
+                    shell.adviceTv.isClickable = true
+                    shell.sec1Box.visibility = if (adviceText.isNotBlank()) View.VISIBLE else View.GONE
+                }
+            }
+            if (populateTasks) {
+                taskBoardController.populateTaskBoard(shell.tasksBoardLayout, shell.cardLayout, hasAdvice = shell.sec1Box.visibility == View.VISIBLE)
+            }
         }
     }
 
@@ -3458,6 +3566,7 @@ class FloatingBubbleService : Service() {
         super.onConfigurationChanged(newConfig)
         (prewarmedCardShell?.cardLayout?.parent as? ViewGroup)?.removeView(prewarmedCardShell?.cardLayout)
         prewarmedCardShell = null
+        hasPendingAiErrorInShell = false
         val dm = resources.displayMetrics
         val screenWidth = dm.widthPixels
         val screenHeight = dm.heightPixels

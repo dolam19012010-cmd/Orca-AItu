@@ -142,7 +142,7 @@ object LiveAiChatHelper {
             }
             return@withContext Result.failure(IllegalStateException(detail))
         }
-        val activeAlarms = if (prefs.isLongTermTasksContextEnabled()) db.smartAlarmDao().getActiveAlarms() else emptyList()
+        val activeAlarms = if (prefs.isContextualMemoryRollupEnabled() || prefs.isLongTermTasksContextEnabled()) db.smartAlarmDao().getActiveAlarms() else emptyList()
 
         // Prepare effective instruction
         val instructionParts = mutableListOf<String>()
@@ -237,13 +237,12 @@ object LiveAiChatHelper {
             prefs.getPromptPersona()
         }
         val cancelledTasks = SystemAlarmHelper.filterRecentCancelled(db.smartAlarmDao().getCancelledAlarms())
-        val completedTasks = if (prefs.isLongTermTasksContextEnabled()) db.smartAlarmDao().getCompletedAlarms() else emptyList()
+        val completedTasks = if (prefs.isContextualMemoryRollupEnabled() || prefs.isLongTermTasksContextEnabled()) db.smartAlarmDao().getCompletedAlarms() else emptyList()
 
-        val contextualMemorySnippet = if (prefs.isContextualMemoryRollupEnabled() && prefs.isRecentSummaryContextEnabled()) {
+        val contextualMemorySnippet = if (prefs.isContextualMemoryRollupEnabled()) {
             try {
                 val recent = db.dailyMemoryDao().getRecentDailyMemories(limit = 1).firstOrNull()
-                val cutoff48h = System.currentTimeMillis() - (48L * 3600_000L)
-                if (recent != null && recent.timestamp >= cutoff48h) {
+                if (recent != null && recent.condensedMemory.isNotBlank()) {
                     "[${recent.dateString}]\n${recent.condensedMemory}"
                 } else ""
             } catch (e: CancellationException) {

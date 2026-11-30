@@ -222,7 +222,10 @@ object BackupManager {
                 restoredNotes.forEach { (k, v) -> if (!merged.containsKey(k)) merged[k] = v }
                 prefs.setTaskNotesMap(merged)
             }
-            backup.contextualMemoryEnabled?.let { prefs.setContextualMemoryRollupEnabled(it) }
+            backup.contextualMemoryEnabled?.let {
+                prefs.setContextualMemoryRollupEnabled(it)
+                prefs.setLongTermTasksContextEnabled(it)
+            }
             backup.summaryStatusBarNotifEnabled?.let { prefs.setSummaryStatusBarNotificationEnabled(it) }
 
             // 4. Restore Room summaries safely without primary key id collision skipping
@@ -378,7 +381,10 @@ object BackupManager {
                         backup.filterRules?.values?.forEach { prefs.saveAppFilterRule(it) }
                         backup.appLanguageCode?.takeIf { it.isNotBlank() }?.let { prefs.setAppLanguage(AppLanguage.fromCode(it)) }
                         backup.aiLanguageCode?.takeIf { it.isNotBlank() }?.let { prefs.setAiLanguage(AiLanguage.fromCode(it)) }
-                        backup.contextualMemoryEnabled?.let { prefs.setContextualMemoryRollupEnabled(it) }
+                        backup.contextualMemoryEnabled?.let {
+                prefs.setContextualMemoryRollupEnabled(it)
+                prefs.setLongTermTasksContextEnabled(it)
+            }
                         backup.summaryStatusBarNotifEnabled?.let { prefs.setSummaryStatusBarNotificationEnabled(it) }
                     }
                 }

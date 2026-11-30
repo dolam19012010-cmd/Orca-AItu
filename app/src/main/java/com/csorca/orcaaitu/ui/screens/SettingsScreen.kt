@@ -978,13 +978,6 @@ fun SettingsScreen(
                 )
 
                 SettingsContextToggleRow(
-                    title = if (isEnUi) "Long-term tasks & future dates" else "Nạp nhiệm vụ dài hạn & tương lai",
-                    checked = isLongTermTasksContextEnabled,
-                    onCheckedChange = { preferences.setLongTermTasksContextEnabled(it) },
-                    onLongClick = { longTermMemoryDialogTab = 0 }
-                )
-
-                SettingsContextToggleRow(
                     title = if (isEnUi) "Auto-complete overdue tasks" else "Tự hoàn thành việc quá hạn",
                     checked = currentSession.autoCompleteOverdue,
                     onCheckedChange = { isChecked ->
@@ -1013,14 +1006,17 @@ fun SettingsScreen(
                 HorizontalDivider(color = GlassBorderSubtle)
 
                 SettingsContextToggleRow(
-                    title = if (isEnUi) "Daily contextual memory (23:50)" else "Trí nhớ ngữ cảnh tự động (23:50)",
+                    title = if (isEnUi) "Contextual Memory (daily unified)" else "Trí nhớ ngữ cảnh",
                     checked = isContextualMemoryEnabled,
-                    onCheckedChange = { preferences.setContextualMemoryRollupEnabled(it) },
+                    onCheckedChange = { enabled ->
+                        preferences.setContextualMemoryRollupEnabled(enabled)
+                        preferences.setLongTermTasksContextEnabled(enabled)
+                    },
                     onLongClick = { longTermMemoryDialogTab = 1 }
                 )
 
                 OutlinedButton(
-                    onClick = { longTermMemoryDialogTab = 0 },
+                    onClick = { longTermMemoryDialogTab = 1 },
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(10.dp),
                     colors = ButtonDefaults.outlinedButtonColors(contentColor = AccentCyan),
@@ -1035,9 +1031,9 @@ fun SettingsScreen(
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(
                         text = if (isEnUi) {
-                            "Inspect Long-Term Memory (${longTermAlarms.size} · ${contextualMemories.size})"
+                            "Inspect Contextual Memory (${contextualMemories.size} · ${longTermAlarms.size} tasks)"
                         } else {
-                            "Xem trí nhớ dài hạn (${longTermAlarms.size} việc · ${contextualMemories.size} ngày)"
+                            "Xem trí nhớ ngữ cảnh (${longTermAlarms.size} việc)"
                         },
                         fontSize = 12.sp,
                         fontWeight = FontWeight.SemiBold,
@@ -1655,11 +1651,11 @@ fun SettingsScreen(
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text(
                             text = if (isEnUi) {
-                                "AI Context: ${if (isLongTermTasksContextEnabled) "ON" else "OFF"} • $activeCount active · $completedCount done"
+                                "Contextual Memory: ${if (isContextualMemoryEnabled) "ON" else "OFF"} • $activeCount active · $completedCount done"
                             } else {
-                                "Nạp AI: ${if (isLongTermTasksContextEnabled) "BẬT" else "TẮT"} • $activeCount đang theo dõi · $completedCount hoàn thành"
+                                "Trí nhớ ngữ cảnh: ${if (isContextualMemoryEnabled) "BẬT" else "TẮT"} • $activeCount đang theo dõi · $completedCount hoàn thành"
                             },
-                            color = if (isLongTermTasksContextEnabled) AccentEmerald else TextMutedDark,
+                            color = if (isContextualMemoryEnabled) AccentEmerald else TextMutedDark,
                             fontSize = 11.5.sp,
                             fontWeight = FontWeight.Medium
                         )

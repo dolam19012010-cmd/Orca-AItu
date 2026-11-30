@@ -16,6 +16,8 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -208,14 +210,20 @@ fun HistoryScreen() {
     val summaryListState = rememberLazyListState()
     val notificationListState = rememberLazyListState()
     val density = LocalDensity.current
+    val focusManager = LocalFocusManager.current
+    val keyboardController = LocalSoftwareKeyboardController.current
     var headerHeightPx by remember { mutableIntStateOf(0) }
     var headerOffsetPx by remember { mutableFloatStateOf(0f) }
     val headerTopPaddingDp = with(density) { headerHeightPx.toDp() }
     val activeListState by rememberUpdatedState(if (selectedTab == 0) summaryListState else notificationListState)
 
-    val nestedScrollConnection = remember {
+    val nestedScrollConnection = remember(focusManager, keyboardController) {
         object : NestedScrollConnection {
             override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                if (kotlin.math.abs(available.y) > 2f) {
+                    focusManager.clearFocus()
+                    keyboardController?.hide()
+                }
                 val canScroll = activeListState.canScrollForward || activeListState.canScrollBackward
                 if (!canScroll) {
                     if (headerOffsetPx != 0f) headerOffsetPx = 0f
@@ -249,6 +257,12 @@ fun HistoryScreen() {
         modifier = Modifier
             .fillMaxSize()
             .background(Color.Transparent)
+            .pointerInput(focusManager, keyboardController) {
+                detectTapGestures(onTap = {
+                    focusManager.clearFocus()
+                    keyboardController?.hide()
+                })
+            }
             .padding(16.dp)
     ) {
         // Switch Tabs: Shift Summaries vs Raw Notifications (Only 2 clean tabs!)
@@ -266,12 +280,20 @@ fun HistoryScreen() {
         ) {
             Tab(
                 selected = selectedTab == 0,
-                onClick = { selectedTab = 0 },
+                onClick = {
+                    focusManager.clearFocus()
+                    keyboardController?.hide()
+                    selectedTab = 0
+                },
                 text = { Text("${strings.tabSummaries} (${displayedSummaries.size})", fontWeight = FontWeight.Medium, fontSize = 13.sp) }
             )
             Tab(
                 selected = selectedTab == 1,
-                onClick = { selectedTab = 1 },
+                onClick = {
+                    focusManager.clearFocus()
+                    keyboardController?.hide()
+                    selectedTab = 1
+                },
                 text = { NotificationTabTitle(database = database, label = strings.tabRawMessages) }
             )
         }

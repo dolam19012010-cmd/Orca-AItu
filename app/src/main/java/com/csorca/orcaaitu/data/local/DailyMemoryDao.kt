@@ -30,6 +30,9 @@ interface DailyMemoryDao {
     @Query("DELETE FROM daily_memories WHERE id = :id")
     suspend fun deleteById(id: Long)
 
+    @Query("DELETE FROM daily_memories WHERE id != :keepId")
+    suspend fun deleteAllExcept(keepId: Long)
+
     @Query("DELETE FROM daily_memories")
     suspend fun clearAll()
 }

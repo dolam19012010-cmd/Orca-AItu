@@ -325,13 +325,63 @@ object ChatIntentManager {
         return "com.zing.zalo"
     }
 
-    fun getAppDisplayName(packageName: String): String {
+    fun getAppDisplayName(packageName: String, context: Context? = null): String {
         return when (packageName) {
             "com.zing.zalo" -> "Zalo"
             "org.telegram.messenger" -> "Telegram"
             "com.facebook.orca" -> "Messenger"
-            else -> "Zalo"
+            else -> {
+                val resolved = context?.let {
+                    try {
+                        val pm = it.packageManager
+                        pm.getApplicationLabel(pm.getApplicationInfo(packageName, 0)).toString()
+                    } catch (_: Exception) {
+                        null
+                    }
+                }
+                resolved?.takeIf { it.isNotBlank() }
+                    ?: packageName.substringAfterLast('.').replaceFirstChar { ch -> ch.uppercaseChar() }.ifBlank { packageName }
+            }
         }
+    }
+
+    private fun resolveLaunchIntent(context: Context, targetPackage: String): Intent? {
+        val pm = context.packageManager
+        try {
+            pm.getLaunchIntentForPackage(targetPackage)?.let { intent ->
+                return intent.apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
+                }
+            }
+        } catch (_: Exception) {}
+
+        try {
+            val mainIntent = Intent(Intent.ACTION_MAIN).apply {
+                addCategory(Intent.CATEGORY_LAUNCHER)
+                setPackage(targetPackage)
+            }
+            val resolved = pm.queryIntentActivities(mainIntent, 0).firstOrNull()?.activityInfo
+            if (resolved != null) {
+                return Intent(Intent.ACTION_MAIN).apply {
+                    addCategory(Intent.CATEGORY_LAUNCHER)
+                    setClassName(resolved.packageName, resolved.name)
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
+                }
+            }
+        } catch (_: Exception) {}
+
+        if (targetPackage == "com.zing.zalo") {
+            try {
+                val zaloUriIntent = Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://zalo.me")).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
+                }
+                if (zaloUriIntent.resolveActivity(pm) != null) {
+                    return zaloUriIntent
+                }
+            } catch (_: Exception) {}
+        }
+
+        return null
     }
 
     private fun isEnglishLocale(context: Context): Boolean {
@@ -344,12 +394,10 @@ object ChatIntentManager {
 
     fun openAppForTask(context: Context, sourceText: String, taskTitle: String): Boolean {
         val targetPackage = resolveTargetPackage(sourceText, taskTitle)
-        val appName = getAppDisplayName(targetPackage)
+        val appName = getAppDisplayName(targetPackage, context)
         val isEn = isEnglishLocale(context)
         return try {
-            val launchIntent = context.packageManager.getLaunchIntentForPackage(targetPackage)?.apply {
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
-            }
+            val launchIntent = resolveLaunchIntent(context, targetPackage)
             if (launchIntent != null) {
                 context.startActivity(launchIntent)
                 showToast(context, if (isEn) "🚀 Opening $appName..." else "🚀 Đang mở $appName...")
@@ -367,7 +415,7 @@ object ChatIntentManager {
     /**
      * Nhảy vào cuộc trò chuyện 2 tầng:
      * - Tầng 1: PendingIntent từ cache (theo chatRefId hoặc soft match normalizedRoomKey)
-     * - Tầng 2: Mở App qua getLaunchIntentForPackage. Nếu PendingIntent đã chết/mất, Toast thông báo "Đã mất dấu phòng chat, đang mở $appName".
+     * - Tầng 2: Mở App qua resolveLaunchIntent. Nếu PendingIntent đã chết/mất, Toast thông báo "Đã mất dấu phòng chat, đang mở $appName".
      */
     fun jumpToChat(
         context: Context,
@@ -376,7 +424,7 @@ object ChatIntentManager {
         taskTitle: String
     ): JumpResult {
         val targetPackage = resolveTargetPackage(sourceText, taskTitle, chatRefId)
-        val appName = getAppDisplayName(targetPackage)
+        val appName = getAppDisplayName(targetPackage, context)
         val isEn = isEnglishLocale(context)
 
         var target: CachedChatTarget? = null
@@ -400,13 +448,7 @@ object ChatIntentManager {
             targetCache.remove(target.refId)
         }
 
-        val launchIntent = try {
-            context.packageManager.getLaunchIntentForPackage(targetPackage)?.apply {
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
-            }
-        } catch (e: Exception) {
-            null
-        }
+        val launchIntent = resolveLaunchIntent(context, targetPackage)
 
         if (launchIntent != null) {
             return try {

@@ -221,11 +221,10 @@ class AssistantPipeline(
             }
             val customFixedContext = currentSession?.customFixedContext?.takeIf { it.isNotBlank() }
                 ?: userPrefs?.getCustomFixedContext().orEmpty()
-            val recentContextualMemory = if (userPrefs == null || (userPrefs.isContextualMemoryRollupEnabled() && userPrefs.isRecentSummaryContextEnabled())) {
+            val recentContextualMemory = if (userPrefs == null || userPrefs.isContextualMemoryRollupEnabled()) {
                 try {
                     val recent = context?.let { AppDatabase.getDatabase(it).dailyMemoryDao().getRecentDailyMemories(limit = 1).firstOrNull() }
-                    val cutoff48h = System.currentTimeMillis() - (48L * 3600_000L)
-                    if (recent != null && recent.timestamp >= cutoff48h) "[${recent.dateString}]\n${recent.condensedMemory}" else ""
+                    if (recent != null && recent.condensedMemory.isNotBlank()) "[${recent.dateString}]\n${recent.condensedMemory}" else ""
                 } catch (e: CancellationException) {
                     throw e
                 } catch (_: Throwable) {
