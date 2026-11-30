@@ -294,7 +294,7 @@ private fun SettingsContextToggleRow(
         Spacer(modifier = Modifier.width(8.dp))
         Switch(
             checked = checked,
-            onCheckedChange = null,
+            onCheckedChange = onCheckedChange,
             colors = SwitchDefaults.colors(
                 checkedThumbColor = BackgroundDark,
                 checkedTrackColor = PrimaryIndigo
@@ -980,7 +980,7 @@ fun SettingsScreen(
 
                 SettingsContextToggleRow(
                     title = if (isEnUi) "Long-term tasks & future dates" else "Nạp nhiệm vụ dài hạn & tương lai",
-                    subtitle = if (isEnUi) "Hold switch to inspect (${longTermAlarms.size})" else "Nhấn giữ để xem kho việc (${longTermAlarms.size})",
+                    subtitle = if (isEnUi) "Hold this card to inspect (${longTermAlarms.size})" else "Nhấn giữ ô này để xem kho việc (${longTermAlarms.size})",
                     checked = isLongTermTasksContextEnabled,
                     onCheckedChange = { preferences.setLongTermTasksContextEnabled(it) },
                     onLongClick = { longTermMemoryDialogTab = 0 }
@@ -1016,7 +1016,7 @@ fun SettingsScreen(
 
                 SettingsContextToggleRow(
                     title = if (isEnUi) "Daily contextual memory (23:50)" else "Trí nhớ ngữ cảnh tự động (23:50)",
-                    subtitle = if (isEnUi) "Hold switch to inspect (${contextualMemories.size})" else "Nhấn giữ để xem (${contextualMemories.size} ngày)",
+                    subtitle = if (isEnUi) "Hold this card to inspect (${contextualMemories.size})" else "Nhấn giữ ô này để xem (${contextualMemories.size} ngày)",
                     checked = isContextualMemoryEnabled,
                     onCheckedChange = { preferences.setContextualMemoryRollupEnabled(it) },
                     onLongClick = { longTermMemoryDialogTab = 1 }
