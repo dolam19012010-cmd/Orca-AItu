@@ -329,16 +329,6 @@ private fun ManagedCodeKeyPanel(
                 }
             }
         }
-
-        Text(
-            text = if (isEnUi) {
-                "Supports scheduled auto-summaries (uses quota). Daily memory rollup is free 1x/day."
-            } else {
-                "Tự động tóm tắt theo khung giờ (tính vào hạn mức). Trí nhớ cuối ngày miễn phí 1 lần/ngày."
-            },
-            style = MaterialTheme.typography.labelSmall,
-            color = TextMutedDark
-        )
     }
 }
 

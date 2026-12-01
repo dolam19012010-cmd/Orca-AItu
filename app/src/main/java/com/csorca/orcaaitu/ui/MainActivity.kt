@@ -261,13 +261,15 @@ fun MainAppNavHost(
                                         ) {
                                             Icon(
                                                 imageVector = screen.icon,
-                                                contentDescription = screen.getTitle(strings)
+                                                contentDescription = screen.getTitle(strings),
+                                                modifier = Modifier.size(28.dp)
                                             )
                                         }
                                     } else {
                                         Icon(
                                             imageVector = screen.icon,
-                                            contentDescription = screen.getTitle(strings)
+                                            contentDescription = screen.getTitle(strings),
+                                            modifier = Modifier.size(28.dp)
                                         )
                                     }
                                 },
