@@ -157,4 +157,53 @@ class WorkSchedulerTimeCalculationTest {
             assertEquals(0, trigger.get(Calendar.MILLISECOND))
         }
     }
+
+    @Test
+    fun formatQueuedPromptsForInstruction_handlesEmptySingleAndMultiple() {
+        assertEquals(null, WorkScheduler.formatQueuedPromptsForInstruction(emptyList()))
+        assertEquals(null, WorkScheduler.formatQueuedPromptsForInstruction(listOf("   ", "")))
+        assertEquals(
+            "Nhớ nhắc mang hợp đồng",
+            WorkScheduler.formatQueuedPromptsForInstruction(listOf("  Nhớ nhắc mang hợp đồng  "))
+        )
+        assertEquals(
+            "1. Nhớ nhắc mang hợp đồng\n2. Hỏi sếp lịch họp",
+            WorkScheduler.formatQueuedPromptsForInstruction(listOf("Nhớ nhắc mang hợp đồng", "  ", "Hỏi sếp lịch họp"))
+        )
+    }
+
+    @Test
+    fun findNextScheduledTimeLabel_selectsNearestUpcomingValidHour() {
+        val baseCal = Calendar.getInstance().apply {
+            set(2026, Calendar.DECEMBER, 1, 14, 0, 0)
+            set(Calendar.MILLISECOND, 0)
+        }
+        val hours = listOf("06:00", "invalid", "25:99", "11:40", "20:00", "23:40")
+        assertEquals("20:00", WorkScheduler.findNextScheduledTimeLabel(hours, baseCal.timeInMillis))
+
+        // After last shift of the day (23:50), wraps cleanly to 06:00 tomorrow
+        val lateCal = Calendar.getInstance().apply {
+            set(2026, Calendar.DECEMBER, 1, 23, 50, 0)
+            set(Calendar.MILLISECOND, 0)
+        }
+        assertEquals("06:00", WorkScheduler.findNextScheduledTimeLabel(hours, lateCal.timeInMillis))
+        assertEquals(null, WorkScheduler.findNextScheduledTimeLabel(emptyList(), lateCal.timeInMillis))
+    }
+
+    @Test
+    fun consumeLeadingSnapshot_removesCompletedItemsWhilePreservingConcurrentAdditions() {
+        val snapshot = listOf("Câu 1", "Câu 2")
+        // Exact match -> empty
+        assertEquals(emptyList<String>(), WorkScheduler.consumeLeadingSnapshot(listOf("Câu 1", "Câu 2"), snapshot))
+        // Concurrent addition during execution -> new item stays preserved
+        assertEquals(
+            listOf("Câu mới thêm lúc đang chạy"),
+            WorkScheduler.consumeLeadingSnapshot(listOf("Câu 1", "Câu 2", "Câu mới thêm lúc đang chạy"), snapshot)
+        )
+        // Head evicted/removed + identical prompt appended at tail -> only leading suffix is dropped
+        assertEquals(
+            listOf("Câu 1"),
+            WorkScheduler.consumeLeadingSnapshot(listOf("Câu 2", "Câu 1"), snapshot)
+        )
+    }
 }

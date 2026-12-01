@@ -139,6 +139,10 @@ class UserPreferences private constructor(context: Context) {
     private val _selectedSessionIdFlow = MutableStateFlow(getSelectedSessionId())
     val selectedSessionIdFlow: StateFlow<String> = _selectedSessionIdFlow.asStateFlow()
 
+    private val queuedPromptsLock = Any()
+    private val _queuedSessionPromptsFlow = MutableStateFlow(loadAllQueuedPrompts())
+    val queuedSessionPromptsFlow: StateFlow<Map<String, List<String>>> = _queuedSessionPromptsFlow.asStateFlow()
+
     private val _appLanguageFlow = MutableStateFlow(getAppLanguage())
     val appLanguageFlow: StateFlow<AppLanguage> = _appLanguageFlow.asStateFlow()
 
@@ -1008,6 +1012,7 @@ class UserPreferences private constructor(context: Context) {
             val removed = current.removeAll { it.id == sessionId && !it.isMain }
             if (removed) {
                 saveSessions(current)
+                clearQueuedPrompts(sessionId)
                 if (getSelectedSessionId() == sessionId) {
                     setSelectedSessionId(SummarySessionConfig.MAIN_SESSION_ID)
                 }
@@ -1036,6 +1041,81 @@ class UserPreferences private constructor(context: Context) {
         } catch (e: Throwable) {
             android.util.Log.e("UserPreferences", "Lỗi setSelectedSessionId: ${e.message}")
         }
+    }
+
+    private fun loadAllQueuedPrompts(): Map<String, List<String>> = synchronized(queuedPromptsLock) {
+        try {
+            val json = prefs.getString(KEY_QUEUED_SESSION_PROMPTS, null) ?: return emptyMap()
+            if (json.isBlank()) return emptyMap()
+            val type = object : TypeToken<Map<String, List<String>>>() {}.type
+            val raw: Map<String, List<String>>? = gson.fromJson(json, type)
+            raw?.mapValues { (_, list) ->
+                list.map { it.trim() }.filter { it.isNotBlank() }.take(MAX_QUEUED_PROMPTS_PER_SESSION)
+            }?.filterValues { it.isNotEmpty() } ?: emptyMap()
+        } catch (e: Throwable) {
+            android.util.Log.e("UserPreferences", "Lỗi đọc queued prompts: ${e.message}")
+            emptyMap()
+        }
+    }
+
+    private fun saveAllQueuedPromptsLocked(map: Map<String, List<String>>) {
+        val cleaned = map.mapValues { (_, list) ->
+            list.map { it.trim() }.filter { it.isNotBlank() }.take(MAX_QUEUED_PROMPTS_PER_SESSION)
+        }.filterValues { it.isNotEmpty() }
+        try {
+            prefs.edit().putString(KEY_QUEUED_SESSION_PROMPTS, gson.toJson(cleaned)).apply()
+            _queuedSessionPromptsFlow.value = cleaned
+        } catch (e: Throwable) {
+            android.util.Log.e("UserPreferences", "Lỗi lưu queued prompts: ${e.message}")
+        }
+    }
+
+    fun getQueuedPrompts(sessionId: String): List<String> = synchronized(queuedPromptsLock) {
+        _queuedSessionPromptsFlow.value[sessionId].orEmpty()
+    }
+
+    fun enqueueSessionPrompt(sessionId: String, prompt: String): Int = synchronized(queuedPromptsLock) {
+        val clean = prompt.trim().take(500)
+        if (clean.isBlank()) return@synchronized getQueuedPrompts(sessionId).size
+        val mutable = _queuedSessionPromptsFlow.value.toMutableMap()
+        val list = mutable[sessionId].orEmpty().toMutableList()
+        if (list.size >= MAX_QUEUED_PROMPTS_PER_SESSION) {
+            list.removeAt(0)
+        }
+        list.add(clean)
+        mutable[sessionId] = list
+        saveAllQueuedPromptsLocked(mutable)
+        list.size
+    }
+
+    fun removeQueuedPrompt(sessionId: String, index: Int) = synchronized(queuedPromptsLock) {
+        val mutable = _queuedSessionPromptsFlow.value.toMutableMap()
+        val list = mutable[sessionId].orEmpty().toMutableList()
+        if (index in list.indices) {
+            list.removeAt(index)
+            if (list.isEmpty()) mutable.remove(sessionId) else mutable[sessionId] = list
+            saveAllQueuedPromptsLocked(mutable)
+        }
+    }
+
+    fun clearQueuedPrompts(sessionId: String) = synchronized(queuedPromptsLock) {
+        if (!_queuedSessionPromptsFlow.value.containsKey(sessionId)) return@synchronized
+        val mutable = _queuedSessionPromptsFlow.value.toMutableMap()
+        mutable.remove(sessionId)
+        saveAllQueuedPromptsLocked(mutable)
+    }
+
+    /**
+     * Removes only the leading [consumedSnapshot] entries so any new deferred prompt added concurrently
+     * while a scheduled shift is executing stays preserved for the subsequent shift.
+     */
+    fun consumeQueuedPrompts(sessionId: String, consumedSnapshot: List<String>) = synchronized(queuedPromptsLock) {
+        if (consumedSnapshot.isEmpty()) return@synchronized
+        val current = _queuedSessionPromptsFlow.value[sessionId].orEmpty()
+        val remaining = com.csorca.orcaaitu.worker.WorkScheduler.consumeLeadingSnapshot(current, consumedSnapshot)
+        val mutable = _queuedSessionPromptsFlow.value.toMutableMap()
+        if (remaining.isEmpty()) mutable.remove(sessionId) else mutable[sessionId] = remaining
+        saveAllQueuedPromptsLocked(mutable)
     }
 
     fun getSelectedSession(): SummarySessionConfig = synchronized(sessionsLock) {
@@ -1116,6 +1196,8 @@ class UserPreferences private constructor(context: Context) {
         private const val KEY_PROXY_ACCESS_CODE = "key_proxy_access_code"
         private const val KEY_PROXY_CLIENT_ID = "key_proxy_client_id"
         private const val KEY_PROXY_QUOTA_CACHE = "key_proxy_quota_cache"
+        private const val KEY_QUEUED_SESSION_PROMPTS = "key_queued_session_prompts"
+        private const val MAX_QUEUED_PROMPTS_PER_SESSION = 8
 
         const val PACKAGE_ZALO = "com.zing.zalo"
         const val PACKAGE_TELEGRAM = "org.telegram.messenger"

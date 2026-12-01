@@ -158,6 +158,7 @@ class FloatingBubbleService : Service() {
     private val serviceScope = CoroutineScope(Dispatchers.Main + Job())
     @Volatile private var isDestroyedService = false
     private var isCallingAi = false
+    @Volatile private var isDeferModeInBubble = false
     private val isUserCancelledStream = AtomicBoolean(false)
     private var hasPendingAiErrorInShell = false
     private var activeStreamingJob: Job? = null
@@ -251,7 +252,8 @@ class FloatingBubbleService : Service() {
         val quickActionBar: View,
         val thinkingChipRow: LinearLayout? = null,
         val voiceVisualizerBubble: View? = null,
-        val soundVisualizerView: SoundWaveVisualizerView? = null
+        val soundVisualizerView: SoundWaveVisualizerView? = null,
+        val refreshQueuedHint: (() -> Unit)? = null
     )
 
 
@@ -280,6 +282,8 @@ class FloatingBubbleService : Service() {
 
     private enum class SendBtnState {
         CALLING_AI,
+        DEFER_HAS_TEXT,
+        DEFER_EMPTY,
         HAS_TEXT,
         EMPTY
     }
@@ -289,6 +293,20 @@ class FloatingBubbleService : Service() {
             setColor(Color.parseColor("#2B1E24"))
             cornerRadius = dpToPx(18).toFloat()
             setStroke(dpToPx(1), Color.parseColor("#66FB7185"))
+        }
+    }
+    private val sendBtnBgDeferActive by lazy {
+        GradientDrawable().apply {
+            setColor(Color.parseColor("#F59E0B"))
+            cornerRadius = dpToPx(18).toFloat()
+            setStroke(dpToPx(1), Color.parseColor("#FBBF24"))
+        }
+    }
+    private val sendBtnBgDeferIdle by lazy {
+        GradientDrawable().apply {
+            setColor(Color.parseColor("#33220B"))
+            cornerRadius = dpToPx(18).toFloat()
+            setStroke(dpToPx(1), Color.parseColor("#66F59E0B"))
         }
     }
     private val sendBtnBgActive by lazy {
@@ -492,6 +510,36 @@ class FloatingBubbleService : Service() {
                 throw e
             } catch (e: Exception) {
                 Log.w(TAG, "Lỗi lắng nghe unread flow: ${e.message}")
+            }
+        }
+
+        // 4. Sync deferred queued prompt strip in bubble with UserPreferences flows
+        serviceScope.launch {
+            try {
+                val prefs = UserPreferences.getInstance(this@FloatingBubbleService)
+                prefs.queuedSessionPromptsFlow.collect {
+                    withContext(Dispatchers.Main) {
+                        prewarmedCardShell?.refreshQueuedHint?.invoke()
+                    }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "Lỗi đồng bộ queued prompts: ${e.message}")
+            }
+        }
+        serviceScope.launch {
+            try {
+                val prefs = UserPreferences.getInstance(this@FloatingBubbleService)
+                prefs.selectedSessionIdFlow.collect {
+                    withContext(Dispatchers.Main) {
+                        prewarmedCardShell?.refreshQueuedHint?.invoke()
+                    }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "Lỗi đồng bộ selected session queued prompts: ${e.message}")
             }
         }
     }
@@ -1676,6 +1724,7 @@ class FloatingBubbleService : Service() {
                             activeChatAnswer = null
                             hasPendingAiErrorInShell = false
                             updateBubbleContent()
+                            prewarmedCardShell?.refreshQueuedHint?.invoke()
                         }
 
                         sessionSwitchJob?.cancel()
@@ -2064,7 +2113,125 @@ class FloatingBubbleService : Service() {
             thinkingChipViews[level] = chip
             thinkingChipRow.addView(chip)
         }
+
+        fun updateDeferChipStyle(chipView: TextView, active: Boolean) {
+            chipView.typeface = if (active) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
+            chipView.setTextColor(if (active) Color.parseColor("#FBBF24") else Color.parseColor("#94A3B8"))
+            chipView.background = GradientDrawable().apply {
+                if (active) {
+                    setColor(Color.parseColor("#33220B"))
+                    cornerRadius = dpToPx(12).toFloat()
+                    setStroke(dpToPx(1), Color.parseColor("#F59E0B"))
+                } else {
+                    setColor(Color.parseColor("#18181B"))
+                    cornerRadius = dpToPx(12).toFloat()
+                    setStroke(dpToPx(1), Color.parseColor("#33FFFFFF"))
+                }
+            }
+        }
+
+        var refreshQueuedHint: (() -> Unit)? = null
+        var onDeferModeToggled: (() -> Unit)? = null
+
+        val deferToggleChip = TextView(this).apply {
+            text = "⏳"
+            textSize = 12f
+            gravity = Gravity.CENTER
+            isSingleLine = true
+            isFocusable = false
+            contentDescription = if (isEn) "Queue for next shift" else "Gửi đợi ca sau"
+            layoutParams = LinearLayout.LayoutParams(dpToPx(36), dpToPx(28)).apply {
+                leftMargin = dpToPx(6)
+            }
+            isClickable = true
+            addMicroPressEffect()
+            setOnClickListener {
+                isDeferModeInBubble = !isDeferModeInBubble
+                performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                updateDeferChipStyle(this, isDeferModeInBubble)
+                onDeferModeToggled?.invoke()
+            }
+        }
+        updateDeferChipStyle(deferToggleChip, isDeferModeInBubble)
+        thinkingChipRow.addView(deferToggleChip)
         inputCard.addView(thinkingChipRow)
+
+        val queuedHintRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            visibility = View.GONE
+            background = GradientDrawable().apply {
+                setColor(Color.parseColor("#261B0A"))
+                cornerRadius = dpToPx(10).toFloat()
+                setStroke(dpToPx(1), Color.parseColor("#66F59E0B"))
+            }
+            setPadding(dpToPx(10), dpToPx(4), dpToPx(6), dpToPx(4))
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                bottomMargin = dpToPx(6)
+            }
+        }
+        val queuedHintTv = TextView(this).apply {
+            textSize = 11f
+            setTextColor(Color.parseColor("#FBBF24"))
+            maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.END
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        val clearQueuedBtn = TextView(this).apply {
+            text = "✕"
+            textSize = 12f
+            gravity = Gravity.CENTER
+            setTextColor(Color.parseColor("#94A3B8"))
+            layoutParams = LinearLayout.LayoutParams(dpToPx(26), dpToPx(22))
+            isClickable = true
+            setOnClickListener {
+                prefs.clearQueuedPrompts(prefs.getSelectedSessionId())
+                refreshQueuedHint?.invoke()
+            }
+        }
+        queuedHintRow.addView(queuedHintTv)
+        queuedHintRow.addView(clearQueuedBtn)
+        queuedHintRow.setOnClickListener {
+            val sid = prefs.getSelectedSessionId()
+            val queued = prefs.getQueuedPrompts(sid)
+            if (queued.isNotEmpty()) {
+                val summaryMsg = queued.mapIndexed { idx, item -> "${idx + 1}. $item" }.joinToString("\n")
+                showFloatingConfirmationDialog(
+                    title = if (isEn) "Queued for Next Shift (${queued.size})" else "Đang đợi ca sau (${queued.size})",
+                    message = summaryMsg,
+                    confirmText = if (isEn) "Clear All" else "Xoá hết",
+                    confirmColor = Color.parseColor("#FB7185")
+                ) {
+                    prefs.clearQueuedPrompts(sid)
+                    refreshQueuedHint?.invoke()
+                }
+            }
+        }
+        inputCard.addView(queuedHintRow)
+
+        refreshQueuedHint = {
+            val sid = prefs.getSelectedSessionId()
+            val list = prefs.getQueuedPrompts(sid)
+            if (list.isEmpty()) {
+                queuedHintRow.visibility = View.GONE
+            } else {
+                val sessionObj = prefs.loadSessions().find { it.id == sid }
+                val sessionHours = if (sessionObj != null && !sessionObj.isMain && sessionObj.scheduledHours.isNotEmpty()) {
+                    sessionObj.scheduledHours
+                } else {
+                    prefs.getScheduledHours()
+                }
+                val nextLabel = com.csorca.orcaaitu.worker.WorkScheduler.findNextScheduledTimeLabel(sessionHours)
+                val shiftTag = if (nextLabel != null) {
+                    if (isEn) "Next $nextLabel" else "Đợi ca $nextLabel"
+                } else {
+                    if (isEn) "Queued" else "Đợi ca"
+                }
+                queuedHintTv.text = "⏳ $shiftTag (${list.size}): ${list.last()}"
+                queuedHintRow.visibility = View.VISIBLE
+            }
+        }
+        refreshQueuedHint.invoke()
 
         val quickActionScroll = HorizontalScrollView(this).apply {
             overScrollMode = View.OVER_SCROLL_NEVER
@@ -2197,7 +2364,7 @@ class FloatingBubbleService : Service() {
             val shouldShow = FloatingBubbleVoiceHelper.shouldShowThinkingChips(
                 hasFocus = queryEt.hasFocus(),
                 text = queryEt.text
-            )
+            ) || isDeferModeInBubble
             if (shouldShow) {
                 if (!(thinkingChipRow.visibility == View.VISIBLE && thinkingChipRow.alpha == 1f)) {
                     thinkingChipRow.animate().cancel()
@@ -2402,6 +2569,8 @@ class FloatingBubbleService : Service() {
             btn.isClickable = true
             val targetState = when {
                 isCallingAi -> SendBtnState.CALLING_AI
+                isDeferModeInBubble && hasText -> SendBtnState.DEFER_HAS_TEXT
+                isDeferModeInBubble -> SendBtnState.DEFER_EMPTY
                 hasText -> SendBtnState.HAS_TEXT
                 else -> SendBtnState.EMPTY
             }
@@ -2417,6 +2586,18 @@ class FloatingBubbleService : Service() {
                     btn.background = sendBtnBgCallingAi
                     btn.contentDescription = if (isEn) "Stop" else "Dừng"
                 }
+                SendBtnState.DEFER_HAS_TEXT -> {
+                    btn.text = "⏳"
+                    btn.setTextColor(Color.parseColor("#0F172A"))
+                    btn.background = sendBtnBgDeferActive
+                    btn.contentDescription = if (isEn) "Queue for next shift" else "Gửi đợi ca sau"
+                }
+                SendBtnState.DEFER_EMPTY -> {
+                    btn.text = "⏳"
+                    btn.setTextColor(Color.parseColor("#FBBF24"))
+                    btn.background = sendBtnBgDeferIdle
+                    btn.contentDescription = if (isEn) "Queue for next shift" else "Gửi đợi ca sau"
+                }
                 SendBtnState.HAS_TEXT -> {
                     btn.text = if (isEn) "Send" else "Gửi"
                     btn.setTextColor(Color.parseColor("#0F172A"))
@@ -2430,6 +2611,10 @@ class FloatingBubbleService : Service() {
                     btn.contentDescription = btn.text
                 }
             }
+        }
+        onDeferModeToggled = {
+            updateSendBtnState(!queryEt.text.isNullOrBlank())
+            updateThinkingChipsVisibility?.invoke(false)
         }
 
         queryEt.addTextChangedListener(object : TextWatcher {
@@ -2928,11 +3113,13 @@ class FloatingBubbleService : Service() {
                                 override fun onReadyForSpeech(params: Bundle?) {}
                                 override fun onBeginningOfSpeech() {}
                                 override fun onRmsChanged(rmsdB: Float) {
+                                    if (activeSpeechRecognizer !== recognizer) return
                                     soundVisualizerView.setRmsDb(rmsdB)
                                 }
                                 override fun onBufferReceived(buffer: ByteArray?) {}
                                 override fun onEndOfSpeech() {}
                                 override fun onError(error: Int) {
+                                    if (activeSpeechRecognizer !== recognizer) return
                                     val message = when (error) {
                                         SpeechRecognizer.ERROR_NETWORK,
                                         SpeechRecognizer.ERROR_NETWORK_TIMEOUT -> if (isEn) "Network connection error during voice recognition" else "Lỗi kết nối mạng khi nhận diện giọng nói"
@@ -2946,6 +3133,7 @@ class FloatingBubbleService : Service() {
                                     cleanupVoiceSession(revertText = false, destroyRecognizer = true)
                                 }
                                 override fun onResults(results: Bundle?) {
+                                    if (activeSpeechRecognizer !== recognizer) return
                                     if (!isSlideCancelled) {
                                         val matches = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
                                         val text = matches?.firstOrNull()?.trim()
@@ -2961,6 +3149,7 @@ class FloatingBubbleService : Service() {
                                     activeSpeechRecognizer = null
                                 }
                                 override fun onPartialResults(partialResults: Bundle?) {
+                                    if (activeSpeechRecognizer !== recognizer) return
                                     if (!isSlideCancelled) {
                                         val matches = partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
                                         val text = matches?.firstOrNull()?.trim()
@@ -3056,9 +3245,35 @@ class FloatingBubbleService : Service() {
                             if (!isCallingAi) {
                                 val q = queryEt.text.toString().trim()
                                 if (q.isBlank()) {
+                                    if (isDeferModeInBubble) {
+                                        Toast.makeText(
+                                            this@FloatingBubbleService,
+                                            if (isEn) "Type or hold Send to speak a note to queue." else "Hãy nhập hoặc giữ nút Gửi để nói lời nhắc đợi ca.",
+                                            Toast.LENGTH_SHORT
+                                        ).show()
+                                    }
                                     return@setOnTouchListener true
                                 }
-                                executeAiCall(q)
+                                if (isDeferModeInBubble) {
+                                    val targetSession = prefs.getSelectedSession()
+                                    prefs.enqueueSessionPrompt(targetSession.id, q)
+                                    queryEt.setText("")
+                                    refreshQueuedHint?.invoke()
+                                    val sessionHours = if (!targetSession.isMain && targetSession.scheduledHours.isNotEmpty()) {
+                                        targetSession.scheduledHours
+                                    } else {
+                                        prefs.getScheduledHours()
+                                    }
+                                    val nextLabel = com.csorca.orcaaitu.worker.WorkScheduler.findNextScheduledTimeLabel(sessionHours)
+                                    val msg = if (nextLabel != null) {
+                                        if (isEn) "⏳ Queued for $nextLabel (${targetSession.name})" else "⏳ Đã lưu đợi ca $nextLabel (${targetSession.name})"
+                                    } else {
+                                        if (isEn) "⏳ Queued for next shift (${targetSession.name})" else "⏳ Đã lưu đợi ca sau (${targetSession.name})"
+                                    }
+                                    Toast.makeText(this@FloatingBubbleService, msg, Toast.LENGTH_SHORT).show()
+                                } else {
+                                    executeAiCall(q)
+                                }
                             }
                         }
                         FloatingBubbleVoiceHelper.TouchAction.IGNORE -> {
@@ -3119,7 +3334,8 @@ class FloatingBubbleService : Service() {
             quickActionBar = quickActionScroll,
             thinkingChipRow = thinkingChipRow,
             voiceVisualizerBubble = voiceVisualizerBubble,
-            soundVisualizerView = soundVisualizerView
+            soundVisualizerView = soundVisualizerView,
+            refreshQueuedHint = refreshQueuedHint
         )
     }
 
@@ -3216,12 +3432,13 @@ class FloatingBubbleService : Service() {
             val shouldShowChips = FloatingBubbleVoiceHelper.shouldShowThinkingChips(
                 hasFocus = shell.queryEt.hasFocus(),
                 text = shell.queryEt.text
-            )
+            ) || isDeferModeInBubble
             shell.thinkingChipRow?.visibility = if (shouldShowChips) View.VISIBLE else View.GONE
             shell.thinkingChipRow?.alpha = if (shouldShowChips) 1f else 0f
             shell.voiceVisualizerBubble?.visibility = View.GONE
             shell.voiceVisualizerBubble?.alpha = 0f
             shell.soundVisualizerView?.stopVisualizer()
+            shell.refreshQueuedHint?.invoke()
         }
 
         currentCardLayoutRef = cardLayout
@@ -3527,14 +3744,49 @@ class FloatingBubbleService : Service() {
         } else {
             UserPreferences.getInstance(this).setHasUnreadSummary(false)
             shell.queryEt.isEnabled = true
-            shell.queryEt.hint = if (isEn) "Ask AI or command..." else "Nhập lệnh hoặc câu hỏi..."
+            shell.queryEt.hint = when {
+                isDeferModeInBubble && isEn -> "Queue note for next shift..."
+                isDeferModeInBubble -> "Nhập lời nhắc gửi đợi ca..."
+                isEn -> "Ask AI or command..."
+                else -> "Nhập lệnh hoặc câu hỏi..."
+            }
             val hasText = shell.queryEt.text?.isNotBlank() == true
-            currentSendBtnState = if (hasText) SendBtnState.HAS_TEXT else SendBtnState.EMPTY
+            val targetBtnState = when {
+                isDeferModeInBubble && hasText -> SendBtnState.DEFER_HAS_TEXT
+                isDeferModeInBubble -> SendBtnState.DEFER_EMPTY
+                hasText -> SendBtnState.HAS_TEXT
+                else -> SendBtnState.EMPTY
+            }
+            currentSendBtnState = targetBtnState
             shell.sendBtn.setPadding(0, 0, 0, 0)
             shell.sendBtn.setCompoundDrawables(null, null, null, null)
-            shell.sendBtn.text = if (isEn) "Send" else "Gửi"
-            shell.sendBtn.setTextColor(if (hasText) Color.parseColor("#0F172A") else Color.parseColor("#94A3B8"))
-            shell.sendBtn.background = if (hasText) sendBtnBgActive else sendBtnBgInactive
+            when (targetBtnState) {
+                SendBtnState.DEFER_HAS_TEXT -> {
+                    shell.sendBtn.text = "⏳"
+                    shell.sendBtn.setTextColor(Color.parseColor("#0F172A"))
+                    shell.sendBtn.background = sendBtnBgDeferActive
+                    shell.sendBtn.contentDescription = if (isEn) "Queue for next shift" else "Gửi đợi ca sau"
+                }
+                SendBtnState.DEFER_EMPTY -> {
+                    shell.sendBtn.text = "⏳"
+                    shell.sendBtn.setTextColor(Color.parseColor("#FBBF24"))
+                    shell.sendBtn.background = sendBtnBgDeferIdle
+                    shell.sendBtn.contentDescription = if (isEn) "Queue for next shift" else "Gửi đợi ca sau"
+                }
+                SendBtnState.HAS_TEXT -> {
+                    shell.sendBtn.text = if (isEn) "Send" else "Gửi"
+                    shell.sendBtn.setTextColor(Color.parseColor("#0F172A"))
+                    shell.sendBtn.background = sendBtnBgActive
+                    shell.sendBtn.contentDescription = shell.sendBtn.text
+                }
+                SendBtnState.EMPTY,
+                SendBtnState.CALLING_AI -> {
+                    shell.sendBtn.text = if (isEn) "Send" else "Gửi"
+                    shell.sendBtn.setTextColor(Color.parseColor("#94A3B8"))
+                    shell.sendBtn.background = sendBtnBgInactive
+                    shell.sendBtn.contentDescription = shell.sendBtn.text
+                }
+            }
             shell.sendBtn.isClickable = true
 
             if (hasPendingAiErrorInShell) {

@@ -71,13 +71,7 @@ class SummaryWorker(
             database.notificationDao().deleteOldNotifications(cutoff24h)
             val notificationsIn24h = database.notificationDao().getNotificationsWithin24Hours(limit = 300)
 
-            if (notificationsIn24h.isEmpty()) {
-                Log.i(TAG, "Không có tin nhắn nào trong 24 giờ qua. Hoàn tất chu kỳ.")
-                rescheduleNextOccurrenceIfNeeded()
-                return Result.success()
-            }
-
-            Log.i(TAG, "Tìm thấy ${notificationsIn24h.size} tin nhắn trong 24h qua. Tiến hành tóm tắt tuần tự cho các phiên...")
+            Log.i(TAG, "Tìm thấy ${notificationsIn24h.size} tin nhắn trong 24h qua. Tiến hành tóm tắt tuần tự tất cả phiên định kỳ (bất kể có tin mới hay không)...")
 
             // 2. Load all sessions and order strictly for batch execution (Main session first, then by creation date)
             val allSessions = preferences.loadSessions()
@@ -98,22 +92,23 @@ class SummaryWorker(
                     continue
                 }
 
-                // Check if session has matching messages
                 val sessionMsgs = com.csorca.orcaaitu.domain.filter.SessionMessageFilter.filter(notificationsIn24h, session)
-                if (sessionMsgs.isEmpty()) {
-                    Log.i(TAG, "Phiên '${session.name}' không có tin nhắn phù hợp trong 24h qua. Bỏ qua.")
-                    continue
-                }
+                val queuedSnapshot = preferences.getQueuedPrompts(session.id)
+                val queuedInstruction = WorkScheduler.formatQueuedPromptsForInstruction(queuedSnapshot)
 
-                Log.i(TAG, "Bắt đầu tóm tắt tuần tự cho phiên '${session.name}' (${sessionMsgs.size} tin nhắn)...")
+                Log.i(TAG, "Bắt đầu tóm tắt tuần tự cho phiên '${session.name}' (${sessionMsgs.size} tin nhắn, ${queuedSnapshot.size} lời dặn chờ)...")
                 val result = com.csorca.orcaaitu.domain.LiveAiChatHelper.summarizeSession(
                     context = applicationContext,
                     session = session,
+                    userQueryOrInstruction = queuedInstruction,
                     nominalShiftTag = nominalShiftTag
                 )
 
                 if (result.isSuccess) {
                     anySessionSuccess = true
+                    if (queuedSnapshot.isNotEmpty()) {
+                        preferences.consumeQueuedPrompts(session.id, queuedSnapshot)
+                    }
                     val (cleanSummary, usedKeyConfig) = result.getOrThrow()
                     val modelInfo = "${usedKeyConfig.provider.displayName} • ${usedKeyConfig.modelName}"
 
@@ -196,6 +191,8 @@ class SummaryWorker(
                     Result.retry()
                 }
             }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (e: Exception) {
             Log.e(TAG, "Lỗi ngoại lệ trong SummaryWorker: ${e.message}. Số lần đã thử: $runAttemptCount.", e)
             if (runAttemptCount >= 2) {

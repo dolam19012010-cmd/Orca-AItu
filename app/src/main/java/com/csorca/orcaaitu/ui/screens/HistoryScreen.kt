@@ -126,7 +126,40 @@ import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+import android.Manifest
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Bundle
+import android.speech.RecognitionListener
+import android.speech.RecognizerIntent
+import android.speech.SpeechRecognizer
+import android.view.HapticFeedbackConstants
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.filled.Mic
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.ui.draw.scale
+import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.LocalViewConfiguration
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.content.ContextCompat
+import com.csorca.orcaaitu.service.FloatingBubbleVoiceHelper
+import com.csorca.orcaaitu.ui.components.SoundWaveVisualizerView
+import com.csorca.orcaaitu.ui.theme.AccentAmber
+import com.csorca.orcaaitu.worker.WorkScheduler
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import com.csorca.orcaaitu.ui.theme.AccentCyan
 import com.csorca.orcaaitu.ui.theme.AccentEmerald
 import com.csorca.orcaaitu.ui.theme.AccentRose
@@ -172,6 +205,22 @@ fun HistoryScreen() {
 
     val sessions by preferences.sessionsFlow.collectAsState()
     val selectedSessionId by preferences.selectedSessionIdFlow.collectAsState()
+    val queuedPromptsMap by preferences.queuedSessionPromptsFlow.collectAsState()
+    val scheduledHours by preferences.scheduledHoursFlow.collectAsState()
+    val activeSessionObj = remember(sessions, selectedSessionId) {
+        sessions.find { it.id == selectedSessionId } ?: preferences.getSelectedSession()
+    }
+    val activeQueuedPrompts = queuedPromptsMap[activeSessionObj.id].orEmpty()
+    val effectiveShiftHours = remember(activeSessionObj, scheduledHours) {
+        if (!activeSessionObj.isMain && activeSessionObj.scheduledHours.isNotEmpty()) {
+            activeSessionObj.scheduledHours
+        } else {
+            scheduledHours
+        }
+    }
+    val nextShiftLabel = remember(effectiveShiftHours, activeQueuedPrompts.size) {
+        WorkScheduler.findNextScheduledTimeLabel(effectiveShiftHours)
+    }
     val displayedSummaries = remember(shiftSummaries, selectedSessionId) {
         shiftSummaries.filter { item ->
             if (selectedSessionId == com.csorca.orcaaitu.data.preferences.SummarySessionConfig.MAIN_SESSION_ID) {
@@ -436,6 +485,10 @@ fun HistoryScreen() {
                     scope = scope,
                     isEn = isEn,
                     isRunning = inAppRunState.isRunning,
+                    activeSessionId = activeSessionObj.id,
+                    activeSessionName = activeSessionObj.name,
+                    queuedPrompts = activeQueuedPrompts,
+                    nextShiftLabel = nextShiftLabel,
                     onSubmitQuery = { query ->
                         val cleanQuery = query?.trim().orEmpty()
                         if (cleanQuery.isNotBlank()) {
@@ -682,20 +735,344 @@ private fun HistoryAiPromptCard(
     scope: CoroutineScope,
     isEn: Boolean,
     isRunning: Boolean,
+    activeSessionId: String,
+    activeSessionName: String,
+    queuedPrompts: List<String>,
+    nextShiftLabel: String?,
     onSubmitQuery: (String?) -> Unit,
     onStopRun: () -> Unit
 ) {
     val context = LocalContext.current
+    val view = LocalView.current
+    val density = LocalDensity.current
+    val viewConfiguration = LocalViewConfiguration.current
     val focusManager = LocalFocusManager.current
     val keyboardController = LocalSoftwareKeyboardController.current
     val thinkingLevel by preferences.assistantThinkingLevelFlow.collectAsState()
     var promptInput by rememberSaveable { mutableStateOf("") }
+    var isDeferMode by rememberSaveable { mutableStateOf(false) }
+    var showQueuedDialog by remember { mutableStateOf(false) }
+
+    var isRecordingVoice by remember { mutableStateOf(false) }
+    var isSlideCancelled by remember { mutableStateOf(false) }
+    var isButtonPressed by remember { mutableStateOf(false) }
+
+    val recognizerRef = remember { AtomicReference<SpeechRecognizer?>(null) }
+    val soundWaveRef = remember { AtomicReference<SoundWaveVisualizerView?>(null) }
+    val initialRecordedTextRef = remember { AtomicReference("") }
+    val voiceAwaitingResultRef = remember { AtomicBoolean(false) }
+    val safetyDestroyJobRef = remember { AtomicReference<Job?>(null) }
+
+    val currentIsEn by rememberUpdatedState(isEn)
+    val currentIsRunning by rememberUpdatedState(isRunning)
+    val currentActiveSessionId by rememberUpdatedState(activeSessionId)
+    val currentActiveSessionName by rememberUpdatedState(activeSessionName)
+    val currentNextShiftLabel by rememberUpdatedState(nextShiftLabel)
+    val currentPromptInput by rememberUpdatedState(promptInput)
+    val currentIsDeferMode by rememberUpdatedState(isDeferMode)
+    val currentIsSlideCancelled by rememberUpdatedState(isSlideCancelled)
+    val currentOnSubmitQuery by rememberUpdatedState(onSubmitQuery)
+    val currentOnStopRun by rememberUpdatedState(onStopRun)
+
+    fun cleanupVoiceSession(revertText: Boolean, destroyRecognizer: Boolean) {
+        isRecordingVoice = false
+        isButtonPressed = false
+        soundWaveRef.get()?.apply {
+            setCancelProgress(0f)
+            stopVisualizer()
+        }
+        if (revertText) {
+            voiceAwaitingResultRef.set(false)
+            promptInput = initialRecordedTextRef.get()
+        }
+        isSlideCancelled = false
+        if (destroyRecognizer) {
+            safetyDestroyJobRef.getAndSet(null)?.cancel()
+            voiceAwaitingResultRef.set(false)
+            recognizerRef.getAndSet(null)?.let { rec ->
+                try {
+                    rec.cancel()
+                    rec.destroy()
+                } catch (_: Exception) {}
+            }
+        } else {
+            recognizerRef.get()?.let { rec ->
+                try {
+                    rec.stopListening()
+                } catch (_: Exception) {}
+            }
+            safetyDestroyJobRef.getAndSet(null)?.cancel()
+            val timeoutJob = scope.launch {
+                delay(3500L)
+                voiceAwaitingResultRef.set(false)
+                recognizerRef.getAndSet(null)?.let { rec ->
+                    try {
+                        rec.cancel()
+                        rec.destroy()
+                    } catch (_: Exception) {}
+                }
+            }
+            safetyDestroyJobRef.set(timeoutJob)
+        }
+    }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            cleanupVoiceSession(revertText = false, destroyRecognizer = true)
+        }
+    }
+
+    LaunchedEffect(activeSessionId) {
+        if (isRecordingVoice || voiceAwaitingResultRef.get()) {
+            cleanupVoiceSession(revertText = true, destroyRecognizer = true)
+        }
+    }
+
+    val recordAudioPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        val msg = if (granted) {
+            if (currentIsEn) "Microphone permission granted. Hold Send to speak!"
+            else "Đã cấp quyền micro, hãy giữ nút Gửi để nói!"
+        } else {
+            if (currentIsEn) "Microphone permission is required for voice input."
+            else "Cần cấp quyền micro để nhập liệu bằng giọng nói."
+        }
+        Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+    }
+
+    fun startVoiceRecognitionSession(): Boolean {
+        if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            recordAudioPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+            return false
+        }
+        if (!SpeechRecognizer.isRecognitionAvailable(context)) {
+            Toast.makeText(
+                context,
+                if (currentIsEn) "Speech recognition service is unavailable on this device." else "Thiết bị chưa hỗ trợ nhận diện giọng nói.",
+                Toast.LENGTH_SHORT
+            ).show()
+            return false
+        }
+
+        view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+        initialRecordedTextRef.set(currentPromptInput)
+        isSlideCancelled = false
+        isRecordingVoice = true
+        voiceAwaitingResultRef.set(true)
+        soundWaveRef.get()?.apply {
+            setCancelProgress(0f)
+            startVisualizer()
+        }
+
+        return try {
+            safetyDestroyJobRef.getAndSet(null)?.cancel()
+            recognizerRef.getAndSet(null)?.let { prev ->
+                try {
+                    prev.cancel()
+                    prev.destroy()
+                } catch (_: Exception) {}
+            }
+
+            val recognizer = SpeechRecognizer.createSpeechRecognizer(context.applicationContext)
+            recognizerRef.set(recognizer)
+            recognizer.setRecognitionListener(object : RecognitionListener {
+                override fun onReadyForSpeech(params: Bundle?) {}
+                override fun onBeginningOfSpeech() {}
+                override fun onRmsChanged(rmsdB: Float) {
+                    if (recognizerRef.get() !== recognizer) return
+                    soundWaveRef.get()?.setRmsDb(rmsdB)
+                }
+                override fun onBufferReceived(buffer: ByteArray?) {}
+                override fun onEndOfSpeech() {}
+                override fun onError(error: Int) {
+                    if (recognizerRef.get() !== recognizer) return
+                    val message = when (error) {
+                        SpeechRecognizer.ERROR_NETWORK,
+                        SpeechRecognizer.ERROR_NETWORK_TIMEOUT -> if (currentIsEn) "Network connection error during voice recognition" else "Lỗi kết nối mạng khi nhận diện giọng nói"
+                        SpeechRecognizer.ERROR_AUDIO -> if (currentIsEn) "Microphone audio recording error" else "Lỗi ghi âm từ microphone"
+                        SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> if (currentIsEn) "Insufficient microphone permission" else "Chưa đủ quyền truy cập microphone"
+                        else -> null
+                    }
+                    if (message != null) {
+                        Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+                    }
+                    cleanupVoiceSession(revertText = false, destroyRecognizer = true)
+                }
+                override fun onResults(results: Bundle?) {
+                    if (recognizerRef.get() !== recognizer) return
+                    if (voiceAwaitingResultRef.get() && !currentIsSlideCancelled) {
+                        val matches = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
+                        val text = matches?.firstOrNull()?.trim()
+                        if (!text.isNullOrEmpty()) {
+                            promptInput = FloatingBubbleVoiceHelper.combineTranscribedText(
+                                initialRecordedTextRef.get(),
+                                text
+                            )
+                        }
+                    }
+                    voiceAwaitingResultRef.set(false)
+                    safetyDestroyJobRef.getAndSet(null)?.cancel()
+                    if (recognizerRef.compareAndSet(recognizer, null)) {
+                        try {
+                            recognizer.destroy()
+                        } catch (_: Exception) {}
+                    }
+                }
+                override fun onPartialResults(partialResults: Bundle?) {
+                    if (recognizerRef.get() !== recognizer) return
+                    if (voiceAwaitingResultRef.get() && !currentIsSlideCancelled) {
+                        val matches = partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
+                        val text = matches?.firstOrNull()?.trim()
+                        if (!text.isNullOrEmpty()) {
+                            promptInput = FloatingBubbleVoiceHelper.combineTranscribedText(
+                                initialRecordedTextRef.get(),
+                                text
+                            )
+                        }
+                    }
+                }
+                override fun onEvent(eventType: Int, params: Bundle?) {}
+            })
+
+            val speechIntent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                val langTag = if (currentIsEn) "en-US" else "vi-VN"
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE, langTag)
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, langTag)
+                putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
+                putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
+                putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, context.packageName)
+            }
+            recognizer.startListening(speechIntent)
+            true
+        } catch (_: Exception) {
+            cleanupVoiceSession(revertText = false, destroyRecognizer = true)
+            false
+        }
+    }
+
+    fun handleSubmitOrQueue() {
+        voiceAwaitingResultRef.set(false)
+        focusManager.clearFocus()
+        keyboardController?.hide()
+        if (currentIsRunning) {
+            currentOnStopRun()
+            return
+        }
+        val trimmed = currentPromptInput.trim()
+        if (currentIsDeferMode) {
+            if (trimmed.isBlank()) {
+                Toast.makeText(
+                    context,
+                    if (currentIsEn) "Type or hold Send to speak a note to queue." else "Hãy nhập hoặc giữ nút Gửi để nói lời nhắc đợi ca.",
+                    Toast.LENGTH_SHORT
+                ).show()
+                return
+            }
+            preferences.enqueueSessionPrompt(currentActiveSessionId, trimmed)
+            promptInput = ""
+            val shiftTag = currentNextShiftLabel ?: if (currentIsEn) "next shift" else "ca sau"
+            Toast.makeText(
+                context,
+                if (currentIsEn) "⏳ Queued for $shiftTag ($currentActiveSessionName)" else "⏳ Đã lưu đợi ca $shiftTag ($currentActiveSessionName)",
+                Toast.LENGTH_SHORT
+            ).show()
+        } else {
+            promptInput = ""
+            val queryToSend = trimmed.ifBlank {
+                if (currentIsEn) "Summarize recent key tasks and messages" else "Tóm tắt các tin nhắn quan trọng gần đây"
+            }
+            currentOnSubmitQuery(queryToSend)
+        }
+    }
+
+    if (showQueuedDialog) {
+        val shiftTitleTag = nextShiftLabel ?: if (isEn) "next shift" else "ca kế"
+        AlertDialog(
+            onDismissRequest = { showQueuedDialog = false },
+            containerColor = GlassSurfaceCard,
+            title = {
+                Text(
+                    text = if (isEn) "⏳ Queued ($shiftTitleTag)" else "⏳ Ghi chú đợi ($shiftTitleTag)",
+                    color = TextPrimaryDark,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.Bold
+                )
+            },
+            text = {
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier
+                        .heightIn(max = 260.dp)
+                        .verticalScroll(rememberScrollState())
+                ) {
+                    Text(
+                        text = if (isEn) {
+                            "Attached once to $activeSessionName on its next scheduled run:"
+                        } else {
+                            "Sẽ gửi kèm 1 lần cùng ca \"$activeSessionName\" vào giờ hẹn kế tiếp:"
+                        },
+                        color = TextSecondaryDark,
+                        fontSize = 12.sp
+                    )
+                    queuedPrompts.forEachIndexed { idx, item ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(GlassSurfaceInner, RoundedCornerShape(8.dp))
+                                .border(1.dp, AccentAmber.copy(alpha = 0.35f), RoundedCornerShape(8.dp))
+                                .padding(horizontal = 10.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                text = "${idx + 1}. $item",
+                                color = TextPrimaryDark,
+                                fontSize = 12.sp,
+                                modifier = Modifier.weight(1f)
+                            )
+                            IconButton(
+                                onClick = {
+                                    preferences.removeQueuedPrompt(activeSessionId, idx)
+                                    if (queuedPrompts.size <= 1) showQueuedDialog = false
+                                },
+                                modifier = Modifier.size(28.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Delete,
+                                    contentDescription = if (isEn) "Delete" else "Xóa",
+                                    tint = AccentRose,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showQueuedDialog = false }) {
+                    Text(if (isEn) "Close" else "Đóng", color = AccentCyan)
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = {
+                        preferences.clearQueuedPrompts(activeSessionId)
+                        showQueuedDialog = false
+                    }
+                ) {
+                    Text(if (isEn) "Clear all" else "Xóa hết", color = AccentRose)
+                }
+            }
+        )
+    }
 
     Card(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(16.dp),
         colors = CardDefaults.cardColors(containerColor = GlassSurfaceCard),
-        border = BorderStroke(1.dp, CardBorder)
+        border = BorderStroke(1.dp, if (isDeferMode) AccentAmber.copy(alpha = 0.45f) else CardBorder)
     ) {
         Column(
             modifier = Modifier
@@ -708,6 +1085,9 @@ private fun HistoryAiPromptCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Row(
+                    modifier = Modifier
+                        .weight(1f)
+                        .horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -734,50 +1114,156 @@ private fun HistoryAiPromptCard(
                     )
                 }
 
-                Surface(
-                    onClick = {
-                        if (!FloatingBubbleService.isOverlayPermissionGranted(context)) {
-                            Toast.makeText(
-                                context,
-                                if (isEn) "Please grant 'Display over other apps' permission to open the chat bubble." else "Vui lòng cấp quyền 'Hiển thị trên ứng dụng khác' để mở bong bóng chat.",
-                                Toast.LENGTH_LONG
-                            ).show()
-                            try {
-                                context.startActivity(FloatingBubbleService.getOverlayPermissionIntent(context))
-                            } catch (_: Throwable) {}
-                            return@Surface
-                        }
-                        scope.launch {
-                            val selectedId = preferences.getSelectedSessionId()
-                            val sessionRecord = database.summaryDao().getBestSummaryForSession(selectedId)
-                            val activeSession = preferences.getSelectedSession()
-                            val content = sessionRecord?.summaryContent?.ifBlank { null }
-                                ?: (if (isEn) "No summaries recorded yet for session ${activeSession.name}. Bubble is ready!" else "Chưa có bản tóm tắt nào cho ca ${activeSession.name}. Bong bóng đã sẵn sàng!")
-                            FloatingBubbleService.show(
-                                context = context,
-                                summaryContent = content,
-                                modelInfo = sessionRecord?.modelInfo ?: "${activeSession.iconEmoji} ${activeSession.name}",
-                                sessionId = selectedId
-                            )
-                            Toast.makeText(context, if (isEn) "Opened chat bubble (${activeSession.name})!" else "Đã mở bong bóng chat (${activeSession.name})!", Toast.LENGTH_SHORT).show()
-                        }
-                    },
-                    shape = RoundedCornerShape(12.dp),
-                    color = GlassSurfaceInner,
-                    border = BorderStroke(1.dp, GlassBorderSubtle),
-                    modifier = Modifier.height(26.dp)
+                Spacer(modifier = Modifier.width(6.dp))
+
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Box(
-                        contentAlignment = Alignment.Center,
-                        modifier = Modifier.padding(horizontal = 10.dp)
+                    Surface(
+                        onClick = { isDeferMode = !isDeferMode },
+                        shape = RoundedCornerShape(12.dp),
+                        color = if (isDeferMode) AccentAmber.copy(alpha = 0.22f) else GlassSurfaceInner,
+                        border = BorderStroke(1.dp, if (isDeferMode) AccentAmber else GlassBorderSubtle),
+                        modifier = Modifier.height(26.dp)
                     ) {
-                        Icon(
-                            imageVector = Icons.Default.ChatBubbleOutline,
-                            contentDescription = if (isEn) "Bubble" else "Bong bóng",
-                            modifier = Modifier.size(14.dp),
-                            tint = AccentCyan
-                        )
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier.padding(horizontal = 8.dp)
+                        ) {
+                            Text(
+                                text = "⏳",
+                                fontSize = 12.sp,
+                                color = if (isDeferMode) AccentAmber else TextSecondaryDark
+                            )
+                        }
                     }
+
+                    Surface(
+                        onClick = {
+                            if (!FloatingBubbleService.isOverlayPermissionGranted(context)) {
+                                Toast.makeText(
+                                    context,
+                                    if (isEn) "Please grant 'Display over other apps' permission to open the chat bubble." else "Vui lòng cấp quyền 'Hiển thị trên ứng dụng khác' để mở bong bóng chat.",
+                                    Toast.LENGTH_LONG
+                                ).show()
+                                try {
+                                    context.startActivity(FloatingBubbleService.getOverlayPermissionIntent(context))
+                                } catch (_: Throwable) {}
+                                return@Surface
+                            }
+                            scope.launch {
+                                val selectedId = preferences.getSelectedSessionId()
+                                val sessionRecord = database.summaryDao().getBestSummaryForSession(selectedId)
+                                val activeSession = preferences.getSelectedSession()
+                                val content = sessionRecord?.summaryContent?.ifBlank { null }
+                                    ?: (if (isEn) "No summaries recorded yet for session ${activeSession.name}. Bubble is ready!" else "Chưa có bản tóm tắt nào cho ca ${activeSession.name}. Bong bóng đã sẵn sàng!")
+                                FloatingBubbleService.show(
+                                    context = context,
+                                    summaryContent = content,
+                                    modelInfo = sessionRecord?.modelInfo ?: "${activeSession.iconEmoji} ${activeSession.name}",
+                                    sessionId = selectedId
+                                )
+                                Toast.makeText(context, if (isEn) "Opened chat bubble (${activeSession.name})!" else "Đã mở bong bóng chat (${activeSession.name})!", Toast.LENGTH_SHORT).show()
+                            }
+                        },
+                        shape = RoundedCornerShape(12.dp),
+                        color = GlassSurfaceInner,
+                        border = BorderStroke(1.dp, GlassBorderSubtle),
+                        modifier = Modifier.height(26.dp)
+                    ) {
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier.padding(horizontal = 9.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.ChatBubbleOutline,
+                                contentDescription = if (isEn) "Bubble" else "Bong bóng",
+                                modifier = Modifier.size(14.dp),
+                                tint = AccentCyan
+                            )
+                        }
+                    }
+                }
+            }
+
+            if (queuedPrompts.isNotEmpty()) {
+                Spacer(modifier = Modifier.height(8.dp))
+                val shiftTag = nextShiftLabel?.let {
+                    if (isEn) "Next $it" else "Đợi ca $it"
+                } ?: if (isEn) "Queued" else "Đợi ca"
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(AccentAmber.copy(alpha = 0.12f))
+                        .border(1.dp, AccentAmber.copy(alpha = 0.4f), RoundedCornerShape(10.dp))
+                        .clickable { showQueuedDialog = true }
+                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = "⏳ $shiftTag (${queuedPrompts.size}): ${queuedPrompts.last()}",
+                        color = AccentAmber,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Icon(
+                        imageVector = Icons.Default.Close,
+                        contentDescription = if (isEn) "Clear queued prompts" else "Xóa ghi chú đợi",
+                        tint = AccentAmber,
+                        modifier = Modifier
+                            .size(16.dp)
+                            .clickable { preferences.clearQueuedPrompts(activeSessionId) }
+                    )
+                }
+            }
+
+            AnimatedVisibility(visible = isRecordingVoice) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 8.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(Color(0xFF1E293B))
+                        .border(
+                            1.dp,
+                            if (isSlideCancelled) Color(0xFFF87171) else Color(0x4038BDF8),
+                            RoundedCornerShape(14.dp)
+                        )
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    AndroidView(
+                        factory = { ctx ->
+                            SoundWaveVisualizerView(ctx).also { wave ->
+                                soundWaveRef.set(wave)
+                                wave.startVisualizer()
+                            }
+                        },
+                        onRelease = { wave ->
+                            wave.stopVisualizer()
+                            soundWaveRef.compareAndSet(wave, null)
+                        },
+                        modifier = Modifier
+                            .width(120.dp)
+                            .height(22.dp)
+                    )
+                    Text(
+                        text = if (isSlideCancelled) {
+                            if (isEn) "Release to cancel" else "Thả để huỷ"
+                        } else {
+                            if (isEn) "‹ Slide left to cancel" else "‹ Trượt sang trái để huỷ"
+                        },
+                        color = if (isSlideCancelled) Color(0xFFF87171) else TextSecondaryDark,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Medium
+                    )
                 }
             }
 
@@ -789,11 +1275,19 @@ private fun HistoryAiPromptCard(
             ) {
                 OutlinedTextField(
                     value = promptInput,
-                    onValueChange = { promptInput = it },
+                    onValueChange = { newText ->
+                        voiceAwaitingResultRef.set(false)
+                        promptInput = newText
+                    },
                     modifier = Modifier.weight(1f),
                     placeholder = {
                         Text(
-                            text = if (isEn) "Ask AItu or give a command..." else "Hỏi AItu hoặc ra lệnh...",
+                            text = when {
+                                isDeferMode && isEn -> "Queue note for next scheduled shift..."
+                                isDeferMode -> "Nhập lời nhắc gửi đợi ca cố định..."
+                                isEn -> "Ask AItu or give a command..."
+                                else -> "Hỏi AItu hoặc ra lệnh..."
+                            },
                             fontSize = 13.sp,
                             color = TextMutedDark
                         )
@@ -801,11 +1295,11 @@ private fun HistoryAiPromptCard(
                     colors = OutlinedTextFieldDefaults.colors(
                         focusedContainerColor = GlassSurfaceInner,
                         unfocusedContainerColor = GlassSurfaceInner,
-                        focusedBorderColor = AccentCyan,
-                        unfocusedBorderColor = GlassBorderSubtle,
+                        focusedBorderColor = if (isDeferMode) AccentAmber else AccentCyan,
+                        unfocusedBorderColor = if (isDeferMode) AccentAmber.copy(alpha = 0.45f) else GlassBorderSubtle,
                         focusedTextColor = TextPrimaryDark,
                         unfocusedTextColor = TextPrimaryDark,
-                        cursorColor = AccentCyan
+                        cursorColor = if (isDeferMode) AccentAmber else AccentCyan
                     ),
                     shape = RoundedCornerShape(20.dp),
                     singleLine = true,
@@ -813,12 +1307,8 @@ private fun HistoryAiPromptCard(
                     keyboardActions = KeyboardActions(
                         onSend = {
                             if (isRunning) return@KeyboardActions
-                            val trimmed = promptInput.trim()
-                            if (trimmed.isNotBlank()) {
-                                promptInput = ""
-                                focusManager.clearFocus()
-                                keyboardController?.hide()
-                                onSubmitQuery(trimmed)
+                            if (promptInput.isNotBlank()) {
+                                handleSubmitOrQueue()
                             }
                         }
                     )
@@ -826,56 +1316,182 @@ private fun HistoryAiPromptCard(
 
                 Spacer(modifier = Modifier.width(8.dp))
 
-                IconButton(
-                    onClick = {
-                        focusManager.clearFocus()
-                        keyboardController?.hide()
-                        if (isRunning) {
-                            onStopRun()
-                        } else {
-                            val trimmed = promptInput.trim()
-                            promptInput = ""
-                            val queryToSend = trimmed.ifBlank {
-                                if (isEn) "Summarize recent key tasks and messages" else "Tóm tắt các tin nhắn quan trọng gần đây"
-                            }
-                            onSubmitQuery(queryToSend)
-                        }
-                    },
+                val buttonScale = when {
+                    isRecordingVoice -> 1.15f
+                    isButtonPressed -> 0.94f
+                    else -> 1f
+                }
+
+                Box(
+                    contentAlignment = Alignment.Center,
                     modifier = Modifier
                         .size(42.dp)
-                        .clip(CircleShape)
-                        .background(
-                            when {
-                                isRunning -> Color(0xFF2B1E24)
-                                promptInput.isNotBlank() -> PrimaryIndigo
-                                else -> GlassSurfaceInner
+                        .pointerInput(Unit) {
+                            awaitEachGesture {
+                                val down = awaitFirstDown(requireUnconsumed = false)
+                                down.consume()
+                                val downX = down.position.x
+                                val downY = down.position.y
+                                val touchSlopPx = viewConfiguration.touchSlop
+                                val cancelThresholdPx = with(density) {
+                                    FloatingBubbleVoiceHelper.CANCEL_THRESHOLD_DP.dp.toPx()
+                                }
+
+                                var isHoldTriggered = false
+                                var isSlopExceeded = false
+                                var hasCrossedThreshold = false
+                                var gestureSlideCancelled = false
+                                isButtonPressed = true
+
+                                val holdJob = if (!currentIsRunning) {
+                                    scope.launch {
+                                        delay(FloatingBubbleVoiceHelper.HOLD_THRESHOLD_MS)
+                                        if (!isSlopExceeded) {
+                                            val started = startVoiceRecognitionSession()
+                                            if (started) {
+                                                isHoldTriggered = true
+                                            } else {
+                                                isSlopExceeded = true
+                                                isButtonPressed = false
+                                            }
+                                        }
+                                    }
+                                } else null
+
+                                var gestureFinishedCleanly = false
+                                try {
+                                    while (true) {
+                                        val event = awaitPointerEvent()
+                                        val change = event.changes.firstOrNull { it.id == down.id }
+                                            ?: event.changes.firstOrNull()
+                                        if (change == null || !change.pressed) {
+                                            gestureFinishedCleanly = change != null &&
+                                                !change.isConsumed &&
+                                                change.changedToUpIgnoreConsumed()
+                                            break
+                                        }
+
+                                        if (!isHoldTriggered) {
+                                            val dx = kotlin.math.abs(change.position.x - downX)
+                                            val dy = kotlin.math.abs(change.position.y - downY)
+                                            if (dx > touchSlopPx || dy > touchSlopPx) {
+                                                isSlopExceeded = true
+                                                holdJob?.cancel()
+                                                isButtonPressed = false
+                                            }
+                                        } else {
+                                            change.consume()
+                                            val progress = FloatingBubbleVoiceHelper.calculateCancelProgress(
+                                                downX = downX,
+                                                currentX = change.position.x,
+                                                thresholdPx = cancelThresholdPx
+                                            )
+                                            soundWaveRef.get()?.setCancelProgress(progress)
+                                            val isExceeded = FloatingBubbleVoiceHelper.isCancelThresholdExceeded(
+                                                downX = downX,
+                                                currentX = change.position.x,
+                                                thresholdPx = cancelThresholdPx
+                                            )
+                                            if (FloatingBubbleVoiceHelper.didCrossCancelThreshold(hasCrossedThreshold, isExceeded)) {
+                                                hasCrossedThreshold = true
+                                                gestureSlideCancelled = true
+                                                isSlideCancelled = true
+                                                view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                                            } else if (FloatingBubbleVoiceHelper.didRevertFromCancel(hasCrossedThreshold, isExceeded)) {
+                                                hasCrossedThreshold = false
+                                                gestureSlideCancelled = false
+                                                isSlideCancelled = false
+                                            }
+                                        }
+                                    }
+                                } finally {
+                                    holdJob?.cancel()
+                                    isButtonPressed = false
+                                    if (!gestureFinishedCleanly && isHoldTriggered) {
+                                        cleanupVoiceSession(revertText = true, destroyRecognizer = true)
+                                    }
+                                }
+
+                                if (gestureFinishedCleanly) {
+                                    val action = FloatingBubbleVoiceHelper.resolveTouchAction(
+                                        isHoldTriggered = isHoldTriggered,
+                                        isSlideCancelled = gestureSlideCancelled,
+                                        isSlopExceeded = isSlopExceeded
+                                    )
+                                    when (action) {
+                                        FloatingBubbleVoiceHelper.TouchAction.TAP -> {
+                                            handleSubmitOrQueue()
+                                        }
+                                        FloatingBubbleVoiceHelper.TouchAction.HOLD_RELEASE_CANCEL -> {
+                                            view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                                            cleanupVoiceSession(revertText = true, destroyRecognizer = true)
+                                        }
+                                        FloatingBubbleVoiceHelper.TouchAction.HOLD_RELEASE_COMMIT -> {
+                                            cleanupVoiceSession(revertText = false, destroyRecognizer = false)
+                                        }
+                                        FloatingBubbleVoiceHelper.TouchAction.HOLD_START,
+                                        FloatingBubbleVoiceHelper.TouchAction.IGNORE -> Unit
+                                    }
+                                }
                             }
-                        )
-                        .border(
-                            1.dp,
-                            when {
-                                isRunning -> AccentRose.copy(alpha = 0.65f)
-                                promptInput.isNotBlank() -> AccentCyan
-                                else -> GlassBorderSubtle
-                            },
-                            CircleShape
-                        )
+                        }
                 ) {
-                    Icon(
-                        imageVector = if (isRunning) Icons.Default.Stop else Icons.AutoMirrored.Filled.Send,
-                        contentDescription = when {
-                            isRunning && isEn -> "Stop"
-                            isRunning -> "Dừng"
-                            isEn -> "Send"
-                            else -> "Gửi"
-                        },
-                        tint = when {
-                            isRunning -> AccentRose
-                            promptInput.isNotBlank() -> BackgroundDark
-                            else -> TextSecondaryDark
-                        },
-                        modifier = Modifier.size(18.dp)
-                    )
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .scale(buttonScale)
+                            .clip(CircleShape)
+                            .background(
+                                when {
+                                    isRecordingVoice && isSlideCancelled -> Color(0xFF451A1E)
+                                    isRecordingVoice -> Color(0xFF164E63)
+                                    isRunning -> Color(0xFF2B1E24)
+                                    isDeferMode && promptInput.isNotBlank() -> AccentAmber
+                                    isDeferMode -> Color(0xFF2A2112)
+                                    promptInput.isNotBlank() -> PrimaryIndigo
+                                    else -> GlassSurfaceInner
+                                }
+                            )
+                            .border(
+                                1.dp,
+                                when {
+                                    isRecordingVoice && isSlideCancelled -> Color(0xFFF87171)
+                                    isRecordingVoice -> AccentCyan
+                                    isRunning -> AccentRose.copy(alpha = 0.65f)
+                                    isDeferMode -> AccentAmber
+                                    promptInput.isNotBlank() -> AccentCyan
+                                    else -> GlassBorderSubtle
+                                },
+                                CircleShape
+                            )
+                    ) {
+                        when {
+                            isRecordingVoice -> Icon(
+                                imageVector = Icons.Default.Mic,
+                                contentDescription = if (isEn) "Recording" else "Đang ghi âm",
+                                tint = if (isSlideCancelled) Color(0xFFF87171) else AccentCyan,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            isRunning -> Icon(
+                                imageVector = Icons.Default.Stop,
+                                contentDescription = if (isEn) "Stop" else "Dừng",
+                                tint = AccentRose,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            isDeferMode -> Text(
+                                text = "⏳",
+                                fontSize = 15.sp,
+                                color = if (promptInput.isNotBlank()) BackgroundDark else AccentAmber
+                            )
+                            else -> Icon(
+                                imageVector = Icons.AutoMirrored.Filled.Send,
+                                contentDescription = if (isEn) "Send" else "Gửi",
+                                tint = if (promptInput.isNotBlank()) BackgroundDark else TextSecondaryDark,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
                 }
             }
         }

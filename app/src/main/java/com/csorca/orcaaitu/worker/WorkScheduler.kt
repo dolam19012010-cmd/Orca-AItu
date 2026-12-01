@@ -31,6 +31,51 @@ object WorkScheduler {
     fun getWorkName(hour: Int, minute: Int): String = "Aitu_Summary_${hour}h${minute}"
     fun getTag(hour: Int, minute: Int): String = "Aitu_Summary_Tag_${hour}h${minute}"
 
+    fun formatQueuedPromptsForInstruction(prompts: List<String>): String? {
+        val clean = prompts.map { it.trim() }.filter { it.isNotBlank() }
+        if (clean.isEmpty()) return null
+        if (clean.size == 1) return clean.first()
+        return clean.mapIndexed { idx, item -> "${idx + 1}. $item" }.joinToString("\n")
+    }
+
+    fun findNextScheduledTimeLabel(hours: List<String>, nowMillis: Long = System.currentTimeMillis()): String? {
+        var bestDelay = Long.MAX_VALUE
+        var bestLabel: String? = null
+        for (raw in hours) {
+            val parts = raw.trim().split(":")
+            if (parts.size != 2) continue
+            val hour = parts[0].toIntOrNull() ?: continue
+            val minute = parts[1].toIntOrNull() ?: continue
+            if (hour !in 0..23 || minute !in 0..59) continue
+            val delay = calculateInitialDelay(hour, minute, nowMillis)
+            if (delay < bestDelay) {
+                bestDelay = delay
+                bestLabel = formatShiftTime(hour, minute)
+            }
+        }
+        return bestLabel
+    }
+
+    fun consumeLeadingSnapshot(current: List<String>, consumedSnapshot: List<String>): List<String> {
+        if (current.isEmpty() || consumedSnapshot.isEmpty()) return current
+        for (startOffset in consumedSnapshot.indices) {
+            val suffixSize = consumedSnapshot.size - startOffset
+            if (suffixSize <= current.size) {
+                var allMatch = true
+                for (i in 0 until suffixSize) {
+                    if (current[i] != consumedSnapshot[startOffset + i]) {
+                        allMatch = false
+                        break
+                    }
+                }
+                if (allMatch) {
+                    return current.drop(suffixSize)
+                }
+            }
+        }
+        return current
+    }
+
     /**
      * Calculates delay in milliseconds from [nowMillis] to the next occurrence of [targetHour]:[targetMinute]:00.000.
      * Guaranteed to anchor to exact wall-clock seconds, eliminating cumulative drift.

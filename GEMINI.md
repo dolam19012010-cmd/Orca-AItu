@@ -84,3 +84,22 @@ Every proposal or completion report from any agent must explicitly include:
 Áp dụng cho tính năng lớn, refactor core AI pipeline hoặc thay đổi Room DB schema:
 - Triển khai đầy đủ swarm đa đặc vụ: Lead Orchestrator, Deep Explorers, Specialized Planners, Parallel Implementers, và Empirical Challengers.
 - Bắt buộc thẩm định kiến trúc nhiều tầng và stress-test thực nghiệm trước khi đưa vào Delivery Gate.
+
+---
+
+## VII. Domain Ownership & 3-Tier Agent Hierarchy
+
+Mọi thay đổi đa phân hệ phải tuân thủ sơ đồ phân quyền 3 cấp:
+
+- **Cấp 1 — Chief Architect & Gatekeeper:** Điều phối kiến trúc, phân việc theo đúng phân hệ, phân xử xung đột, giữ cổng `Delivery Gate`. Không tự ý bỏ qua quyền duyệt của Domain Owner.
+- **Cấp 2 — 6 Domain Owners (nắm quyền sở hữu tệp & quyền `VETO` khi có tác động chéo):**
+  1. **Notification & Chat-Jump Owner:** `NotificationMonitorService`, `NotificationFilter`, `ChatIntentManager`.
+  2. **AI Pipeline & Cloud Proxy Owner:** `LiveAiChatHelper`, `SequentialAiQueue`, `StreamingAiClient`, `ManagedProxyClient`, `Round1Router`, `GeminiPromptBuilder`, `DataLifecycleWorker`, `orca-api-proxy`.
+  3. **Scheduler & Deferred-Queue Owner:** `WorkScheduler`, `SummaryWorker`, và quản lý lịch/phiên/hàng đợi lời dặn trong `UserPreferences`.
+  4. **Bubble Overlay & Voice Owner:** `FloatingBubbleService`, `BubbleTaskBoardController`, `FloatingBubbleVoiceHelper`, `SoundWaveVisualizerView`.
+  5. **In-App UI & Notes Owner:** `MainActivity`, `HistoryScreen`, `NotesScreen`, `SettingsScreen`, `SettingsAiSections`, `SettingsSystemSections`, `AssistantChatSheet`, `SharedNoteRepository`.
+  6. **Storage, Alarm & Backup Owner:** `AppDatabase`, `*Dao.kt`, `*Entity.kt`, `SystemAlarmHelper`, `BackupManager`.
+- **Cấp 3 — QA & Adversarial Verification:**
+  - **Build & Test Runner:** Độc quyền thực thi Gradle (`testDebugUnitTest`, `assembleDebug`, `assembleRelease`).
+  - **Adversarial Challengers:** Kiểm chứng chéo bằng *Luật Chứng minh phản bác*; có quyền đánh `FAIL` chặn Delivery Gate.
+- **Luật đụng chéo (Cross-Domain Handshake):** Trước khi sửa tệp hoặc hợp đồng API thuộc Domain Owner khác, bắt buộc hỏi rõ tác động, thảo luận edge-case và được Owner đó xác nhận đồng ý (hoặc thẩm định qua Reviewer đại diện phân hệ đó).

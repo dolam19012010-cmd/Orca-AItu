@@ -412,7 +412,7 @@ object LiveAiChatHelper {
                 userQueryOrInstruction.trim() == "Tóm tắt các tin nhắn quan trọng gần đây" ||
                 SessionSummaryIntentDetector.detect(userQueryOrInstruction, listOf(session), session).isSummaryRequest
 
-        if (sessionNotifications.isEmpty() && isPureSummaryRequest && rawPreviousSummary.isBlank()) {
+        if (sessionNotifications.isEmpty() && isPureSummaryRequest && rawPreviousSummary.isBlank() && nominalShiftTag.isNullOrBlank()) {
             val detail = if (allNotifications.isEmpty()) {
                 "Chưa có tin nhắn nào được ghi nhận trong 24 giờ qua. Vui lòng kiểm tra quyền Đọc Thông Báo trong Cài đặt."
             } else {
