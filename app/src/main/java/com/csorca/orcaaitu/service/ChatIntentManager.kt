@@ -56,6 +56,7 @@ class ChatTargetLruCache(
     private val secondaryIndex = HashMap<String, String>()
 
     fun put(target: CachedChatTarget) = synchronized(lock) {
+        if (target.refId.isBlank() || target.normalizedRoomKey.isBlank()) return
         purgeExpiredLocked(target.cachedAtMs)
         primaryMap[target.refId] = target
         secondaryIndex["${target.packageName}|${target.normalizedRoomKey}"] = target.refId
@@ -73,23 +74,38 @@ class ChatTargetLruCache(
     }
 
     fun getBySecondary(packageName: String, normalizedRoomKey: String, nowMs: Long = System.currentTimeMillis()): CachedChatTarget? = synchronized(lock) {
+        if (normalizedRoomKey.isBlank()) return null
         val refId = secondaryIndex["$packageName|$normalizedRoomKey"] ?: return null
         return get(refId, nowMs)
     }
 
     fun findBestMatch(packageName: String, normalizedKey: String, nowMs: Long = System.currentTimeMillis()): CachedChatTarget? = synchronized(lock) {
+        if (normalizedKey.isBlank() || normalizedKey in ChatIntentManager.GENERIC_ROOM_KEYS) return null
         val exact = getBySecondary(packageName, normalizedKey, nowMs)
         if (exact != null) return exact
 
         purgeExpiredLocked(nowMs)
-        val matched = primaryMap.values.filter { it.packageName == packageName }
-            .filter {
-                normalizedKey.isNotBlank() && (it.normalizedRoomKey.contains(normalizedKey) || normalizedKey.contains(it.normalizedRoomKey))
-            }
-            .maxByOrNull { it.cachedAtMs }
-        if (matched != null) return matched
+        val queryTokens = normalizedKey.split(' ').filter { it.isNotBlank() }
+        if (queryTokens.isEmpty()) return null
 
-        return primaryMap.values.filter { it.packageName == packageName }.maxByOrNull { it.cachedAtMs }
+        val candidates = primaryMap.values
+            .asSequence()
+            .filter {
+                it.packageName == packageName &&
+                    it.normalizedRoomKey.isNotBlank() &&
+                    it.normalizedRoomKey !in ChatIntentManager.GENERIC_ROOM_KEYS &&
+                    ChatIntentManager.isSafePartialRoomMatch(it.normalizedRoomKey, normalizedKey)
+            }
+            .toList()
+
+        if (candidates.isEmpty()) return null
+        if (queryTokens.size == 1 && candidates.map { it.normalizedRoomKey }.distinct().size > 1) {
+            return null
+        }
+        return candidates.maxWithOrNull(
+            compareBy<CachedChatTarget> { -kotlin.math.abs(it.normalizedRoomKey.length - normalizedKey.length) }
+                .thenBy { it.cachedAtMs }
+        )
     }
 
     fun remove(refId: String): CachedChatTarget? = synchronized(lock) {
@@ -152,9 +168,22 @@ object ChatIntentManager {
     // Legacy fallback cache
     private val intentCache = ConcurrentHashMap<String, CachedChatIntent>()
 
+    internal val GENERIC_ROOM_KEYS = setOf(
+        "zalo", "telegram", "messenger", "facebook",
+        "đoạn chat", "tin nhắn", "tin nhắn mới", "chat", "chats",
+        "message", "messages", "new message", "new messages", "người gửi ẩn danh"
+    )
+
+    private val ZALO_KEYWORD_REGEX = Regex("""\bzalo\b""")
+    private val TELE_KEYWORD_REGEX = Regex("""\b(telegram|tele)\b""")
+    private val MESSENGER_KEYWORD_REGEX = Regex("""\b(messenger|facebook|mess)\b""")
+    private val APP_PREFIX_REGEX = Regex("""^(zalo|telegram|messenger|facebook)\s*[-–—|:]\s*(.+)$""", RegexOption.IGNORE_CASE)
     private val SENDER_PAREN_GROUP_REGEX = Regex("""^(.+?)\s*\((.+?)\)$""")
     private val GROUP_ARROW_SENDER_REGEX = Regex("""^(.+?)\s*>\s*(.+)$""")
-    private val COUNT_IN_PAREN_REGEX = Regex("""\(\d+(\s*(tin nhắn|messages|msgs))?\)""", RegexOption.IGNORE_CASE)
+    private val COUNT_IN_PAREN_REGEX = Regex(
+        """\(\d+(\s*(tin nhắn(\s*mới)?|tin\s*mới|new\s*messages?|messages?|msgs?|unread))?\)""",
+        RegexOption.IGNORE_CASE
+    )
     private val NON_WORD_SPACE_REGEX = Regex("""[^\p{L}\p{N}\s]""")
     private val MULTI_SPACE_REGEX = Regex("""\s+""")
 
@@ -162,26 +191,47 @@ object ChatIntentManager {
         var title = rawTitle.trim()
         if (title.isBlank()) return ""
 
+        // 0. Unwrap explicit "App - Room" or "App: Room" prefixes when prefixed by app name
+        val appPrefixMatch = APP_PREFIX_REGEX.find(title)
+        if (appPrefixMatch != null) {
+            val remainder = appPrefixMatch.groupValues[2].trim()
+            if (remainder.isNotBlank()) {
+                title = remainder
+            }
+        }
+
         // 1. Strip message count pattern like "(2 tin nhắn)", "(3 msgs)", or "(4)"
         title = COUNT_IN_PAREN_REGEX.replace(title, "").trim()
 
-        // 2. Extract group title if formatted as "Speaker (Group Name)"
+        // 2. Extract group title if formatted as "Speaker (Group Name)", keeping Speaker when suffix is just an app/generic label
         val parenMatch = SENDER_PAREN_GROUP_REGEX.find(title)
         if (parenMatch != null) {
+            val speaker = parenMatch.groupValues[1].trim()
             val group = parenMatch.groupValues[2].trim()
-            if (group.isNotBlank()) {
+            if (group.isNotBlank() && normalizeText(group) !in GENERIC_ROOM_KEYS) {
                 title = group
+            } else if (speaker.isNotBlank()) {
+                title = speaker
             }
         } else {
-            // 3. Extract group title if formatted as "Group Name > Speaker"
+            // 3. Extract group title if formatted as "Group Name > Speaker" or "Group Name: Speaker"
             val arrowMatch = GROUP_ARROW_SENDER_REGEX.find(title)
             if (arrowMatch != null) {
                 val group = arrowMatch.groupValues[1].trim()
-                if (group.isNotBlank()) {
+                val speaker = arrowMatch.groupValues[2].trim()
+                if (group.isNotBlank() && normalizeText(group) !in GENERIC_ROOM_KEYS) {
                     title = group
+                } else if (speaker.isNotBlank()) {
+                    title = speaker
                 }
             } else if (title.contains(":")) {
-                title = title.substringBefore(":").trim()
+                val beforeColon = title.substringBefore(":").trim()
+                val afterColon = title.substringAfter(":").trim()
+                title = if (normalizeText(beforeColon) in GENERIC_ROOM_KEYS && afterColon.isNotBlank()) {
+                    afterColon
+                } else {
+                    beforeColon
+                }
             }
         }
 
@@ -211,8 +261,9 @@ object ChatIntentManager {
         rawTitle: String,
         pendingIntent: PendingIntent?
     ) {
-        if (packageName !in ALLOWED_CHAT_PACKAGES || pendingIntent == null) return
+        if (packageName !in ALLOWED_CHAT_PACKAGES || pendingIntent == null || rawTitle.isBlank()) return
         val normalizedKey = normalizeRoomKey(rawTitle)
+        if (normalizedKey.isBlank() || normalizedKey in GENERIC_ROOM_KEYS) return
         val refId = generateChatRefId(packageName, normalizedKey)
         val target = CachedChatTarget(
             refId = refId,
@@ -231,8 +282,10 @@ object ChatIntentManager {
         pendingIntent: PendingIntent?,
         extractedPhoneOrUsername: String? = null
     ) {
-        if (packageName !in ALLOWED_CHAT_PACKAGES || pendingIntent == null) return
+        if (packageName !in ALLOWED_CHAT_PACKAGES || pendingIntent == null || senderTitle.isBlank()) return
         val cleanSender = normalizeText(senderTitle)
+        val normalizedRoom = normalizeRoomKey(senderTitle)
+        if (cleanSender.isBlank() || normalizedRoom.isBlank() || normalizedRoom in GENERIC_ROOM_KEYS) return
         val key = buildKey(packageName, cleanSender)
         intentCache[key] = CachedChatIntent(
             packageName = packageName,
@@ -256,35 +309,10 @@ object ChatIntentManager {
 
     fun findBestMatchingIntent(sourceText: String, taskTitle: String): CachedChatIntent? {
         cleanExpiredCache()
-        val cleanSource = normalizeText(sourceText)
-        val cleanTitle = normalizeText(taskTitle)
-        val allowedCached = intentCache.values.filter { it.packageName in ALLOWED_CHAT_PACKAGES }
-
-        for (cached in allowedCached) {
-            val cachedSender = normalizeText(cached.senderTitle)
-            if (cleanSource.isNotBlank() && (cleanSource.contains(cachedSender) || cachedSender.contains(cleanSource))) {
-                return cached
-            }
-            if (cleanTitle.contains(cachedSender)) {
-                return cached
-            }
-        }
-
-        val targetPackage = when {
-            cleanSource.contains("zalo") -> "com.zing.zalo"
-            cleanSource.contains("telegram") -> "org.telegram.messenger"
-            cleanSource.contains("messenger") || cleanSource.contains("facebook") -> "com.facebook.orca"
-            else -> null
-        }
-
-        if (targetPackage != null) {
-            val matchByPackage = allowedCached
-                .filter { it.packageName == targetPackage }
-                .maxByOrNull { it.timestamp }
-            if (matchByPackage != null) return matchByPackage
-        }
-
-        return allowedCached.maxByOrNull { it.timestamp }
+        val allowedCached = intentCache.values
+            .filter { it.packageName in ALLOWED_CHAT_PACKAGES }
+            .sortedByDescending { it.timestamp }
+        return findMatchingCachedIntent(sourceText, taskTitle, allowedCached)
     }
 
     fun resolveTargetPackage(sourceText: String, taskTitle: String, chatRefId: String? = null): String {
@@ -296,40 +324,103 @@ object ChatIntentManager {
             }
         }
 
+        cleanExpiredCache()
         val cleanSource = normalizeText(sourceText)
         val cleanTitle = normalizeText(taskTitle)
 
         when {
-            cleanSource.contains("zalo") -> return "com.zing.zalo"
-            cleanSource.contains("telegram") || cleanSource.contains("tele") -> return "org.telegram.messenger"
-            cleanSource.contains("messenger") || cleanSource.contains("facebook") || cleanSource.contains("mess") -> return "com.facebook.orca"
+            ZALO_KEYWORD_REGEX.containsMatchIn(cleanSource) -> return "com.zing.zalo"
+            TELE_KEYWORD_REGEX.containsMatchIn(cleanSource) -> return "org.telegram.messenger"
+            MESSENGER_KEYWORD_REGEX.containsMatchIn(cleanSource) -> return "com.facebook.orca"
         }
 
-        val allowedCached = intentCache.values.filter { it.packageName in ALLOWED_CHAT_PACKAGES }
-        for (cached in allowedCached) {
-            val cachedSender = normalizeText(cached.senderTitle)
-            if (cachedSender.isNotBlank()) {
-                if (cleanSource.contains(cachedSender) || cachedSender.contains(cleanSource)) {
-                    return cached.packageName
-                }
-                if (cleanTitle.contains(cachedSender)) {
-                    return cached.packageName
-                }
-            }
-        }
+        val allowedCached = intentCache.values
+            .filter { it.packageName in ALLOWED_CHAT_PACKAGES }
+            .sortedByDescending { it.timestamp }
+        findMatchingCachedIntent(sourceText, taskTitle, allowedCached)?.let { return it.packageName }
 
         when {
-            cleanTitle.contains("zalo") -> return "com.zing.zalo"
-            cleanTitle.contains("telegram") || cleanTitle.contains("tele") -> return "org.telegram.messenger"
-            cleanTitle.contains("messenger") || cleanTitle.contains("mess") -> return "com.facebook.orca"
+            ZALO_KEYWORD_REGEX.containsMatchIn(cleanTitle) -> return "com.zing.zalo"
+            TELE_KEYWORD_REGEX.containsMatchIn(cleanTitle) -> return "org.telegram.messenger"
+            MESSENGER_KEYWORD_REGEX.containsMatchIn(cleanTitle) -> return "com.facebook.orca"
         }
 
-        val latest = allowedCached.maxByOrNull { it.timestamp }
+        val latest = allowedCached.firstOrNull()
         if (latest != null) {
             return latest.packageName
         }
 
         return "com.zing.zalo"
+    }
+
+    private fun findMatchingCachedIntent(
+        sourceText: String,
+        taskTitle: String,
+        allowedCached: List<CachedChatIntent>
+    ): CachedChatIntent? {
+        val cleanSource = normalizeText(sourceText)
+        val cleanTitle = normalizeText(taskTitle)
+        val sourceRoom = normalizeRoomKey(sourceText)
+        val titleRoom = normalizeRoomKey(taskTitle)
+
+        val validEntries = allowedCached.filter {
+            val room = normalizeRoomKey(it.senderTitle)
+            normalizeText(it.senderTitle).isNotBlank() && room.isNotBlank() && room !in GENERIC_ROOM_KEYS
+        }
+
+        // 1. Exact source/room match first
+        if (cleanSource.isNotBlank()) {
+            validEntries.firstOrNull { cached ->
+                normalizeText(cached.senderTitle) == cleanSource ||
+                    (sourceRoom.isNotBlank() && normalizeRoomKey(cached.senderTitle) == sourceRoom)
+            }?.let { return it }
+
+            // 2. Safe token-boundary match on source (with ambiguity protection)
+            val sourceMatches = validEntries.filter {
+                isSafePartialRoomMatch(normalizeRoomKey(it.senderTitle), sourceRoom)
+            }
+            pickUnambiguousIntentMatch(sourceMatches, sourceRoom)?.let { return it }
+        }
+
+        // 3. Safe token-boundary match on taskTitle (requires >=2-token room or unambiguous token containment)
+        if (cleanTitle.isNotBlank() && titleRoom.isNotBlank()) {
+            val normalizedCleanTitle = cleanTitle.replace(NON_WORD_SPACE_REGEX, " ").replace(MULTI_SPACE_REGEX, " ").trim()
+            val titleMatches = validEntries.filter { cached ->
+                val cachedRoom = normalizeRoomKey(cached.senderTitle)
+                val cachedTokens = cachedRoom.split(' ').filter { it.isNotBlank() }
+                (cachedTokens.size >= 2 && (" $normalizedCleanTitle ".contains(" $cachedRoom ") || isSafePartialRoomMatch(cachedRoom, titleRoom))) ||
+                    (cachedTokens.size == 1 && normalizedCleanTitle == cachedRoom)
+            }
+            pickUnambiguousIntentMatch(titleMatches, titleRoom)?.let { return it }
+        }
+
+        return null
+    }
+
+    private fun pickUnambiguousIntentMatch(
+        matches: List<CachedChatIntent>,
+        queryKey: String
+    ): CachedChatIntent? {
+        if (matches.isEmpty()) return null
+        val queryTokens = queryKey.split(' ').filter { it.isNotBlank() }
+        if (queryTokens.size == 1 && matches.map { normalizeRoomKey(it.senderTitle) }.distinct().size > 1) {
+            return null
+        }
+        return matches.first()
+    }
+
+    internal fun isSafePartialRoomMatch(roomKey: String, queryKey: String): Boolean {
+        if (roomKey.isBlank() || queryKey.isBlank()) return false
+        if (roomKey in GENERIC_ROOM_KEYS || queryKey in GENERIC_ROOM_KEYS) return false
+        val queryTokens = queryKey.split(' ').filter { it.isNotBlank() }
+        val roomTokens = roomKey.split(' ').filter { it.isNotBlank() }
+        // Single-token queries ("an", "anh", "minh") must match exact room key;
+        // fuzzy partial match requires >= 2 query tokens so 1-syllable contacts never hijack multi-word names.
+        if (queryTokens.size < 2 || roomTokens.isEmpty()) return false
+        val paddedRoom = " $roomKey "
+        val paddedQuery = " $queryKey "
+        return paddedRoom.contains(paddedQuery) ||
+            (roomTokens.size >= 2 && paddedQuery.contains(paddedRoom))
     }
 
     fun getAppDisplayName(packageName: String, context: Context? = null): String {
@@ -486,6 +577,10 @@ object ChatIntentManager {
             }
             Log.w(TAG, "PendingIntent cho chatRefId=$chatRefId không thể khởi chạy (đã bị hủy hoặc chết). Chuyển sang Tier 2 (mở app đích).")
             targetCache.remove(target.refId)
+            intentCache.entries.removeIf {
+                it.value.packageName == target.packageName &&
+                    normalizeRoomKey(it.value.senderTitle) == target.normalizedRoomKey
+            }
         }
 
         return if (launchPackageSafely(context, targetPackage)) {

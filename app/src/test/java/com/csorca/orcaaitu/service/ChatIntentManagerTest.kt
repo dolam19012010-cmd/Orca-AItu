@@ -313,14 +313,14 @@ class ChatIntentManagerTest {
         assertTrue(pkgFromOtherRef in ChatIntentManager.ALLOWED_CHAT_PACKAGES)
         assertEquals("com.zing.zalo", pkgFromOtherRef)
 
-        // NotificationMonitorService filter must reject non-chat apps, progress/status categories, and media/screenshot alerts
+        // NotificationMonitorService filter must reject non-chat apps, utility flags/categories, and anonymous titles,
+        // while still allowing real chat messages (even if message body mentions screenshots/downloads — no keyword false-drops)
         assertFalse(
             NotificationMonitorService.isCacheableChatNotification(
                 packageName = "com.samsung.android.app.smartcapture",
                 category = android.app.Notification.CATEGORY_MESSAGE,
                 flags = 0,
-                title = "Đã lưu ảnh chụp màn hình",
-                content = "Chạm để xem ảnh"
+                title = "Đã lưu ảnh chụp màn hình"
             )
         )
         assertFalse(
@@ -328,8 +328,7 @@ class ChatIntentManagerTest {
                 packageName = "com.zing.zalo",
                 category = android.app.Notification.CATEGORY_PROGRESS,
                 flags = 0,
-                title = "Zalo",
-                content = "Đang tải tệp..."
+                title = "Zalo"
             )
         )
         assertFalse(
@@ -337,8 +336,31 @@ class ChatIntentManagerTest {
                 packageName = "com.zing.zalo",
                 category = android.app.Notification.CATEGORY_STATUS,
                 flags = 0,
-                title = "Zalo",
-                content = "Đang đồng bộ"
+                title = "Zalo"
+            )
+        )
+        assertFalse(
+            NotificationMonitorService.isCacheableChatNotification(
+                packageName = "com.zing.zalo",
+                category = android.app.Notification.CATEGORY_CALL,
+                flags = 0,
+                title = "Ha Hue"
+            )
+        )
+        assertFalse(
+            NotificationMonitorService.isCacheableChatNotification(
+                packageName = "com.zing.zalo",
+                category = android.app.Notification.CATEGORY_MESSAGE,
+                flags = android.app.Notification.FLAG_GROUP_SUMMARY,
+                title = "Zalo"
+            )
+        )
+        assertFalse(
+            NotificationMonitorService.isCacheableChatNotification(
+                packageName = "com.zing.zalo",
+                category = android.app.Notification.CATEGORY_MESSAGE,
+                flags = android.app.Notification.FLAG_ONGOING_EVENT,
+                title = "Zalo"
             )
         )
         assertFalse(
@@ -346,8 +368,7 @@ class ChatIntentManagerTest {
                 packageName = "com.zing.zalo",
                 category = android.app.Notification.CATEGORY_MESSAGE,
                 flags = 0,
-                title = "Zalo",
-                content = "Đã lưu ảnh vào thư viện"
+                title = "Người gửi ẩn danh"
             )
         )
         assertTrue(
@@ -356,8 +377,227 @@ class ChatIntentManagerTest {
                 category = android.app.Notification.CATEGORY_MESSAGE,
                 flags = 0,
                 title = "Ha Hue",
-                content = "Mang bài kiểm tra giữa kì 1 đi nộp nhé"
+                content = "Gửi ảnh chụp màn hình giúp mình"
             )
+        )
+        assertTrue(
+            NotificationMonitorService.isCacheableChatNotification(
+                packageName = "com.zing.zalo",
+                category = android.app.Notification.CATEGORY_MESSAGE,
+                flags = 0,
+                title = "Ha Hue",
+                content = "Tải xuống giúp mình tài liệu nhé"
+            )
+        )
+        assertTrue(
+            NotificationMonitorService.isCacheableChatNotification(
+                packageName = "com.zing.zalo",
+                category = android.app.Notification.CATEGORY_MESSAGE,
+                flags = 0,
+                title = "Ha Hue",
+                content = "Đã lưu ảnh vào máy rồi bạn nhé, gửi tiếp đi"
+            )
+        )
+        // Generic app-name & utility media/download notifications from chat apps themselves must be blocked
+        assertFalse(
+            NotificationMonitorService.isCacheableChatNotification(
+                packageName = "com.zing.zalo",
+                category = null,
+                flags = android.app.Notification.FLAG_AUTO_CANCEL,
+                title = "Zalo",
+                content = "Đã lưu ảnh vào thư viện"
+            )
+        )
+        assertFalse(
+            NotificationMonitorService.isCacheableChatNotification(
+                packageName = "com.zing.zalo",
+                category = null,
+                flags = android.app.Notification.FLAG_AUTO_CANCEL,
+                title = "IMG_20261201.jpg",
+                content = "Đã lưu ảnh vào Bộ sưu tập"
+            )
+        )
+        assertFalse(
+            NotificationMonitorService.isCacheableChatNotification(
+                packageName = "com.zing.zalo",
+                category = null,
+                flags = android.app.Notification.FLAG_AUTO_CANCEL,
+                title = "Ha Hue",
+                content = "Đã lưu vào Bộ sưu tập"
+            )
+        )
+        assertFalse(
+            NotificationMonitorService.isCacheableChatNotification(
+                packageName = "org.telegram.messenger",
+                category = null,
+                flags = android.app.Notification.FLAG_AUTO_CANCEL,
+                title = "HopDong_2026.pdf",
+                content = "Tải xuống hoàn tất. Chạm để mở tệp"
+            )
+        )
+        assertFalse(
+            NotificationMonitorService.isCacheableChatNotification(
+                packageName = "com.zing.zalo",
+                category = null,
+                flags = android.app.Notification.FLAG_AUTO_CANCEL,
+                title = "IMG_20261201.jpg",
+                content = "Saved to /Pictures/Zalo/IMG_20261201.jpg"
+            )
+        )
+        assertTrue(com.csorca.orcaaitu.domain.filter.NotificationFilter.isUtilityMediaNotification("Zalo", "Đã lưu ảnh vào thư viện"))
+        assertFalse(com.csorca.orcaaitu.domain.filter.NotificationFilter.isUtilityMediaNotification("Ha Hue", "Gửi ảnh chụp màn hình giúp mình"))
+        assertFalse(
+            NotificationMonitorService.isCacheableChatNotification(
+                packageName = "com.zing.zalo",
+                category = null,
+                flags = android.app.Notification.FLAG_AUTO_CANCEL,
+                title = "Đã lưu ảnh",
+                content = ""
+            )
+        )
+        assertFalse(
+            NotificationMonitorService.isCacheableChatNotification(
+                packageName = "org.telegram.messenger",
+                category = null,
+                flags = android.app.Notification.FLAG_AUTO_CANCEL,
+                title = "report.pdf",
+                content = "Tải xuống hoàn tất"
+            )
+        )
+        assertFalse(
+            NotificationMonitorService.isCacheableChatNotification(
+                packageName = "org.telegram.messenger",
+                category = null,
+                flags = android.app.Notification.FLAG_AUTO_CANCEL,
+                title = "Telegram",
+                content = "Download complete"
+            )
+        )
+        assertTrue(
+            NotificationMonitorService.isCacheableChatNotification(
+                packageName = "com.zing.zalo",
+                category = android.app.Notification.CATEGORY_MESSAGE,
+                flags = 0,
+                title = "Ha Hue"
+            )
+        )
+    }
+
+    @Test
+    fun testFindBestMatch_doesNotMisdirectToUnrelatedConversation() {
+        val fakePendingIntent = allocateFakePendingIntent()
+        ChatIntentManager.cacheChatTarget("com.zing.zalo", "Việt Anh", fakePendingIntent)
+        ChatIntentManager.cacheChatTarget("com.zing.zalo", "An", fakePendingIntent)
+
+        // Missing target "Ha Hue" must NOT fall back to "Việt Anh"'s PendingIntent
+        assertNull(ChatIntentManager.targetCache.findBestMatch("com.zing.zalo", "ha hue"))
+        // Blank key must never match
+        assertNull(ChatIntentManager.targetCache.findBestMatch("com.zing.zalo", ""))
+        // Short 1-token room "An" must NOT hijack multi-token names like "Việt An" or "Ngọc Lan",
+        // AND conversely 1-token query "an" / "anh" must NOT fuzzy-match multi-token rooms like "Việt An" or "Anh Em Công Ty"
+        assertNull(ChatIntentManager.targetCache.findBestMatch("com.zing.zalo", "việt an"))
+        assertNull(ChatIntentManager.targetCache.findBestMatch("com.zing.zalo", "ngọc lan"))
+
+        ChatIntentManager.targetCache.clear()
+        ChatIntentManager.cacheChatTarget("com.zing.zalo", "Việt An", fakePendingIntent)
+        ChatIntentManager.cacheChatTarget("com.zing.zalo", "Anh Em Công Ty", fakePendingIntent)
+        assertNull(ChatIntentManager.targetCache.findBestMatch("com.zing.zalo", "an"))
+        assertNull(ChatIntentManager.targetCache.findBestMatch("com.zing.zalo", "anh"))
+        assertEquals("việt an", ChatIntentManager.targetCache.findBestMatch("com.zing.zalo", "việt an")?.normalizedRoomKey)
+
+        // Ambiguous query and real multi-token substring room match
+        ChatIntentManager.cacheChatTarget("com.zing.zalo", "Minh Anh", fakePendingIntent)
+        ChatIntentManager.cacheChatTarget("com.zing.zalo", "Công Minh", fakePendingIntent)
+        assertNull(ChatIntentManager.targetCache.findBestMatch("com.zing.zalo", "minh"))
+
+        ChatIntentManager.cacheChatTarget("com.zing.zalo", "Nhóm Dự Án Orca", fakePendingIntent)
+        val matched = ChatIntentManager.targetCache.findBestMatch("com.zing.zalo", "dự án orca")
+        assertNotNull(matched)
+        assertEquals("nhóm dự án orca", matched?.normalizedRoomKey)
+    }
+
+    @Test
+    fun testBlankEmojiAndGenericTitles_neverCollideOrPolluteCache() {
+        val fakePendingIntent = allocateFakePendingIntent()
+        ChatIntentManager.cacheChatTarget("com.zing.zalo", "   ", fakePendingIntent)
+        ChatIntentManager.cacheChatTarget("com.zing.zalo", "❤️", fakePendingIntent)
+        ChatIntentManager.cacheChatTarget("com.zing.zalo", "🔥", fakePendingIntent)
+        ChatIntentManager.cacheChatTarget("com.zing.zalo", "Zalo", fakePendingIntent)
+        ChatIntentManager.cacheChatTarget("com.facebook.orca", "Messenger", fakePendingIntent)
+        ChatIntentManager.targetCache.put(
+            CachedChatTarget("z9999", "com.zing.zalo", "", fakePendingIntent, System.currentTimeMillis())
+        )
+
+        assertEquals(0, ChatIntentManager.targetCache.size())
+        assertEquals(0, ChatIntentManager.getCacheSize())
+        assertNull(ChatIntentManager.findBestMatchingIntent("❤️", ""))
+        assertNull(ChatIntentManager.findBestMatchingIntent("Zalo", ""))
+    }
+
+    @Test
+    fun testNormalizeRoomKey_andResolveSenderTitle_preventAppAndSubTextCollisions() {
+        assertEquals("hoàng", ChatIntentManager.normalizeRoomKey("Messenger: Hoàng"))
+        assertEquals("ha hue", ChatIntentManager.normalizeRoomKey("Zalo: Ha Hue"))
+        assertEquals("ha hue", ChatIntentManager.normalizeRoomKey("Ha Hue (Zalo)"))
+        assertEquals("việt anh", ChatIntentManager.normalizeRoomKey("Việt Anh (Đoạn chat)"))
+        assertEquals("sếp tuấn", ChatIntentManager.normalizeRoomKey("Zalo - Sếp Tuấn"))
+        assertEquals("nhóm dự án", ChatIntentManager.normalizeRoomKey("Nam (Nhóm Dự Án) (2 tin nhắn mới)"))
+        assertEquals("nhóm dev", ChatIntentManager.normalizeRoomKey("Nhóm Dev (5 tin mới)"))
+
+        // Explicit 1-on-1 DM must never promote subText ("Đoạn chat" / "Personal") as group name
+        assertEquals(
+            "Ha Hue",
+            NotificationMonitorService.resolveSenderTitle("Ha Hue", "", "Đoạn chat", isExplicitOneOnOne = true)
+        )
+        assertEquals(
+            "Việt Anh",
+            NotificationMonitorService.resolveSenderTitle("Việt Anh", "", "Personal", isExplicitOneOnOne = true)
+        )
+        // Generic UI labels in subText must also be suppressed when isGroup flag is absent
+        assertEquals(
+            "Việt Anh",
+            NotificationMonitorService.resolveSenderTitle("Việt Anh", "", "Đoạn chat", isExplicitOneOnOne = false)
+        )
+        assertEquals(
+            "Ha Hue",
+            NotificationMonitorService.resolveSenderTitle("Ha Hue", "", "Cá nhân", isExplicitOneOnOne = false)
+        )
+        assertEquals(
+            "Ha Hue",
+            NotificationMonitorService.resolveSenderTitle("Ha Hue", "", "Zalo OA", isExplicitOneOnOne = false)
+        )
+        // Real group names in subText or conversationTitle remain preserved
+        assertEquals(
+            "Nguyễn Văn A (Hội Đồng Quản Trị)",
+            NotificationMonitorService.resolveSenderTitle("Nguyễn Văn A", "", "Hội Đồng Quản Trị", isExplicitOneOnOne = false)
+        )
+    }
+
+    @Test
+    fun testResolveTargetPackage_andFindBestMatchingIntent_preventEmptySourceAndCrossAppLeaks() {
+        val fakePendingIntent = allocateFakePendingIntent()
+        ChatIntentManager.cacheChatTarget("com.zing.zalo", "Ha Hue", fakePendingIntent)
+        ChatIntentManager.cacheChatTarget("com.zing.zalo", "An", fakePendingIntent)
+
+        // Empty sourceText must NEVER match cached Zalo entries via contains("") and override title keyword "Telegram"
+        assertEquals(
+            "org.telegram.messenger",
+            ChatIntentManager.resolveTargetPackage(sourceText = "", taskTitle = "Nhắn tin Telegram cho khách", chatRefId = null)
+        )
+
+        // Non-matching caller must NEVER receive Ha Hue's PendingIntent from intentCache
+        assertNull(ChatIntentManager.findBestMatchingIntent("Samsung Capture", "Ảnh chụp màn hình"))
+        assertNull(ChatIntentManager.findBestMatchingIntent("Việt An", "Họp với Việt An"))
+        assertEquals("Ha Hue", ChatIntentManager.findBestMatchingIntent("Ha Hue", "")?.senderTitle)
+        // Word-boundary check prevents "messages" -> Messenger and "telesale" -> Telegram false routing
+        ChatIntentManager.clearAll()
+        assertEquals(
+            "com.zing.zalo",
+            ChatIntentManager.resolveTargetPackage(sourceText = "", taskTitle = "Check unread messages", chatRefId = null)
+        )
+        assertEquals(
+            "com.zing.zalo",
+            ChatIntentManager.resolveTargetPackage(sourceText = "", taskTitle = "Gọi telesale tư vấn", chatRefId = null)
         )
     }
 }

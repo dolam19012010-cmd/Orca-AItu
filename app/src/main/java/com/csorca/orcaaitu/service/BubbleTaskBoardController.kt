@@ -959,7 +959,7 @@ class BubbleTaskBoardController(
                     val curTask = holder.boundTask ?: task
                     val cleanTitle = SystemAlarmHelper.cleanTaskTitle(curTask.title)
                     if (isOutside) {
-                        val targetPackage = ChatIntentManager.resolveTargetPackage(curTask.source, cleanTitle)
+                        val targetPackage = ChatIntentManager.resolveTargetPackage(curTask.source, cleanTitle, curTask.chatRefId)
                         val appDisplayName = ChatIntentManager.getAppDisplayName(targetPackage)
                         pillIcon?.text = "🚀"
                         pillTv?.text = "Thả để mở $appDisplayName"

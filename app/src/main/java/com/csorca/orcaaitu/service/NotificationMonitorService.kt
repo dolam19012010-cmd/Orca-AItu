@@ -49,9 +49,7 @@ class NotificationMonitorService : NotificationListenerService() {
         val extras = sbn.notification?.extras ?: return
 
         val title = resolveNotificationSender(extras)
-        val text = extras.getCharSequence(Notification.EXTRA_TEXT)?.toString()?.trim().orEmpty()
-        val bigText = extras.getCharSequence(Notification.EXTRA_BIG_TEXT)?.toString()?.trim().orEmpty()
-        val content = if (bigText.isNotBlank()) bigText else text
+        val content = NotificationFilter.extractNotificationContent(extras)
 
         if (content.isBlank()) return
 
@@ -72,7 +70,7 @@ class NotificationMonitorService : NotificationListenerService() {
             return
         }
 
-        // 1.1. Cache PendingIntent for direct jump to chat (only monitored chat apps, never downloads/screenshots)
+        // 1.1. Cache PendingIntent for direct jump to chat (strictly monitored chat apps & non-utility notifications)
         val contentIntent = sbn.notification.contentIntent
         if (contentIntent != null && isCacheableChatNotification(
                 packageName = packageName,
@@ -152,7 +150,8 @@ class NotificationMonitorService : NotificationListenerService() {
 
     private fun repopulateActiveChatIntents() {
         try {
-            val activeList = activeNotifications ?: return
+            // Sort chronologically oldest -> newest so LRU keeps freshest rooms and newest PendingIntent wins
+            val activeList = activeNotifications?.sortedBy { it.postTime } ?: return
             for (sbn in activeList) {
                 val pkg = sbn.packageName ?: continue
                 if (pkg !in ChatIntentManager.ALLOWED_CHAT_PACKAGES || !preferences.isAppMonitored(pkg)) {
@@ -161,17 +160,21 @@ class NotificationMonitorService : NotificationListenerService() {
                 val notif = sbn.notification ?: continue
                 val contentIntent = notif.contentIntent ?: continue
                 val extras = notif.extras
+                val conversationTitle = extras?.getCharSequence(Notification.EXTRA_CONVERSATION_TITLE)?.toString()?.trim().orEmpty()
+                val subText = extras?.getCharSequence(Notification.EXTRA_SUB_TEXT)?.toString()?.trim().orEmpty()
+                val plainTitle = extras?.getCharSequence(Notification.EXTRA_TITLE)?.toString()?.trim().orEmpty()
                 val rawTitle = resolveNotificationSender(extras)
-                val text = extras?.getCharSequence(Notification.EXTRA_TEXT)?.toString()?.trim().orEmpty()
-                val bigText = extras?.getCharSequence(Notification.EXTRA_BIG_TEXT)?.toString()?.trim().orEmpty()
-                val content = if (bigText.isNotBlank()) bigText else text
-                if (isCacheableChatNotification(
+                val content = NotificationFilter.extractNotificationContent(extras)
+                val hasContent = NotificationFilter.hasNotificationContent(extras)
+                if (hasContent &&
+                    isCacheableChatNotification(
                         packageName = pkg,
                         category = notif.category,
                         flags = notif.flags,
                         title = rawTitle,
                         content = content
-                    )
+                    ) &&
+                    NotificationFilter.evaluateRule(preferences.getAppFilterRule(pkg), conversationTitle, subText, plainTitle)
                 ) {
                     ChatIntentManager.cacheChatTarget(
                         packageName = pkg,
@@ -191,14 +194,16 @@ class NotificationMonitorService : NotificationListenerService() {
         val rawTitle = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString()?.trim().orEmpty()
             .ifBlank { extras.getString("android.title")?.trim().orEmpty() }
         val conversationTitle = extras.getCharSequence(Notification.EXTRA_CONVERSATION_TITLE)?.toString()?.trim().orEmpty()
+        val isExplicitOneOnOne = Build.VERSION.SDK_INT >= Build.VERSION_CODES.P &&
+            extras.containsKey(Notification.EXTRA_IS_GROUP_CONVERSATION) &&
+            !extras.getBoolean(Notification.EXTRA_IS_GROUP_CONVERSATION, false)
         val subText = extras.getCharSequence(Notification.EXTRA_SUB_TEXT)?.toString()?.trim().orEmpty()
-        val sanitizedSubText = subText.takeIf { it.isNotBlank() && !it.contains("@") && !it.first().isDigit() }.orEmpty()
-        val groupTitle = conversationTitle.ifBlank { sanitizedSubText }
-        return if (rawTitle.isNotBlank() && groupTitle.isNotBlank() && !rawTitle.contains(groupTitle, ignoreCase = true)) {
-            "$rawTitle ($groupTitle)"
-        } else {
-            rawTitle.ifBlank { groupTitle }.ifBlank { "Người gửi ẩn danh" }
-        }
+        return resolveSenderTitle(
+            rawTitle = rawTitle,
+            conversationTitle = conversationTitle,
+            subText = subText,
+            isExplicitOneOnOne = isExplicitOneOnOne
+        )
     }
 
     override fun onListenerDisconnected() {
@@ -252,37 +257,77 @@ class NotificationMonitorService : NotificationListenerService() {
             }
         }
 
-        private val NON_CHAT_MEDIA_KEYWORDS = listOf(
-            "đã lưu ảnh",
-            "đang tải",
-            "tải xuống",
-            "screenshot",
-            "ảnh chụp màn hình",
-            "downloading",
-            "saved image"
+        private val NON_CHAT_CATEGORIES = setOf(
+            Notification.CATEGORY_PROGRESS,
+            Notification.CATEGORY_STATUS,
+            Notification.CATEGORY_SERVICE,
+            Notification.CATEGORY_CALL,
+            Notification.CATEGORY_SYSTEM,
+            Notification.CATEGORY_ERROR
         )
+
+        private val GENERIC_APP_TITLES = setOf(
+            "zalo", "telegram", "messenger", "facebook", "người gửi ẩn danh"
+        )
+
+        private val NON_GROUP_SUBTEXT_LABELS = setOf(
+            "đoạn chat", "tin nhắn", "tin nhắn mới", "tin chưa đọc", "tin nhắn chưa đọc",
+            "cá nhân", "personal", "công việc", "work", "bạn bè", "friends", "unread",
+            "zalo oa", "official account",
+            "chat", "chats", "message", "messages", "new message", "new messages",
+            "zalo", "telegram", "messenger", "facebook", "bubbles", "bong bóng chat"
+        )
+
+        internal fun resolveSenderTitle(
+            rawTitle: String,
+            conversationTitle: String = "",
+            subText: String = "",
+            isExplicitOneOnOne: Boolean = false
+        ): String {
+            val cleanRawTitle = rawTitle.trim()
+            val cleanConvTitle = conversationTitle.trim()
+            val cleanSubText = subText.trim()
+            val sanitizedSubText = if (isExplicitOneOnOne) {
+                ""
+            } else {
+                cleanSubText.takeIf {
+                    it.isNotBlank() &&
+                        !it.contains("@") &&
+                        !it.first().isDigit() &&
+                        NotificationFilter.normalize(it) !in NON_GROUP_SUBTEXT_LABELS
+                }.orEmpty()
+            }
+            val groupTitle = cleanConvTitle.ifBlank { sanitizedSubText }
+            return if (cleanRawTitle.isNotBlank() && groupTitle.isNotBlank() && !cleanRawTitle.contains(groupTitle, ignoreCase = true)) {
+                "$cleanRawTitle ($groupTitle)"
+            } else {
+                cleanRawTitle.ifBlank { groupTitle }.ifBlank { "Người gửi ẩn danh" }
+            }
+        }
 
         internal fun isCacheableChatNotification(
             packageName: String?,
             category: String?,
             flags: Int,
             title: String,
-            content: String
+            content: String = ""
         ): Boolean {
             if (packageName !in ChatIntentManager.ALLOWED_CHAT_PACKAGES) return false
             if ((flags and Notification.FLAG_GROUP_SUMMARY) != 0 ||
                 (flags and Notification.FLAG_ONGOING_EVENT) != 0 ||
-                (flags and Notification.FLAG_FOREGROUND_SERVICE) != 0
+                (flags and Notification.FLAG_FOREGROUND_SERVICE) != 0 ||
+                (flags and Notification.FLAG_LOCAL_ONLY) != 0
             ) {
                 return false
             }
-            if (category == Notification.CATEGORY_PROGRESS || category == Notification.CATEGORY_STATUS) {
+            if (category in NON_CHAT_CATEGORIES) {
                 return false
             }
-            val cleanTitle = title.trim()
-            if (cleanTitle.isBlank() || cleanTitle == "Người gửi ẩn danh") return false
-            val combined = "$cleanTitle\n$content".lowercase()
-            return NON_CHAT_MEDIA_KEYWORDS.none { combined.contains(it) }
+            val cleanTitle = NotificationFilter.normalize(title)
+            if (cleanTitle.isBlank() || cleanTitle in GENERIC_APP_TITLES) {
+                return false
+            }
+            return !NotificationFilter.isUtilityMediaNotification(title, content)
         }
 
         fun clearDeduplicationCacheForTesting() {

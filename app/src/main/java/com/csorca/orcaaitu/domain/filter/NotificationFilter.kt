@@ -1,6 +1,7 @@
 package com.csorca.orcaaitu.domain.filter
 
 import android.app.Notification
+import android.os.Bundle
 import android.service.notification.StatusBarNotification
 import com.csorca.orcaaitu.data.preferences.AppFilterRule
 import com.csorca.orcaaitu.data.preferences.ChatFilterMode
@@ -35,6 +36,29 @@ object NotificationFilter {
     )
 
     private val WHITESPACE_REGEX = Regex("\\s+")
+
+    internal val NON_SENDER_UI_LABELS = setOf(
+        "zalo", "telegram", "messenger", "facebook", "người gửi ẩn danh",
+        "đoạn chat", "tin nhắn", "tin nhắn mới", "chat", "chats",
+        "message", "messages", "new message", "new messages", "bubbles", "bong bóng chat"
+    )
+
+    private val FILE_NAME_TITLE_REGEX = Regex(
+        """^.+\.(jpe?g|png|gif|webp|heic|mp4|mkv|avi|mov|pdf|docx?|xlsx?|pptx?|zip|rar|apk)$""",
+        RegexOption.IGNORE_CASE
+    )
+
+    private val UTILITY_MEDIA_TITLE_REGEX = Regex(
+        """^(đã lưu (ảnh|hình(\s+ảnh)?|video|tệp|file|vào)|lưu (ảnh|hình|video|tệp|file)\s+thành công|đang tải(\s+xuống)?|tải\s+xuống\s+(hoàn tất|thành công|thất bại)|đã\s+chụp\s+màn hình|ảnh\s+chụp\s+màn hình|image\s+saved|photo\s+saved|video\s+saved|saved\s+to\s+(gallery|downloads|pictures)|download\s+(complete|completed|finished|failed)|downloading)\b""",
+        RegexOption.IGNORE_CASE
+    )
+
+    // Anchored system-status phrases (allowing standard OEM/storage suffixes like "vào Bộ sưu tập", "Chạm để mở tệp", "/Pictures/...")
+    // so genuine human chats containing "ảnh chụp màn hình" / "tải xuống" / "Đã lưu ảnh vào máy rồi bạn nhé..." are never dropped.
+    private val UTILITY_MEDIA_CONTENT_REGEX = Regex(
+        """^((đã lưu(\s+(ảnh|hình(\s+ảnh)?|video|tệp|file))?\s+(vào\s+(thư\s+viện|bộ\s+sưu\s+tập|thiết\s+bị|mục\s+tải\s+xuống)|thành\s+công|về\s+máy|/(pictures|downloads|dcim)/[^\s]*)|đã lưu\s+(ảnh|hình(\s+ảnh)?|video|tệp|file)|lưu\s+(ảnh|hình|video|tệp|file)\s+thành\s+công|đang\s+tải\s+(ảnh|video|tệp|file|xuống)|tải\s+xuống\s+(hoàn\s+tất|thành\s+công)|đã\s+tải\s+(xong|hoàn\s+tất)(\s+(ảnh|video|tệp|file))?|(image|photo|video|file)\s+saved(\s+to\s+(gallery|downloads|pictures|device|/(pictures|downloads|dcim)/[^\s]*))?|saved\s+to\s+(gallery|downloads|pictures|/(pictures|downloads|dcim)/[^\s]*)|download\s+(complete|completed|finished))([.!…\s]+(chạm để (xem|mở)(\s+(ảnh|hình|tệp|file))?|tap to (view|open)(\s+(image|file))?))?([.!…\s]*))$""",
+        RegexOption.IGNORE_CASE
+    )
     private const val GLOB_REGEX_CACHE_CAPACITY = 128
     private val globRegexCacheLock = Any()
     private val globRegexCache = object : LinkedHashMap<String, Regex>(64, 0.75f, true) {
@@ -65,9 +89,10 @@ object NotificationFilter {
 
         val notification = sbn.notification ?: return false
 
-        // 1. Ignore Ongoing notifications (downloads, active calls, media players, background sync)
+        // 1. Ignore Ongoing, foreground service, local-only, and bundled group summary notifications
         val flags = notification.flags
-        if ((flags and Notification.FLAG_ONGOING_EVENT) != 0 ||
+        if ((flags and Notification.FLAG_GROUP_SUMMARY) != 0 ||
+            (flags and Notification.FLAG_ONGOING_EVENT) != 0 ||
             (flags and Notification.FLAG_FOREGROUND_SERVICE) != 0 ||
             (flags and Notification.FLAG_LOCAL_ONLY) != 0
         ) {
@@ -79,18 +104,15 @@ object NotificationFilter {
         val conversationTitle = extras.getCharSequence(Notification.EXTRA_CONVERSATION_TITLE)?.toString()?.trim().orEmpty()
         val subText = extras.getCharSequence(Notification.EXTRA_SUB_TEXT)?.toString()?.trim().orEmpty()
         val title = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString()?.trim().orEmpty()
-        val text = extras.getCharSequence(Notification.EXTRA_TEXT)?.toString()?.trim().orEmpty()
-        val bigText = extras.getCharSequence(Notification.EXTRA_BIG_TEXT)?.toString()?.trim().orEmpty()
-
-        val fullContent = if (bigText.isNotBlank()) bigText else text
+        val fullContent = extractNotificationContent(extras)
 
         // Must have non-empty text content
         if (fullContent.isBlank()) {
             return false
         }
 
-        // 3. Filter out OTP codes
-        if (isOtpMessage(fullContent) || isOtpMessage(title)) {
+        // 3. Filter out OTP codes and utility/media download status notices
+        if (isOtpMessage(fullContent) || isOtpMessage(title) || isUtilityMediaNotification(title, fullContent)) {
             return false
         }
 
@@ -122,7 +144,8 @@ object NotificationFilter {
 
         // Record sender/group to recent list if non-empty (prioritize conversationTitle -> subText -> title)
         val candidateName = conversationTitle.ifBlank { subText }.ifBlank { title }
-        if (candidateName.isNotBlank() && candidateName != "Người gửi ẩn danh") {
+        val normalizedCandidate = normalize(candidateName)
+        if (normalizedCandidate.isNotBlank() && normalizedCandidate !in NON_SENDER_UI_LABELS) {
             val lastSender = _recentSendersCache[packageName]
             if (!candidateName.equals(lastSender, ignoreCase = true)) {
                 _recentSendersCache[packageName] = candidateName
@@ -225,6 +248,68 @@ object NotificationFilter {
         return Normalizer.normalize(text.trim(), Normalizer.Form.NFC)
             .lowercase()
             .replace(WHITESPACE_REGEX, " ")
+    }
+
+    /**
+     * Extracts human-readable text content from notification extras, falling back to
+     * MessagingStyle (EXTRA_MESSAGES) and InboxStyle (EXTRA_TEXT_LINES) when standard
+     * EXTRA_TEXT/EXTRA_BIG_TEXT fields are omitted by Messenger/Telegram/Zalo.
+     */
+    fun extractNotificationContent(extras: Bundle?): String {
+        if (extras == null) return ""
+        val bigText = extras.getCharSequence(Notification.EXTRA_BIG_TEXT)?.toString()?.trim().orEmpty()
+        if (bigText.isNotBlank()) return bigText
+        val text = extras.getCharSequence(Notification.EXTRA_TEXT)?.toString()?.trim().orEmpty()
+        if (text.isNotBlank()) return text
+
+        try {
+            @Suppress("DEPRECATION")
+            val rawMessages = extras.getParcelableArray(Notification.EXTRA_MESSAGES)
+            if (!rawMessages.isNullOrEmpty()) {
+                val msgTexts = rawMessages.mapNotNull { item ->
+                    (item as? Bundle)?.getCharSequence("text")?.toString()?.trim()?.takeIf { it.isNotBlank() }
+                }
+                if (msgTexts.isNotEmpty()) {
+                    return msgTexts.last()
+                }
+            }
+        } catch (_: Exception) {}
+
+        return try {
+            extras.getCharSequenceArray(Notification.EXTRA_TEXT_LINES)
+                ?.mapNotNull { it?.toString()?.trim()?.takeIf(String::isNotBlank) }
+                ?.joinToString("\n")
+                .orEmpty()
+        } catch (_: Exception) {
+            ""
+        }
+    }
+
+    /**
+     * Checks whether notification extras carry visible chat content (including media-only MessagingStyle items)
+     * suitable for shortcut restoration.
+     */
+    fun hasNotificationContent(extras: Bundle?): Boolean {
+        if (extras == null) return false
+        if (extractNotificationContent(extras).isNotBlank()) return true
+        return try {
+            @Suppress("DEPRECATION")
+            !extras.getParcelableArray(Notification.EXTRA_MESSAGES).isNullOrEmpty() ||
+                !extras.getCharSequenceArray(Notification.EXTRA_TEXT_LINES).isNullOrEmpty()
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    internal fun isUtilityMediaNotification(title: String, content: String): Boolean {
+        val cleanTitle = normalize(title)
+        if (cleanTitle.isNotBlank() &&
+            (FILE_NAME_TITLE_REGEX.matches(cleanTitle) || UTILITY_MEDIA_TITLE_REGEX.containsMatchIn(cleanTitle))
+        ) {
+            return true
+        }
+        val cleanContent = normalize(content)
+        return cleanContent.isNotBlank() && UTILITY_MEDIA_CONTENT_REGEX.containsMatchIn(cleanContent)
     }
 
     internal fun isOtpMessage(content: String): Boolean {
