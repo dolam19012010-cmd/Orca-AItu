@@ -45,17 +45,21 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Message
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.ChatBubbleOutline
 import androidx.compose.ui.draw.clip
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.ui.text.input.ImeAction
-import com.csorca.orcaaitu.ui.components.AssistantChatSheet
+import com.csorca.orcaaitu.domain.InAppSessionRunState
+import com.csorca.orcaaitu.domain.LiveAiChatHelper
 import com.csorca.orcaaitu.data.preferences.AssistantThinkingLevel
 import com.csorca.orcaaitu.service.FloatingBubbleService
 import com.csorca.orcaaitu.domain.voice.VoiceBriefingManager
@@ -66,6 +70,7 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -202,8 +207,9 @@ fun HistoryScreen() {
     }
 
     var showClearConfirmDialog by remember { mutableStateOf(false) }
-    var activeChatQuery by rememberSaveable { mutableStateOf<String?>(null) }
-    var showAssistantSheet by rememberSaveable { mutableStateOf(false) }
+    val inAppRunState by LiveAiChatHelper.inAppRunState.collectAsState()
+    val showLiveCard = (inAppRunState.isRunning || !inAppRunState.errorMessage.isNullOrBlank()) &&
+        (inAppRunState.sessionId.isBlank() || inAppRunState.sessionId == selectedSessionId)
     val strings = LocalAppStrings.current
     val isEn = strings.language == AppLanguage.ENGLISH
 
@@ -237,7 +243,7 @@ fun HistoryScreen() {
         }
     }
 
-    LaunchedEffect(selectedTab, selectedSessionId, displayedSummaries.isEmpty()) {
+    LaunchedEffect(selectedTab, selectedSessionId, displayedSummaries.isEmpty(), showLiveCard) {
         headerOffsetPx = 0f
     }
 
@@ -320,7 +326,7 @@ fun HistoryScreen() {
                 when (currentTab) {
                     0 -> {
                         // Tab 1: Shift Summaries with 2-Part Section View
-                        if (displayedSummaries.isEmpty()) {
+                        if (displayedSummaries.isEmpty() && !showLiveCard) {
                             val activeSession = sessions.find { it.id == selectedSessionId }
                             val emptyTitle = if (activeSession != null && !activeSession.isMain) {
                                 "Chưa có tóm tắt cho phiên '${activeSession.name}'"
@@ -349,6 +355,29 @@ fun HistoryScreen() {
                                 verticalArrangement = Arrangement.spacedBy(16.dp),
                                 contentPadding = PaddingValues(top = headerTopPaddingDp, bottom = 80.dp)
                             ) {
+                                if (showLiveCard) {
+                                    item(key = "in_app_live_run_card") {
+                                        InAppLiveRunCard(
+                                            runState = inAppRunState,
+                                            isEn = isEn,
+                                            onStop = { LiveAiChatHelper.cancelInAppSessionRun() },
+                                            onRetry = {
+                                                val retryPrompt = inAppRunState.prompt.trim()
+                                                if (retryPrompt.isNotBlank()) {
+                                                    val targetSession = sessions.find { it.id == selectedSessionId }
+                                                        ?: preferences.getSelectedSession()
+                                                    LiveAiChatHelper.startInAppSessionRun(
+                                                        context = context.applicationContext,
+                                                        session = targetSession,
+                                                        query = retryPrompt,
+                                                        isEnglish = isEn
+                                                    )
+                                                }
+                                            },
+                                            onDismissError = { LiveAiChatHelper.dismissInAppError() }
+                                        )
+                                    }
+                                }
                                 items(displayedSummaries, key = { it.id }) { item ->
                                     TwoPartSummaryCard(
                                         item = item,
@@ -406,11 +435,32 @@ fun HistoryScreen() {
                     database = database,
                     scope = scope,
                     isEn = isEn,
+                    isRunning = inAppRunState.isRunning,
                     onSubmitQuery = { query ->
-                        selectedTab = 0
-                        activeChatQuery = query
-                        showAssistantSheet = true
-                    }
+                        val cleanQuery = query?.trim().orEmpty()
+                        if (cleanQuery.isNotBlank()) {
+                            selectedTab = 0
+                            headerOffsetPx = 0f
+                            val targetSession = sessions.find { it.id == selectedSessionId }
+                                ?: preferences.getSelectedSession()
+                            val started = LiveAiChatHelper.startInAppSessionRun(
+                                context = context.applicationContext,
+                                session = targetSession,
+                                query = cleanQuery,
+                                isEnglish = isEn
+                            )
+                            if (started) {
+                                scope.launch { summaryListState.animateScrollToItem(0) }
+                            } else {
+                                Toast.makeText(
+                                    context,
+                                    if (isEn) "AI is already summarizing, tap Stop first." else "AI đang chạy xử lý, hãy bấm Dừng nếu muốn hủy.",
+                                    Toast.LENGTH_SHORT
+                                ).show()
+                            }
+                        }
+                    },
+                    onStopRun = { LiveAiChatHelper.cancelInAppSessionRun() }
                 )
 
                 // Horizontal Session Tabs Bar (Slides smoothly with GPU Header)
@@ -531,17 +581,6 @@ fun HistoryScreen() {
             containerColor = SurfaceDark
         )
     }
-
-    if (showAssistantSheet) {
-        AssistantChatSheet(
-            onDismiss = {
-                showAssistantSheet = false
-                activeChatQuery = null
-            },
-            initialQuery = activeChatQuery,
-            forceSessionSummary = true
-        )
-    }
 }
 
 @Composable
@@ -642,7 +681,9 @@ private fun HistoryAiPromptCard(
     database: AppDatabase,
     scope: CoroutineScope,
     isEn: Boolean,
-    onSubmitQuery: (String?) -> Unit
+    isRunning: Boolean,
+    onSubmitQuery: (String?) -> Unit,
+    onStopRun: () -> Unit
 ) {
     val context = LocalContext.current
     val focusManager = LocalFocusManager.current
@@ -771,6 +812,7 @@ private fun HistoryAiPromptCard(
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
                     keyboardActions = KeyboardActions(
                         onSend = {
+                            if (isRunning) return@KeyboardActions
                             val trimmed = promptInput.trim()
                             if (trimmed.isNotBlank()) {
                                 promptInput = ""
@@ -786,34 +828,178 @@ private fun HistoryAiPromptCard(
 
                 IconButton(
                     onClick = {
-                        val trimmed = promptInput.trim()
-                        promptInput = ""
                         focusManager.clearFocus()
                         keyboardController?.hide()
-                        val queryToSend = trimmed.ifBlank {
-                            if (isEn) "Summarize recent key tasks and messages" else "Tóm tắt các tin nhắn quan trọng gần đây"
+                        if (isRunning) {
+                            onStopRun()
+                        } else {
+                            val trimmed = promptInput.trim()
+                            promptInput = ""
+                            val queryToSend = trimmed.ifBlank {
+                                if (isEn) "Summarize recent key tasks and messages" else "Tóm tắt các tin nhắn quan trọng gần đây"
+                            }
+                            onSubmitQuery(queryToSend)
                         }
-                        onSubmitQuery(queryToSend)
                     },
                     modifier = Modifier
                         .size(42.dp)
                         .clip(CircleShape)
                         .background(
-                            if (promptInput.isNotBlank()) PrimaryIndigo else GlassSurfaceInner
+                            when {
+                                isRunning -> Color(0xFF2B1E24)
+                                promptInput.isNotBlank() -> PrimaryIndigo
+                                else -> GlassSurfaceInner
+                            }
                         )
                         .border(
                             1.dp,
-                            if (promptInput.isNotBlank()) AccentCyan else GlassBorderSubtle,
+                            when {
+                                isRunning -> AccentRose.copy(alpha = 0.65f)
+                                promptInput.isNotBlank() -> AccentCyan
+                                else -> GlassBorderSubtle
+                            },
                             CircleShape
                         )
                 ) {
                     Icon(
-                        imageVector = Icons.AutoMirrored.Filled.Send,
-                        contentDescription = if (isEn) "Send" else "Gửi",
-                        tint = if (promptInput.isNotBlank()) BackgroundDark else TextSecondaryDark,
+                        imageVector = if (isRunning) Icons.Default.Stop else Icons.AutoMirrored.Filled.Send,
+                        contentDescription = when {
+                            isRunning && isEn -> "Stop"
+                            isRunning -> "Dừng"
+                            isEn -> "Send"
+                            else -> "Gửi"
+                        },
+                        tint = when {
+                            isRunning -> AccentRose
+                            promptInput.isNotBlank() -> BackgroundDark
+                            else -> TextSecondaryDark
+                        },
                         modifier = Modifier.size(18.dp)
                     )
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun InAppLiveRunCard(
+    runState: InAppSessionRunState,
+    isEn: Boolean,
+    onStop: () -> Unit,
+    onRetry: () -> Unit,
+    onDismissError: () -> Unit
+) {
+    val isError = !runState.isRunning && !runState.errorMessage.isNullOrBlank()
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(
+            containerColor = if (isError) Color(0xFF23151B) else GlassSurfaceCard
+        ),
+        border = BorderStroke(
+            1.dp,
+            if (isError) AccentRose.copy(alpha = 0.5f) else AccentCyan.copy(alpha = 0.45f)
+        )
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    if (runState.isRunning) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(16.dp),
+                            strokeWidth = 2.dp,
+                            color = AccentCyan
+                        )
+                    }
+                    Text(
+                        text = if (isError) {
+                            runState.errorMessage.orEmpty()
+                        } else {
+                            runState.statusText.ifBlank {
+                                if (isEn) "Running in background..." else "Đang xử lý ngầm..."
+                            }
+                        },
+                        color = if (isError) AccentRose else TextPrimaryDark,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Medium
+                    )
+                }
+
+                if (runState.isRunning) {
+                    TextButton(
+                        onClick = onStop,
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Stop,
+                            contentDescription = if (isEn) "Stop" else "Dừng",
+                            tint = AccentRose,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text(
+                            text = if (isEn) "Stop" else "Dừng",
+                            color = AccentRose,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                } else if (isError) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        TextButton(
+                            onClick = onRetry,
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Refresh,
+                                contentDescription = if (isEn) "Retry" else "Thử lại",
+                                tint = AccentCyan,
+                                modifier = Modifier.size(15.dp)
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text(
+                                text = if (isEn) "Retry" else "Thử lại",
+                                color = AccentCyan,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                        IconButton(
+                            onClick = onDismissError,
+                            modifier = Modifier.size(28.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Close,
+                                contentDescription = if (isEn) "Dismiss" else "Đóng",
+                                tint = TextMutedDark,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
+                    }
+                }
+            }
+
+            if (runState.isRunning && runState.livePreview.isNotBlank()) {
+                Text(
+                    text = "${runState.livePreview} ▌",
+                    color = TextSecondaryDark,
+                    fontSize = 13.sp,
+                    lineHeight = 19.sp
+                )
             }
         }
     }

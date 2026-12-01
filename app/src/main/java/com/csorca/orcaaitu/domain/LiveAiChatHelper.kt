@@ -21,17 +21,30 @@ import com.csorca.orcaaitu.domain.assistant.LocalRetriever
 import com.csorca.orcaaitu.domain.assistant.Round1Router
 import com.csorca.orcaaitu.domain.assistant.SessionSummaryIntentDetector
 import com.csorca.orcaaitu.domain.filter.SessionMessageFilter
+import com.csorca.orcaaitu.domain.filter.SummaryParser
 import com.csorca.orcaaitu.domain.notes.CommandResult
 import com.csorca.orcaaitu.domain.notes.NoteCommand
 import com.csorca.orcaaitu.domain.notes.SharedNoteRepositoryImpl
 import com.csorca.orcaaitu.domain.prompt.GeminiPromptBuilder
 import com.csorca.orcaaitu.domain.prompt.PromptPersona
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
+import java.util.concurrent.atomic.AtomicReference
 
 /**
  * Result data class for session summarization containing:
@@ -48,9 +61,36 @@ data class SessionSummaryResult(
         Triple(summaryContent, usedKey, shownCards)
 }
 
+/**
+ * UI-independent live state for in-app session summarization launched from [HistoryScreen].
+ * Survives tab switches, navigation, and app backgrounding until completed, failed, or user-stopped.
+ */
+data class InAppSessionRunState(
+    val isRunning: Boolean = false,
+    val sessionId: String = "",
+    val sessionName: String = "",
+    val prompt: String = "",
+    val statusText: String = "",
+    val livePreview: String = "",
+    val errorMessage: String? = null
+)
+
 object LiveAiChatHelper {
 
     private const val TAG = "LiveAiChatHelper"
+    private const val IN_APP_PRE_TOKEN_TIMEOUT_MS = 90_000L
+    private const val IN_APP_MID_STREAM_STALL_MS = 35_000L
+    private const val IN_APP_GLOBAL_CEILING_MS = 210_000L
+
+    private val inAppScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val inAppRunLock = Any()
+    private val inAppRunSequence = AtomicLong(0L)
+    private val isInAppUserCancelled = AtomicBoolean(false)
+    private var activeInAppJob: Job? = null
+    private var activeInAppWatchdogJob: Job? = null
+    private val _inAppRunState = MutableStateFlow(InAppSessionRunState())
+    val inAppRunState: StateFlow<InAppSessionRunState> = _inAppRunState.asStateFlow()
+
     private val DATE_FORMATTER: DateTimeFormatter = DateTimeFormatter.ofPattern("dd/MM", Locale.getDefault())
     private val TIME_DATE_FORMATTER: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm - dd/MM", Locale.getDefault())
     private val NUMBERED_BULLET_LINE_REGEX = Regex("""^\d+\..*""")
@@ -72,6 +112,243 @@ object LiveAiChatHelper {
         val prefs = UserPreferences.getInstance(context)
         val session = prefs.getSelectedSession()
         summarizeSession(context, session, userQuery, onTokenDelta)
+    }
+
+    /**
+     * Launches an in-app session summarization on an application-level scope so it continues
+     * running in the background across tab switches and app backgrounding until completed, failed,
+     * timed out, or explicitly stopped by the user.
+     */
+    fun startInAppSessionRun(
+        context: Context,
+        session: SummarySessionConfig,
+        query: String,
+        isEnglish: Boolean = false
+    ): Boolean {
+        val trimmed = query.trim()
+        if (trimmed.isBlank()) return false
+        val appContext = context.applicationContext
+
+        synchronized(inAppRunLock) {
+            if (activeInAppJob?.isActive == true) {
+                return false
+            }
+
+            val myRunId = inAppRunSequence.incrementAndGet()
+            isInAppUserCancelled.set(false)
+            val isWatchdogTimedOut = AtomicBoolean(false)
+            val watchdogErrorMsg = AtomicReference<String?>(null)
+            val isStreamActive = AtomicBoolean(true)
+            val startedAtMs = System.currentTimeMillis()
+            val lastActivityAtMs = AtomicLong(startedAtMs)
+            val hasReceivedFirstToken = AtomicBoolean(false)
+            val lastTokenAtMs = AtomicLong(0L)
+            val lastEmitMs = AtomicLong(0L)
+            val bufferLock = Any()
+            val liveBuffer = StringBuilder()
+            val throttleJobRef = AtomicReference<Job?>(null)
+
+            fun buildCleanPreview(): String {
+                val raw = synchronized(bufferLock) { liveBuffer.toString() }
+                val liveSnippet = SummaryParser.extractLiveAdvicePreview(raw, isEnglish = isEnglish)
+                return CommandStripper.cleanLive(liveSnippet)
+            }
+
+            _inAppRunState.value = InAppSessionRunState(
+                isRunning = true,
+                sessionId = session.id,
+                sessionName = session.name,
+                prompt = trimmed,
+                statusText = if (isEnglish) "Analyzing '${session.name}'..." else "🔍 Đang phân tích phiên '${session.name}'..."
+            )
+
+            activeInAppWatchdogJob = inAppScope.launch {
+                while (isActive && isStreamActive.get() && inAppRunSequence.get() == myRunId) {
+                    delay(1000L)
+                    if (!isStreamActive.get() || inAppRunSequence.get() != myRunId) break
+                    val now = System.currentTimeMillis()
+                    val reason = when {
+                        now - startedAtMs >= IN_APP_GLOBAL_CEILING_MS ->
+                            if (isEnglish) "Request timed out (>210s). Tap Retry." else "Yêu cầu vượt quá thời gian (210s). Bấm Thử lại."
+                        hasReceivedFirstToken.get() && lastTokenAtMs.get() > 0L && (now - lastTokenAtMs.get() >= IN_APP_MID_STREAM_STALL_MS) ->
+                            if (isEnglish) "AI stream stalled (>35s). Tap Retry." else "Luồng phản hồi bị đứng (>35s). Bấm Thử lại."
+                        !hasReceivedFirstToken.get() && (now - lastActivityAtMs.get() >= IN_APP_PRE_TOKEN_TIMEOUT_MS) ->
+                            if (isEnglish) "Server took too long to respond (>90s). Tap Retry." else "Máy chủ phản hồi quá lâu (>90s). Bấm Thử lại."
+                        else -> null
+                    }
+                    if (reason != null) {
+                        isWatchdogTimedOut.set(true)
+                        watchdogErrorMsg.set(reason)
+                        synchronized(inAppRunLock) {
+                            if (inAppRunSequence.get() == myRunId) {
+                                activeInAppJob?.cancel()
+                            }
+                        }
+                        break
+                    }
+                }
+            }
+
+            activeInAppJob = inAppScope.launch {
+                try {
+                    val result = summarizeSession(
+                        context = appContext,
+                        session = session,
+                        userQueryOrInstruction = trimmed,
+                        onTokenDelta = { delta ->
+                            if (!isStreamActive.get() || inAppRunSequence.get() != myRunId || isInAppUserCancelled.get()) {
+                                return@summarizeSession
+                            }
+                            hasReceivedFirstToken.set(true)
+                            val nowWall = System.currentTimeMillis()
+                            lastTokenAtMs.set(nowWall)
+                            lastActivityAtMs.set(nowWall)
+                            synchronized(bufferLock) {
+                                liveBuffer.append(delta)
+                            }
+                            val nowUp = android.os.SystemClock.uptimeMillis()
+                            val prev = lastEmitMs.get()
+                            if (nowUp - prev >= 60L && lastEmitMs.compareAndSet(prev, nowUp)) {
+                                throttleJobRef.getAndSet(null)?.cancel()
+                                val cleanLive = buildCleanPreview()
+                                if (isStreamActive.get()) {
+                                    updateInAppRunStateIfActive(myRunId) { cur ->
+                                        if (cur.isRunning) {
+                                            cur.copy(
+                                                statusText = if (isEnglish) "Summarizing '${session.name}'..." else "⚡ Đang tổng hợp phiên '${session.name}'...",
+                                                livePreview = cleanLive
+                                            )
+                                        } else {
+                                            cur
+                                        }
+                                    }
+                                }
+                            } else if (isStreamActive.get() && throttleJobRef.get()?.isActive != true) {
+                                val scheduled = inAppScope.launch {
+                                    delay(60L)
+                                    if (!isStreamActive.get() || inAppRunSequence.get() != myRunId || isInAppUserCancelled.get()) {
+                                        return@launch
+                                    }
+                                    lastEmitMs.set(android.os.SystemClock.uptimeMillis())
+                                    val cleanLive = buildCleanPreview()
+                                    if (isStreamActive.get()) {
+                                        updateInAppRunStateIfActive(myRunId) { cur ->
+                                            if (cur.isRunning) {
+                                                cur.copy(
+                                                    statusText = if (isEnglish) "Summarizing '${session.name}'..." else "⚡ Đang tổng hợp phiên '${session.name}'...",
+                                                    livePreview = cleanLive
+                                                )
+                                            } else {
+                                                cur
+                                            }
+                                        }
+                                    }
+                                }
+                                throttleJobRef.getAndSet(scheduled)?.cancel()
+                                if (!isStreamActive.get()) {
+                                    throttleJobRef.getAndSet(null)?.cancel()
+                                }
+                            }
+                        },
+                        onStatusUpdate = { statusMsg ->
+                            if (!isStreamActive.get() || inAppRunSequence.get() != myRunId || isInAppUserCancelled.get()) {
+                                return@summarizeSession
+                            }
+                            lastActivityAtMs.set(System.currentTimeMillis())
+                            hasReceivedFirstToken.set(false)
+                            lastTokenAtMs.set(0L)
+                            synchronized(bufferLock) {
+                                liveBuffer.setLength(0)
+                            }
+                            throttleJobRef.getAndSet(null)?.cancel()
+                            updateInAppRunStateIfActive(myRunId) { cur ->
+                                if (cur.isRunning) {
+                                    cur.copy(statusText = statusMsg, livePreview = "")
+                                } else {
+                                    cur
+                                }
+                            }
+                        },
+                        onThinkingHeartbeat = {
+                            if (isStreamActive.get() && inAppRunSequence.get() == myRunId) {
+                                lastActivityAtMs.set(System.currentTimeMillis())
+                            }
+                        }
+                    )
+
+                    if (result.isSuccess) {
+                        updateInAppRunStateIfActive(myRunId) { InAppSessionRunState() }
+                    } else {
+                        val errMsg = result.exceptionOrNull()?.message
+                            ?: if (isEnglish) "Unable to summarize '${session.name}'" else "Không thể tóm tắt phiên '${session.name}'"
+                        updateInAppRunStateIfActive(myRunId) { cur ->
+                            cur.copy(isRunning = false, errorMessage = errMsg)
+                        }
+                    }
+                } catch (e: CancellationException) {
+                    if (isWatchdogTimedOut.get()) {
+                        val timeoutMsg = watchdogErrorMsg.get()
+                            ?: if (isEnglish) "Request timed out." else "Yêu cầu quá thời gian chờ."
+                        updateInAppRunStateIfActive(myRunId) { cur ->
+                            cur.copy(isRunning = false, errorMessage = timeoutMsg)
+                        }
+                    }
+                    throw e
+                } catch (t: Throwable) {
+                    updateInAppRunStateIfActive(myRunId) { cur ->
+                        cur.copy(isRunning = false, errorMessage = t.message ?: if (isEnglish) "Network error" else "Lỗi kết nối mạng")
+                    }
+                } finally {
+                    isStreamActive.set(false)
+                    throttleJobRef.getAndSet(null)?.cancel()
+                    synchronized(inAppRunLock) {
+                        if (inAppRunSequence.get() == myRunId) {
+                            activeInAppWatchdogJob?.cancel()
+                            activeInAppWatchdogJob = null
+                            activeInAppJob = null
+                        }
+                    }
+                }
+            }
+            return true
+        }
+    }
+
+    /**
+     * Explicitly stops any active in-app session run and resets live UI state.
+     */
+    fun cancelInAppSessionRun() {
+        synchronized(inAppRunLock) {
+            isInAppUserCancelled.set(true)
+            inAppRunSequence.incrementAndGet()
+            activeInAppWatchdogJob?.cancel()
+            activeInAppWatchdogJob = null
+            activeInAppJob?.cancel()
+            activeInAppJob = null
+            _inAppRunState.value = InAppSessionRunState()
+        }
+    }
+
+    /**
+     * Dismisses a sticky in-app run error card when no run is currently active.
+     */
+    fun dismissInAppError() {
+        synchronized(inAppRunLock) {
+            if (activeInAppJob?.isActive != true && !_inAppRunState.value.isRunning) {
+                _inAppRunState.value = InAppSessionRunState()
+            }
+        }
+    }
+
+    private inline fun updateInAppRunStateIfActive(
+        runId: Long,
+        transform: (InAppSessionRunState) -> InAppSessionRunState
+    ) {
+        synchronized(inAppRunLock) {
+            if (inAppRunSequence.get() == runId && !isInAppUserCancelled.get()) {
+                _inAppRunState.value = transform(_inAppRunState.value)
+            }
+        }
     }
 
     /**

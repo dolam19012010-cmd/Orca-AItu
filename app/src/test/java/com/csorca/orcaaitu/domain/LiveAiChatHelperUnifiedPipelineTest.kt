@@ -167,4 +167,27 @@ class LiveAiChatHelperUnifiedPipelineTest {
         assertEquals(3, capturedTokens.size)
         assertEquals("Xin chào ngài!", capturedTokens.joinToString(""))
     }
+
+    @Test
+    fun testInAppSessionRunState_defaultsAndCancelDismissResetCleanly() {
+        val defaultState = InAppSessionRunState()
+        assertFalse(defaultState.isRunning)
+        assertEquals("", defaultState.sessionId)
+        assertEquals("", defaultState.sessionName)
+        assertEquals("", defaultState.prompt)
+        assertEquals("", defaultState.statusText)
+        assertEquals("", defaultState.livePreview)
+        assertEquals(null, defaultState.errorMessage)
+
+        LiveAiChatHelper.cancelInAppSessionRun()
+        val afterCancel = LiveAiChatHelper.inAppRunState.value
+        assertFalse(afterCancel.isRunning)
+        assertEquals("", afterCancel.prompt)
+        assertEquals(null, afterCancel.errorMessage)
+
+        LiveAiChatHelper.dismissInAppError()
+        val afterDismiss = LiveAiChatHelper.inAppRunState.value
+        assertFalse(afterDismiss.isRunning)
+        assertEquals(null, afterDismiss.errorMessage)
+    }
 }
