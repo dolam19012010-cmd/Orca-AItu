@@ -370,18 +370,53 @@ object ChatIntentManager {
             }
         } catch (_: Exception) {}
 
-        if (targetPackage == "com.zing.zalo") {
+        return null
+    }
+
+    private fun launchPackageSafely(context: Context, targetPackage: String): Boolean {
+        resolveLaunchIntent(context, targetPackage)?.let { intent ->
             try {
-                val zaloUriIntent = Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://zalo.me")).apply {
+                context.startActivity(intent)
+                return true
+            } catch (e: Exception) {
+                Log.w(TAG, "resolveLaunchIntent failed for $targetPackage: ${e.message}")
+            }
+        }
+
+        // Fallback for OEM ROMs (e.g. ColorOS/HyperOS) that return null from queryIntentActivities when GET_INSTALLED_APPS is restricted.
+        // Strictly package-scoped or explicit component so Android NEVER opens an unrelated app chooser.
+        val scopedCandidates = mutableListOf<Intent>()
+        scopedCandidates.add(
+            Intent(Intent.ACTION_MAIN).apply {
+                addCategory(Intent.CATEGORY_LAUNCHER)
+                setPackage(targetPackage)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
+            }
+        )
+        if (targetPackage == "com.zing.zalo") {
+            scopedCandidates.add(
+                Intent(Intent.ACTION_VIEW, android.net.Uri.parse("zalo://")).apply {
+                    setPackage("com.zing.zalo")
                     addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
                 }
-                if (zaloUriIntent.resolveActivity(pm) != null) {
-                    return zaloUriIntent
+            )
+            scopedCandidates.add(
+                Intent(Intent.ACTION_MAIN).apply {
+                    addCategory(Intent.CATEGORY_LAUNCHER)
+                    setClassName("com.zing.zalo", "com.zing.zalo.ui.ZaloLauncherActivity")
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
                 }
+            )
+        }
+
+        for (candidate in scopedCandidates) {
+            try {
+                context.startActivity(candidate)
+                return true
             } catch (_: Exception) {}
         }
 
-        return null
+        return false
     }
 
     private fun isEnglishLocale(context: Context): Boolean {
@@ -397,9 +432,7 @@ object ChatIntentManager {
         val appName = getAppDisplayName(targetPackage, context)
         val isEn = isEnglishLocale(context)
         return try {
-            val launchIntent = resolveLaunchIntent(context, targetPackage)
-            if (launchIntent != null) {
-                context.startActivity(launchIntent)
+            if (launchPackageSafely(context, targetPackage)) {
                 showToast(context, if (isEn) "🚀 Opening $appName..." else "🚀 Đang mở $appName...")
                 true
             } else {
@@ -415,7 +448,7 @@ object ChatIntentManager {
     /**
      * Nhảy vào cuộc trò chuyện 2 tầng:
      * - Tầng 1: PendingIntent từ cache (theo chatRefId hoặc soft match normalizedRoomKey)
-     * - Tầng 2: Mở App qua resolveLaunchIntent. Nếu PendingIntent đã chết/mất, Toast thông báo "Đã mất dấu phòng chat, đang mở $appName".
+     * - Tầng 2: Mở App qua launchPackageSafely. Nếu PendingIntent đã chết/mất, Toast thông báo "Đã mất dấu phòng chat, đang mở $appName".
      */
     fun jumpToChat(
         context: Context,
@@ -448,24 +481,16 @@ object ChatIntentManager {
             targetCache.remove(target.refId)
         }
 
-        val launchIntent = resolveLaunchIntent(context, targetPackage)
-
-        if (launchIntent != null) {
-            return try {
-                context.startActivity(launchIntent)
-                if (hadPendingIntent || !chatRefId.isNullOrBlank()) {
-                    showToast(context, if (isEn) "Lost direct chat link, opening $appName" else "Đã mất dấu phòng chat, đang mở $appName")
-                } else {
-                    showToast(context, if (isEn) "🚀 Opening $appName..." else "🚀 Đang mở $appName...")
-                }
-                JumpResult.OPENED_APP
-            } catch (e: Exception) {
-                Log.e(TAG, "Lỗi khi startActivity $targetPackage: ${e.message}")
-                JumpResult.FAILED
+        return if (launchPackageSafely(context, targetPackage)) {
+            if (hadPendingIntent || !chatRefId.isNullOrBlank()) {
+                showToast(context, if (isEn) "Lost direct chat link, opening $appName" else "Đã mất dấu phòng chat, đang mở $appName")
+            } else {
+                showToast(context, if (isEn) "🚀 Opening $appName..." else "🚀 Đang mở $appName...")
             }
+            JumpResult.OPENED_APP
         } else {
             showToast(context, if (isEn) "App $appName not found on device" else "Không tìm thấy $appName trên thiết bị")
-            return JumpResult.FAILED
+            JumpResult.FAILED
         }
     }
 

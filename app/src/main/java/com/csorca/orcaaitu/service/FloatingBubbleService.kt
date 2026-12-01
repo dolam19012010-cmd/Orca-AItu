@@ -2498,6 +2498,7 @@ class FloatingBubbleService : Service() {
                 val globalRequestStartedAt = System.currentTimeMillis()
                 val requestStartedAt = AtomicLong(System.currentTimeMillis())
                 val hasReceivedFirstToken = AtomicBoolean(false)
+                val hasSeenThinkingHeartbeat = AtomicBoolean(false)
                 val lastTokenReceivedAt = AtomicLong(0L)
                 val isWatchdogTimedOut = AtomicBoolean(false)
 
@@ -2515,6 +2516,13 @@ class FloatingBubbleService : Service() {
                         if (hasReceivedFirstToken.get()) {
                             val elapsedSinceLastToken = now - lastTokenReceivedAt.get()
                             if (elapsedSinceLastToken >= SSE_WATCHDOG_TIMEOUT_MS) {
+                                isWatchdogTimedOut.set(true)
+                                activeStreamingJob?.cancel(CancellationException("SSE_STREAM_WATCHDOG_TIMEOUT"))
+                                break
+                            }
+                        } else if (hasSeenThinkingHeartbeat.get()) {
+                            val elapsedSinceThought = now - requestStartedAt.get()
+                            if (elapsedSinceThought >= THINKING_STALL_TIMEOUT_MS) {
                                 isWatchdogTimedOut.set(true)
                                 activeStreamingJob?.cancel(CancellationException("SSE_STREAM_WATCHDOG_TIMEOUT"))
                                 break
@@ -2605,6 +2613,9 @@ class FloatingBubbleService : Service() {
                                     onStatusUpdate = { statusMsg ->
                                         if (!isStreamActive.get()) return@summarizeSession
                                         requestStartedAt.set(System.currentTimeMillis())
+                                        if (statusMsg.contains("➜") || statusMsg.contains("⚡")) {
+                                            hasSeenThinkingHeartbeat.set(false)
+                                        }
                                         hasReceivedFirstToken.set(false)
                                         lastTokenReceivedAt.set(0L)
                                         synchronized(accumulatedLive) {
@@ -2615,6 +2626,12 @@ class FloatingBubbleService : Service() {
                                             if (!isStreamActive.get() || !isActive) return@launch
                                             targetAdviceTv.text = statusMsg
                                             startTextShimmer(targetAdviceTv)
+                                        }
+                                    },
+                                    onThinkingHeartbeat = {
+                                        if (isStreamActive.get()) {
+                                            hasSeenThinkingHeartbeat.set(true)
+                                            requestStartedAt.set(System.currentTimeMillis())
                                         }
                                     }
                                 )
@@ -3501,7 +3518,7 @@ class FloatingBubbleService : Service() {
             shell.sendBtn.background = sendBtnBgCallingAi
             shell.sendBtn.isClickable = true
             val curAdvice = shell.adviceTv.text?.toString().orEmpty()
-            if (curAdvice.startsWith("⏳") || curAdvice.startsWith("🤖") || curAdvice.startsWith("🔍")) {
+            if (curAdvice.startsWith("⏳") || curAdvice.startsWith("🤖") || curAdvice.startsWith("🔍") || curAdvice.startsWith("🧠") || curAdvice.startsWith("⚡")) {
                 startTextShimmer(shell.adviceTv)
             }
             if (populateTasks) {
@@ -3731,6 +3748,7 @@ class FloatingBubbleService : Service() {
         private var activeInstance: WeakReference<FloatingBubbleService>? = null
         const val GLOBAL_REQUEST_TIMEOUT_MS = 120_000L
         const val SSE_WATCHDOG_TIMEOUT_MS = 28_000L
+        const val THINKING_STALL_TIMEOUT_MS = 40_000L
         const val INITIAL_CONNECTION_TIMEOUT_MS = 95_000L
         const val TAG_UNREAD_RED_DOT = "tag_unread_red_dot"
         const val ACTION_WAKE_TO_STATE_1 = "com.csorca.orcaaitu.action.WAKE_TO_STATE_1"
@@ -3856,7 +3874,16 @@ class FloatingBubbleService : Service() {
                 }
             }
 
-            // 4. Watchdog connection window timeout (90s)
+            // 4. In-flight streaming / thinking stall timeout
+            if (msg.contains("SSE_STREAM_WATCHDOG_TIMEOUT", ignoreCase = true)) {
+                return if (isEn) {
+                    Pair("AI Stream Interrupted", "AI response stream was stalled for too long. Tap to retry.")
+                } else {
+                    Pair("Gián đoạn dữ liệu AI", "Dòng phản hồi AI bị ngắt quãng quá lâu. Chạm để thử lại.")
+                }
+            }
+
+            // 5. Watchdog connection window timeout (90s)
             if (isWatchdogTimedOut || msg.contains("INITIAL_CONNECTION_TIMEOUT", ignoreCase = true)) {
                 return if (isEn) {
                     Pair("Server response timeout (>90s)", "No response from AI after 90 seconds. Tap to retry.")
@@ -3865,21 +3892,12 @@ class FloatingBubbleService : Service() {
                 }
             }
 
-            // 4b. AI provider timeout / slow response
+            // 5b. AI provider timeout / slow response
             if (msg.contains("phản hồi quá lâu", ignoreCase = true)) {
                 return if (isEn) {
                     Pair("Server slow response", "$msg. Tap to retry.")
                 } else {
                     Pair("Máy chủ phản hồi quá lâu", "$msg. Chạm để thử lại.")
-                }
-            }
-
-            // 5. In-flight streaming stall timeout (25s)
-            if (msg.contains("SSE_STREAM_WATCHDOG_TIMEOUT", ignoreCase = true)) {
-                return if (isEn) {
-                    Pair("AI Stream Interrupted", "AI response stream was stalled for over 25s. Tap to retry.")
-                } else {
-                    Pair("Gián đoạn dữ liệu AI", "Dòng phản hồi AI bị ngắt quãng quá 25 giây. Chạm để thử lại.")
                 }
             }
 

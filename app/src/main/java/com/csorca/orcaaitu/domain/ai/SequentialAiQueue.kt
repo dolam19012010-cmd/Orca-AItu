@@ -45,7 +45,8 @@ object SequentialAiQueue {
         onTokenDelta: ((String) -> Unit)? = null,
         onStatusUpdate: ((String) -> Unit)? = null,
         proxyConfig: ProxyExecutionConfig? = null,
-        proxyRoundContext: ProxyRoundContext? = null
+        proxyRoundContext: ProxyRoundContext? = null,
+        onThinkingHeartbeat: (() -> Unit)? = null
     ): Result<Pair<String, ApiKeyConfig>> {
         val userPrefs = UserPreferences.getInstance(context)
         val effectiveProxyConfig = proxyConfig ?: if (userPrefs.isManagedCodeMode()) userPrefs.getProxyExecutionConfig() else null
@@ -78,6 +79,8 @@ object SequentialAiQueue {
                         val rawContentAcc = StringBuilder()
                         var usedKeyConfig: ApiKeyConfig? = null
                         var completedFullContent = ""
+                        var hasNotifiedStarted = false
+                        var hasNotifiedThinking = false
 
                         proxyClient.streamChat(
                             config = effectiveProxyConfig,
@@ -87,6 +90,20 @@ object SequentialAiQueue {
                             round = round
                         ).collect { event ->
                             when (event) {
+                                is StreamUiEvent.Started -> {
+                                    onThinkingHeartbeat?.invoke()
+                                    if (!hasNotifiedStarted && !hasNotifiedThinking && rawContentAcc.isEmpty()) {
+                                        hasNotifiedStarted = true
+                                        onStatusUpdate?.invoke("🤖 Đang kết nối kênh AI...")
+                                    }
+                                }
+                                is StreamUiEvent.ThoughtDelta -> {
+                                    onThinkingHeartbeat?.invoke()
+                                    if (!hasNotifiedThinking && rawContentAcc.isEmpty()) {
+                                        hasNotifiedThinking = true
+                                        onStatusUpdate?.invoke("🧠 AI đang suy nghĩ...")
+                                    }
+                                }
                                 is StreamUiEvent.ContentDelta -> {
                                     rawContentAcc.append(event.text)
                                     onTokenDelta(event.text)
@@ -128,6 +145,8 @@ object SequentialAiQueue {
                     val rawContentAcc = StringBuilder()
                     var usedKeyConfig: ApiKeyConfig? = null
                     var completedFullContent = ""
+                    var hasNotifiedStarted = false
+                    var hasNotifiedThinking = false
 
                     try {
                         val streamFlow = streamingClient.streamWithSpikeRacing(
@@ -137,6 +156,20 @@ object SequentialAiQueue {
                         )
                         streamFlow.collect { event ->
                             when (event) {
+                                is StreamUiEvent.Started -> {
+                                    onThinkingHeartbeat?.invoke()
+                                    if (!hasNotifiedStarted && !hasNotifiedThinking && rawContentAcc.isEmpty()) {
+                                        hasNotifiedStarted = true
+                                        onStatusUpdate?.invoke("🤖 Đang kết nối kênh AI...")
+                                    }
+                                }
+                                is StreamUiEvent.ThoughtDelta -> {
+                                    onThinkingHeartbeat?.invoke()
+                                    if (!hasNotifiedThinking && rawContentAcc.isEmpty()) {
+                                        hasNotifiedThinking = true
+                                        onStatusUpdate?.invoke("🧠 AI đang suy nghĩ...")
+                                    }
+                                }
                                 is StreamUiEvent.ContentDelta -> {
                                     rawContentAcc.append(event.text)
                                     onTokenDelta(event.text)
@@ -148,6 +181,8 @@ object SequentialAiQueue {
                                 is StreamUiEvent.SpikeDetected -> {
                                     if (event.isInFlightReset) {
                                         rawContentAcc.setLength(0)
+                                        hasNotifiedStarted = false
+                                        hasNotifiedThinking = false
                                     }
                                     val statusMsg = "Key ${event.failedKeyIndex} ${event.failureReason} ➜ Đang kết nối Key ${event.backupKeyIndex}"
                                     onStatusUpdate?.invoke(statusMsg)
@@ -155,7 +190,6 @@ object SequentialAiQueue {
                                 is StreamUiEvent.Error -> {
                                     throw event.throwable
                                 }
-                                else -> {}
                             }
                         }
                         val finalUsedKey = usedKeyConfig ?: resolvedKeys.first()

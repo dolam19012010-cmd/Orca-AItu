@@ -106,9 +106,16 @@ internal fun ScheduledHoursSection(
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.End,
+            horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
+            Text(
+                text = "Khung giờ tự động (${scheduledHours.size})",
+                style = MaterialTheme.typography.bodySmall,
+                color = TextSecondaryDark,
+                fontWeight = FontWeight.Medium,
+                modifier = Modifier.weight(1f)
+            )
             OutlinedButton(
                 onClick = onAddHourClick,
                 shape = RoundedCornerShape(8.dp),
@@ -171,20 +178,12 @@ private fun RemovableHourChip(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Column {
-                Text(
-                    text = time,
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold,
-                    color = AccentCyan
-                )
-                Text(
-                    text = "Báo cáo tự động",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = TextMutedDark,
-                    fontSize = 10.sp
-                )
-            }
+            Text(
+                text = time,
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.Bold,
+                color = AccentCyan
+            )
             IconButton(
                 onClick = onRemove,
                 modifier = Modifier.size(28.dp)

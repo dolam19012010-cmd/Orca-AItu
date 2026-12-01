@@ -92,7 +92,8 @@ object LiveAiChatHelper {
         userQueryOrInstruction: String? = null,
         onTokenDelta: ((String) -> Unit)? = null,
         nominalShiftTag: String? = null,
-        onStatusUpdate: ((String) -> Unit)? = null
+        onStatusUpdate: ((String) -> Unit)? = null,
+        onThinkingHeartbeat: (() -> Unit)? = null
     ): Result<SessionSummaryResult> = withContext(Dispatchers.IO) {
         val db = AppDatabase.getDatabase(context)
         val prefs = UserPreferences.getInstance(context)
@@ -291,7 +292,8 @@ object LiveAiChatHelper {
             onTokenDelta = onTokenDelta,
             onStatusUpdate = onStatusUpdate,
             proxyConfig = proxyConfig,
-            proxyRoundContext = proxyRoundContext
+            proxyRoundContext = proxyRoundContext,
+            onThinkingHeartbeat = onThinkingHeartbeat
         )
 
         if (result.isSuccess) {
