@@ -48,16 +48,18 @@ class SummaryWorker(
 
         val database = AppDatabase.getDatabase(applicationContext)
         val preferences = UserPreferences.getInstance(applicationContext)
-        if (preferences.isManagedCodeMode()) {
-            Log.i(TAG, "Đang dùng chế độ Key sẵn (Code) — bỏ qua tóm tắt chạy nền tự động để bảo vệ hạn mức lượt/ngày.")
-            rescheduleNextOccurrenceIfNeeded()
-            return Result.success()
-        }
-        val keyPool = preferences.getKeyPool().filter { it.isEnabled && it.rawKey.isNotBlank() }
+        val isManagedCodeMode = preferences.isManagedCodeMode()
+        val keyPool = if (!isManagedCodeMode) preferences.getKeyPool().filter { it.isEnabled && it.rawKey.isNotBlank() } else emptyList()
 
-        Log.i(TAG, "SummaryWorker bắt đầu thực thi tác vụ tóm tắt [${nominalShiftTag ?: "Thủ công"}]...")
+        Log.i(TAG, "SummaryWorker bắt đầu thực thi tác vụ tóm tắt [${nominalShiftTag ?: "Thủ công"}] (CloudCode=$isManagedCodeMode)...")
 
-        if (keyPool.isEmpty()) {
+        if (isManagedCodeMode) {
+            if (preferences.getProxyExecutionConfig() == null) {
+                Log.i(TAG, "Đang bật Key sẵn (Cloud) nhưng chưa nhập Mã truy cập hợp lệ. Hoàn tất chu kỳ.")
+                rescheduleNextOccurrenceIfNeeded()
+                return Result.success()
+            }
+        } else if (keyPool.isEmpty()) {
             Log.i(TAG, "Chưa thiết lập bất kỳ API Key nào trong Key Pool. Hoàn tất chu kỳ để tiết kiệm pin.")
             rescheduleNextOccurrenceIfNeeded()
             return Result.success()
@@ -83,6 +85,7 @@ class SummaryWorker(
             val activeSessionId = preferences.getSelectedSessionId()
 
             var anySessionSuccess = false
+            var fatalProxyStop = false
             var displaySummaryContent: String? = null
             var displayModelInfo: String? = null
             var displayMessageCount = 0
@@ -123,8 +126,19 @@ class SummaryWorker(
                     }
                     Log.i(TAG, "Tóm tắt phiên '${session.name}' thành công bằng [${usedKeyConfig.provider.displayName}]!")
                 } else {
-                    val err = result.exceptionOrNull()?.message
-                    Log.w(TAG, "Tóm tắt phiên '${session.name}' thất bại: $err")
+                    val failure = result.exceptionOrNull()
+                    Log.w(TAG, "Tóm tắt phiên '${session.name}' thất bại: ${failure?.message}")
+                    if (failure is com.csorca.orcaaitu.data.remote.ProxyServiceException &&
+                        failure.errorCode in setOf(
+                            com.csorca.orcaaitu.data.remote.ProxyErrorCode.DAILY_QUOTA_EXCEEDED,
+                            com.csorca.orcaaitu.data.remote.ProxyErrorCode.SERVICE_LOCKED,
+                            com.csorca.orcaaitu.data.remote.ProxyErrorCode.ACCESS_CODE_REQUIRED
+                        )
+                    ) {
+                        Log.w(TAG, "Dừng sớm batch SummaryWorker do lỗi Proxy [${failure.errorCode}].")
+                        fatalProxyStop = true
+                        break
+                    }
                 }
             }
 
@@ -170,7 +184,7 @@ class SummaryWorker(
 
                 rescheduleNextOccurrenceIfNeeded()
                 Result.success()
-            } else if (anySessionSuccess) {
+            } else if (anySessionSuccess || fatalProxyStop) {
                 rescheduleNextOccurrenceIfNeeded()
                 Result.success()
             } else {

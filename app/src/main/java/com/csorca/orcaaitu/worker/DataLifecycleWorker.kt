@@ -49,8 +49,14 @@ class DataLifecycleWorker(
                 val previousMemory = database.dailyMemoryDao().getRecentDailyMemories(limit = 1).firstOrNull()?.condensedMemory.orEmpty()
                 val activeAlarms = database.smartAlarmDao().getActiveAlarms()
                 val fixedContext = preferences.getCustomFixedContext().trim()
+                val isManagedCodeMode = preferences.isManagedCodeMode()
+                val hasAiBackend = if (isManagedCodeMode) {
+                    preferences.getProxyExecutionConfig() != null
+                } else {
+                    keyPool.isNotEmpty()
+                }
 
-                if ((todaySummaries.isNotEmpty() || activeAlarms.isNotEmpty()) && existingMemory == null && !preferences.isManagedCodeMode() && keyPool.isNotEmpty()) {
+                if ((todaySummaries.isNotEmpty() || activeAlarms.isNotEmpty()) && existingMemory == null && hasAiBackend) {
                     val totalMessages = todaySummaries.sumOf { it.messageCount }
                     val combinedText = if (todaySummaries.isNotEmpty()) {
                         todaySummaries.joinToString("\n\n---\n\n") {
@@ -122,7 +128,12 @@ class DataLifecycleWorker(
                     val result = com.csorca.orcaaitu.domain.ai.SequentialAiQueue.execute(
                         context = applicationContext,
                         session = com.csorca.orcaaitu.data.preferences.SummarySessionConfig.createMainSession(),
-                        prompt = rollupPrompt
+                        prompt = rollupPrompt,
+                        proxyRoundContext = if (isManagedCodeMode) {
+                            com.csorca.orcaaitu.data.remote.ProxyRoundContext(roundOverride = "daily_memory")
+                        } else {
+                            null
+                        }
                     )
 
                     if (result.isSuccess) {
@@ -142,6 +153,8 @@ class DataLifecycleWorker(
                         Log.i(TAG, "Đã cập nhật Trí nhớ ngữ cảnh hợp nhất cho $todayStr (id=$insertedId)")
                     }
                 }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
             } catch (e: Exception) {
                 Log.e(TAG, "Lỗi khi cập nhật Trí nhớ ngữ cảnh: ${e.message}", e)
             }

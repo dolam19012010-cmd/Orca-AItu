@@ -289,4 +289,18 @@ class ManagedProxyClientTest {
         assertEquals(AiKeySourceMode.CUSTOM_KEYS, AiKeySourceMode.fromCode("unknown"))
         assertEquals(AiKeySourceMode.MANAGED_CODE, AiKeySourceMode.fromCode("managed_code"))
     }
+
+    @Test
+    fun proxyRoundContext_roundOverrideDailyMemory_preservesTurnIdWithoutTouchingDefaultFlow() {
+        val dailyCtx = ProxyRoundContext(turnId = "mem-turn-1", roundOverride = "daily_memory")
+        assertEquals("mem-turn-1" to "daily_memory", dailyCtx.resolveRound2Args())
+
+        val normalCtx = ProxyRoundContext(turnId = "norm-turn-1")
+        val normalDirect = normalCtx.resolveRound2Args()
+        assertEquals("direct", normalDirect.second)
+        assertFalse("Direct fallback must allocate a fresh turnId", normalDirect.first == "norm-turn-1")
+
+        normalCtx.round1CommittedOnProxy = true
+        assertEquals("norm-turn-1" to "2", normalCtx.resolveRound2Args())
+    }
 }

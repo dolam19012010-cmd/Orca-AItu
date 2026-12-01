@@ -76,7 +76,8 @@ data class ProxyExecutionConfig(
 )
 
 class ProxyRoundContext(
-    val turnId: String = UUID.randomUUID().toString()
+    val turnId: String = UUID.randomUUID().toString(),
+    val roundOverride: String? = null
 ) {
     @Volatile
     var round1CommittedOnProxy: Boolean = false
@@ -84,6 +85,9 @@ class ProxyRoundContext(
     fun round1RequestArgs(): Pair<String, String> = turnId to "1"
 
     fun resolveRound2Args(): Pair<String, String> {
+        if (!roundOverride.isNullOrBlank()) {
+            return turnId to roundOverride
+        }
         return if (round1CommittedOnProxy) {
             turnId to "2"
         } else {
