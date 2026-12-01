@@ -72,10 +72,16 @@ class NotificationMonitorService : NotificationListenerService() {
             return
         }
 
-        // 1.1. Cache PendingIntent for direct jump to chat (ignoring Group Summary to avoid jumping to Home)
-        val isGroupSummary = (sbn.notification.flags and Notification.FLAG_GROUP_SUMMARY) != 0
+        // 1.1. Cache PendingIntent for direct jump to chat (only monitored chat apps, never downloads/screenshots)
         val contentIntent = sbn.notification.contentIntent
-        if (!isGroupSummary && contentIntent != null) {
+        if (contentIntent != null && isCacheableChatNotification(
+                packageName = packageName,
+                category = sbn.notification.category,
+                flags = sbn.notification.flags,
+                title = title,
+                content = content
+            )
+        ) {
             ChatIntentManager.cacheChatTarget(
                 packageName = packageName,
                 rawTitle = title,
@@ -148,18 +154,30 @@ class NotificationMonitorService : NotificationListenerService() {
         try {
             val activeList = activeNotifications ?: return
             for (sbn in activeList) {
+                val pkg = sbn.packageName ?: continue
+                if (pkg !in ChatIntentManager.ALLOWED_CHAT_PACKAGES || !preferences.isAppMonitored(pkg)) {
+                    continue
+                }
                 val notif = sbn.notification ?: continue
-                val isGroupSummary = (notif.flags and Notification.FLAG_GROUP_SUMMARY) != 0
-                val contentIntent = notif.contentIntent
-                if (!isGroupSummary && contentIntent != null) {
-                    val rawTitle = resolveNotificationSender(notif.extras)
-                    if (rawTitle.isNotBlank() && rawTitle != "Người gửi ẩn danh") {
-                        ChatIntentManager.cacheChatTarget(
-                            packageName = sbn.packageName,
-                            rawTitle = rawTitle,
-                            pendingIntent = contentIntent
-                        )
-                    }
+                val contentIntent = notif.contentIntent ?: continue
+                val extras = notif.extras
+                val rawTitle = resolveNotificationSender(extras)
+                val text = extras?.getCharSequence(Notification.EXTRA_TEXT)?.toString()?.trim().orEmpty()
+                val bigText = extras?.getCharSequence(Notification.EXTRA_BIG_TEXT)?.toString()?.trim().orEmpty()
+                val content = if (bigText.isNotBlank()) bigText else text
+                if (isCacheableChatNotification(
+                        packageName = pkg,
+                        category = notif.category,
+                        flags = notif.flags,
+                        title = rawTitle,
+                        content = content
+                    )
+                ) {
+                    ChatIntentManager.cacheChatTarget(
+                        packageName = pkg,
+                        rawTitle = rawTitle,
+                        pendingIntent = contentIntent
+                    )
                 }
             }
             Log.i(TAG, "Đã khôi phục cache chat target từ active notifications: ${ChatIntentManager.getCacheSize()} items")
@@ -232,6 +250,39 @@ class NotificationMonitorService : NotificationListenerService() {
                 recentNotificationsLruCache.put(key, now)
                 return false
             }
+        }
+
+        private val NON_CHAT_MEDIA_KEYWORDS = listOf(
+            "đã lưu ảnh",
+            "đang tải",
+            "tải xuống",
+            "screenshot",
+            "ảnh chụp màn hình",
+            "downloading",
+            "saved image"
+        )
+
+        internal fun isCacheableChatNotification(
+            packageName: String?,
+            category: String?,
+            flags: Int,
+            title: String,
+            content: String
+        ): Boolean {
+            if (packageName !in ChatIntentManager.ALLOWED_CHAT_PACKAGES) return false
+            if ((flags and Notification.FLAG_GROUP_SUMMARY) != 0 ||
+                (flags and Notification.FLAG_ONGOING_EVENT) != 0 ||
+                (flags and Notification.FLAG_FOREGROUND_SERVICE) != 0
+            ) {
+                return false
+            }
+            if (category == Notification.CATEGORY_PROGRESS || category == Notification.CATEGORY_STATUS) {
+                return false
+            }
+            val cleanTitle = title.trim()
+            if (cleanTitle.isBlank() || cleanTitle == "Người gửi ẩn danh") return false
+            val combined = "$cleanTitle\n$content".lowercase()
+            return NON_CHAT_MEDIA_KEYWORDS.none { combined.contains(it) }
         }
 
         fun clearDeduplicationCacheForTesting() {

@@ -259,4 +259,105 @@ class ChatIntentManagerTest {
         assertEquals("com.zing.zalo", fallbackPackage)
         assertEquals("Zalo", ChatIntentManager.getAppDisplayName(fallbackPackage))
     }
+
+    private fun allocateFakePendingIntent(): android.app.PendingIntent {
+        val unsafeClass = Class.forName("sun.misc.Unsafe")
+        val theUnsafeField = unsafeClass.getDeclaredField("theUnsafe").apply { isAccessible = true }
+        val unsafe = theUnsafeField.get(null)
+        val allocateMethod = unsafeClass.getMethod("allocateInstance", Class::class.java)
+        return allocateMethod.invoke(unsafe, android.app.PendingIntent::class.java) as android.app.PendingIntent
+    }
+
+    @Test
+    fun testRejectsNonChatPackages_andFiltersMediaNotifications() {
+        assertEquals(
+            setOf("com.zing.zalo", "org.telegram.messenger", "com.facebook.orca"),
+            ChatIntentManager.ALLOWED_CHAT_PACKAGES
+        )
+
+        val fakePendingIntent = allocateFakePendingIntent()
+
+        // Non-null PendingIntent from Samsung Capture & arbitrary non-chat packages must still be rejected
+        ChatIntentManager.cacheChatTarget(
+            packageName = "com.samsung.android.app.smartcapture",
+            rawTitle = "Đã lưu ảnh chụp màn hình",
+            pendingIntent = fakePendingIntent
+        )
+        ChatIntentManager.cacheChatIntent(
+            packageName = "com.samsung.android.app.smartcapture",
+            senderTitle = "Samsung Capture",
+            pendingIntent = fakePendingIntent
+        )
+        assertEquals(0, ChatIntentManager.targetCache.size())
+        assertEquals(0, ChatIntentManager.getCacheSize())
+        assertNull(ChatIntentManager.getCachedIntent("com.samsung.android.app.smartcapture", "Đã lưu ảnh chụp màn hình"))
+        assertNull(ChatIntentManager.getCachedIntent("com.samsung.android.app.smartcapture", "Samsung Capture"))
+        assertNull(ChatIntentManager.findBestMatchingIntent("Samsung Capture", "Ảnh chụp màn hình"))
+
+        // Positive control: a real monitored chat app with non-null PendingIntent IS accepted
+        ChatIntentManager.cacheChatTarget(
+            packageName = "com.zing.zalo",
+            rawTitle = "Ha Hue",
+            pendingIntent = fakePendingIntent
+        )
+        assertEquals(1, ChatIntentManager.targetCache.size())
+        assertNotNull(ChatIntentManager.getCachedIntent("com.zing.zalo", "Ha Hue"))
+        assertEquals("com.zing.zalo", ChatIntentManager.findBestMatchingIntent("Ha Hue", "")?.packageName)
+
+        // resolveTargetPackage must never return a non-chat package even with ambiguous input or 'o' chatRefId
+        val pkgFromAmbiguous = ChatIntentManager.resolveTargetPackage("Ha Hue", "Mang bài kiểm tra đi nộp", null)
+        assertTrue(pkgFromAmbiguous in ChatIntentManager.ALLOWED_CHAT_PACKAGES)
+        assertEquals("com.zing.zalo", pkgFromAmbiguous)
+
+        val pkgFromOtherRef = ChatIntentManager.resolveTargetPackage("Samsung Capture", "Ảnh chụp màn hình", "o9a2b")
+        assertTrue(pkgFromOtherRef in ChatIntentManager.ALLOWED_CHAT_PACKAGES)
+        assertEquals("com.zing.zalo", pkgFromOtherRef)
+
+        // NotificationMonitorService filter must reject non-chat apps, progress/status categories, and media/screenshot alerts
+        assertFalse(
+            NotificationMonitorService.isCacheableChatNotification(
+                packageName = "com.samsung.android.app.smartcapture",
+                category = android.app.Notification.CATEGORY_MESSAGE,
+                flags = 0,
+                title = "Đã lưu ảnh chụp màn hình",
+                content = "Chạm để xem ảnh"
+            )
+        )
+        assertFalse(
+            NotificationMonitorService.isCacheableChatNotification(
+                packageName = "com.zing.zalo",
+                category = android.app.Notification.CATEGORY_PROGRESS,
+                flags = 0,
+                title = "Zalo",
+                content = "Đang tải tệp..."
+            )
+        )
+        assertFalse(
+            NotificationMonitorService.isCacheableChatNotification(
+                packageName = "com.zing.zalo",
+                category = android.app.Notification.CATEGORY_STATUS,
+                flags = 0,
+                title = "Zalo",
+                content = "Đang đồng bộ"
+            )
+        )
+        assertFalse(
+            NotificationMonitorService.isCacheableChatNotification(
+                packageName = "com.zing.zalo",
+                category = android.app.Notification.CATEGORY_MESSAGE,
+                flags = 0,
+                title = "Zalo",
+                content = "Đã lưu ảnh vào thư viện"
+            )
+        )
+        assertTrue(
+            NotificationMonitorService.isCacheableChatNotification(
+                packageName = "com.zing.zalo",
+                category = android.app.Notification.CATEGORY_MESSAGE,
+                flags = 0,
+                title = "Ha Hue",
+                content = "Mang bài kiểm tra giữa kì 1 đi nộp nhé"
+            )
+        )
+    }
 }

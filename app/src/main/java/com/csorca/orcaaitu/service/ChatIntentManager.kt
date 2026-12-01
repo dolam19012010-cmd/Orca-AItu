@@ -141,6 +141,11 @@ object ChatIntentManager {
 
     const val CACHE_EXPIRY_MS = 12 * 3600 * 1000L // 12 giờ
     const val CACHE_CAPACITY = 50
+    val ALLOWED_CHAT_PACKAGES = setOf(
+        "com.zing.zalo",
+        "org.telegram.messenger",
+        "com.facebook.orca"
+    )
 
     val targetCache = ChatTargetLruCache(capacity = CACHE_CAPACITY, ttlMs = CACHE_EXPIRY_MS)
 
@@ -206,7 +211,7 @@ object ChatIntentManager {
         rawTitle: String,
         pendingIntent: PendingIntent?
     ) {
-        if (pendingIntent == null) return
+        if (packageName !in ALLOWED_CHAT_PACKAGES || pendingIntent == null) return
         val normalizedKey = normalizeRoomKey(rawTitle)
         val refId = generateChatRefId(packageName, normalizedKey)
         val target = CachedChatTarget(
@@ -226,7 +231,7 @@ object ChatIntentManager {
         pendingIntent: PendingIntent?,
         extractedPhoneOrUsername: String? = null
     ) {
-        if (pendingIntent == null) return
+        if (packageName !in ALLOWED_CHAT_PACKAGES || pendingIntent == null) return
         val cleanSender = normalizeText(senderTitle)
         val key = buildKey(packageName, cleanSender)
         intentCache[key] = CachedChatIntent(
@@ -253,8 +258,9 @@ object ChatIntentManager {
         cleanExpiredCache()
         val cleanSource = normalizeText(sourceText)
         val cleanTitle = normalizeText(taskTitle)
+        val allowedCached = intentCache.values.filter { it.packageName in ALLOWED_CHAT_PACKAGES }
 
-        for ((_, cached) in intentCache) {
+        for (cached in allowedCached) {
             val cachedSender = normalizeText(cached.senderTitle)
             if (cleanSource.isNotBlank() && (cleanSource.contains(cachedSender) || cachedSender.contains(cleanSource))) {
                 return cached
@@ -272,13 +278,13 @@ object ChatIntentManager {
         }
 
         if (targetPackage != null) {
-            val matchByPackage = intentCache.values
+            val matchByPackage = allowedCached
                 .filter { it.packageName == targetPackage }
                 .maxByOrNull { it.timestamp }
             if (matchByPackage != null) return matchByPackage
         }
 
-        return intentCache.values.maxByOrNull { it.timestamp }
+        return allowedCached.maxByOrNull { it.timestamp }
     }
 
     fun resolveTargetPackage(sourceText: String, taskTitle: String, chatRefId: String? = null): String {
@@ -299,7 +305,8 @@ object ChatIntentManager {
             cleanSource.contains("messenger") || cleanSource.contains("facebook") || cleanSource.contains("mess") -> return "com.facebook.orca"
         }
 
-        for ((_, cached) in intentCache) {
+        val allowedCached = intentCache.values.filter { it.packageName in ALLOWED_CHAT_PACKAGES }
+        for (cached in allowedCached) {
             val cachedSender = normalizeText(cached.senderTitle)
             if (cachedSender.isNotBlank()) {
                 if (cleanSource.contains(cachedSender) || cachedSender.contains(cleanSource)) {
@@ -317,7 +324,7 @@ object ChatIntentManager {
             cleanTitle.contains("messenger") || cleanTitle.contains("mess") -> return "com.facebook.orca"
         }
 
-        val latest = intentCache.values.maxByOrNull { it.timestamp }
+        val latest = allowedCached.maxByOrNull { it.timestamp }
         if (latest != null) {
             return latest.packageName
         }
@@ -509,10 +516,6 @@ object ChatIntentManager {
 
     private fun launchPendingIntent(context: Context, pendingIntent: PendingIntent): Boolean {
         return try {
-            val fillInIntent = Intent().apply {
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            }
-
             val bundle = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
                 // Android 14+ (API 34) & Android 15 (API 35): Cho phép Background Activity Launch
                 ActivityOptions.makeBasic().apply {
@@ -523,7 +526,7 @@ object ChatIntentManager {
                 null
             }
 
-            pendingIntent.send(context, 0, fillInIntent, null, null, null, bundle)
+            pendingIntent.send(context, 0, null, null, null, null, bundle)
             true
         } catch (e: PendingIntent.CanceledException) {
             Log.e(TAG, "PendingIntent đã bị hủy: ${e.message}")
