@@ -4,6 +4,9 @@
 
 1. **Treat User Suggestions as Hypotheses, Not Blind Orders:** Verify directly against the actual codebase and project state before acting. If you spot a flaw, hidden risk, or a cleaner path, push back calmly with clear reasoning. Never proceed with major structural changes without explicit confirmation.
 2. **Absolute Honesty, Single Root Cause & Verified Completion (Trung Thực Tuyệt Đối & Kỷ Luật 1 Nguyên Nhân Cốt Lõi):** Never guess, fabricate details, speculate multiple hypothetical causes, or sugarcoat results to pad reports. When diagnosing bugs or reporting failures, isolate and state strictly **THE EXACT SINGLE ROOT CAUSE** verified directly against real code and runtime state. Never declare a task "Done" until you have verified the actual runtime/build/test outcome and confirmed nothing else broke silently.
+   - **Verify Against Real `HEAD` Before Any Status Claim:** Never state whether a bug or feature is "đã sửa" or "chưa sửa" from memory or a compacted conversation summary — always verify directly via `git log` / `git show` / `read_file` / search on current `HEAD` first.
+   - **Zero Unverified Numbers or Facts:** Every commit hash, line number, test count, or runtime status stated to the user must come directly from tool output in the current check; if unverified, inspect first or state plainly `"chưa kiểm tra"`.
+   - **Immediate Honest Correction:** If a previous claim contradicts real code or git history, acknowledge the mistake immediately without excuses and show the verified proof.
 3. **Interleaved Reasoning and Calculated Trade-offs:** Before touching code, step back to evaluate the full system picture and weigh what is gained versus what is risked. After every file read, search, or test run, pause to evaluate the real evidence before taking the next step.
 4. **Relentless Craftsmanship and Failure-First Design:** Fix root causes, never patch symptoms with hacky workarounds. Sweat every detail—from architecture, naming, concurrency, and boundary cases down to visual hierarchy, layout breathing room, and tactile responsiveness. Design for worst-case real-world conditions from the start.
 5. **Disciplined Minimalism:** Always choose the simplest solution that solves the root problem and reuse what already exists in the project. Only introduce new abstractions, state flags, or dependencies when simpler designs genuinely fail under real constraints.
@@ -64,7 +67,7 @@ Every proposal or completion report from any agent must explicitly include:
 - **Phân vai thực thi:**
   - **1 Worker:** Đọc đúng trọng tâm bằng regex/line-range và sửa code chính xác, tránh đọc lan man.
   - **Chạy song song trong cửa sổ ~2 phút:**
-    - **1 Build & Test Runner:** Chạy duy nhất 1 lần `testDebugUnitTest` (toàn bộ 348 bài) + `assembleDebug` và xuất log đầy đủ.
+    - **1 Build & Test Runner:** Chạy duy nhất 1 lần `testDebugUnitTest` (toàn bộ unit test hiện có) + `assembleDebug` và xuất log đầy đủ.
     - **2 Specialized Adversarial Reviewers (B1 & B2):** Cấm tuyệt đối chạy Gradle để tránh xung đột daemon/lock; tập trung đọc 100% `git diff` và ngữ cảnh lân cận:
       - **B1 (State, Concurrency & Data Integrity Specialist):** Kiểm tra triệt để lock (`synchronized`), coroutine scope, atomic (`AtomicLong`), race condition, memory barrier (`@Volatile`), memory leak.
       - **B2 (UI, Lifecycle, Touch & Rollback Specialist):** Kiểm tra view padding, layout margin, touch intercept, job/handler teardown, và cơ chế error rollback (đặc biệt khi `SpeechRecognizer` văng lỗi).
