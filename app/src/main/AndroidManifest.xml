@@ -120,6 +120,12 @@
             android:enabled="true"
             android:exported="false" />
 
+        <!-- Exact Shift Alarm Receiver for scheduled AI summary shifts across Doze -->
+        <receiver
+            android:name=".receiver.ShiftAlarmReceiver"
+            android:enabled="true"
+            android:exported="false" />
+
     </application>
 
 </manifest>

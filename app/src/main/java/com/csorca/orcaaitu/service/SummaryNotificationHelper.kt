@@ -15,7 +15,9 @@ import com.csorca.orcaaitu.ui.MainActivity
 object SummaryNotificationHelper {
 
     private const val CHANNEL_ID = "aitu_report_channel"
+    private const val CHANNEL_SYNC_ID = "aitu_sync_channel"
     private const val NOTIFICATION_ID = 2002
+    const val SHIFT_FOREGROUND_NOTIFICATION_ID = 2005
 
     /**
      * Sends a reliable, clean notification report.
@@ -114,6 +116,93 @@ object SummaryNotificationHelper {
             .build()
 
         notificationManager.notify(NOTIFICATION_ID, notification)
+    }
+
+    fun showShiftProxyAlertNotification(
+        context: Context,
+        timeSlot: String,
+        errorCode: com.csorca.orcaaitu.data.remote.ProxyErrorCode
+    ) {
+        val notificationManager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        createReportChannel(notificationManager)
+
+        val isEn = com.csorca.orcaaitu.data.preferences.UserPreferences.getInstance(context).getAppLanguage() ==
+            com.csorca.orcaaitu.ui.locale.AppLanguage.ENGLISH
+
+        val (title, body) = when (errorCode) {
+            com.csorca.orcaaitu.data.remote.ProxyErrorCode.DAILY_QUOTA_EXCEEDED -> {
+                if (isEn) {
+                    "⏳ Shift [$timeSlot] skipped: Cloud quota reached" to "Daily Cloud limit is full. Queued notes remain saved for the next shift."
+                } else {
+                    "⏳ Ca [$timeSlot] tạm dừng: Đã hết lượt Cloud hôm nay" to "Đã chạm giới hạn lượt trong ngày. Lời dặn gửi đợi (nếu có) vẫn được giữ sang ca sau."
+                }
+            }
+            com.csorca.orcaaitu.data.remote.ProxyErrorCode.ACCESS_CODE_REQUIRED -> {
+                if (isEn) {
+                    "🔑 Shift [$timeSlot] paused: Invalid Access Code" to "Please check your Cloud access code in Settings."
+                } else {
+                    "🔑 Ca [$timeSlot] tạm dừng: Mã truy cập Cloud chưa hợp lệ" to "Vui lòng vào Cài đặt -> Cấu hình API Key để kiểm tra lại mã."
+                }
+            }
+            else -> {
+                if (isEn) {
+                    "🛠 Shift [$timeSlot] paused: Cloud service maintenance" to "Cloud proxy is temporarily locked. Queued notes stay preserved."
+                } else {
+                    "🛠 Ca [$timeSlot] tạm dừng: Cloud đang tạm khóa bảo trì" to "Lời dặn gửi đợi (nếu có) vẫn được giữ lại cho ca kế tiếp."
+                }
+            }
+        }
+
+        val contentIntent = Intent(context, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            putExtra("navigate_to", "settings")
+        }
+        val contentPendingIntent = PendingIntent.getActivity(
+            context,
+            NOTIFICATION_ID + 2,
+            contentIntent,
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        )
+
+        val notification = NotificationCompat.Builder(context, CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_notification)
+            .setContentTitle(title)
+            .setContentText(body)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(body))
+            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+            .setOnlyAlertOnce(true)
+            .setAutoCancel(true)
+            .setContentIntent(contentPendingIntent)
+            .build()
+
+        notificationManager.notify(NOTIFICATION_ID + 2, notification)
+    }
+
+    fun buildShiftForegroundNotification(context: Context): android.app.Notification {
+        val notificationManager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val channel = NotificationChannel(
+                CHANNEL_SYNC_ID,
+                "Xử lý ca tóm tắt ngầm",
+                NotificationManager.IMPORTANCE_LOW
+            ).apply {
+                description = "Hiển thị ngắn khi hệ thống tổng hợp báo cáo AI theo lịch"
+                setShowBadge(false)
+            }
+            notificationManager.createNotificationChannel(channel)
+        }
+
+        val isEn = com.csorca.orcaaitu.data.preferences.UserPreferences.getInstance(context).getAppLanguage() ==
+            com.csorca.orcaaitu.ui.locale.AppLanguage.ENGLISH
+
+        return NotificationCompat.Builder(context, CHANNEL_SYNC_ID)
+            .setSmallIcon(R.drawable.ic_notification)
+            .setContentTitle(if (isEn) "AItu Scheduled Shift" else "AItu Đang Tổng Hợp Ca")
+            .setContentText(if (isEn) "Generating AI summary..." else "Đang tóm tắt tin nhắn theo lịch...")
+            .setPriority(NotificationCompat.PRIORITY_LOW)
+            .setOnlyAlertOnce(true)
+            .setOngoing(true)
+            .build()
     }
 
     private fun createReportChannel(manager: NotificationManager) {

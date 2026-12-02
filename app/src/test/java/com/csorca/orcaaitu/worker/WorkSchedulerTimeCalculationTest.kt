@@ -206,4 +206,79 @@ class WorkSchedulerTimeCalculationTest {
             WorkScheduler.consumeLeadingSnapshot(listOf("Câu 2", "Câu 1"), snapshot)
         )
     }
+
+    @Test
+    fun dateKeyedWorkNamesAndTargetCalendar_isolateTodayAndTomorrowCleanly() {
+        val beforeShift = Calendar.getInstance().apply {
+            set(2026, Calendar.DECEMBER, 2, 11, 39, 59)
+            set(Calendar.MILLISECOND, 0)
+        }
+        val calToday = WorkScheduler.calculateTargetCalendar(11, 40, beforeShift.timeInMillis)
+        assertEquals("2026-12-02", WorkScheduler.formatDateKey(calToday))
+
+        val duringOrAfterShift = Calendar.getInstance().apply {
+            set(2026, Calendar.DECEMBER, 2, 11, 40, 1)
+            set(Calendar.MILLISECOND, 0)
+        }
+        val calTomorrow = WorkScheduler.calculateTargetCalendar(11, 40, duringOrAfterShift.timeInMillis)
+        assertEquals("2026-12-03", WorkScheduler.formatDateKey(calTomorrow))
+
+        assertEquals(
+            "Aitu_Summary_2026-12-02_11h40",
+            WorkScheduler.getWorkNameForDate(11, 40, "2026-12-02")
+        )
+        assertEquals(
+            "Aitu_Summary_Backup_2026-12-02_11h40",
+            WorkScheduler.getBackupWorkNameForDate(11, 40, "2026-12-02")
+        )
+        assertEquals(
+            false,
+            WorkScheduler.getShiftAlarmRequestCode(11, 40) == WorkScheduler.getShiftAlarmRequestCode(11, 41)
+        )
+
+        // Early alarm wakeup (50ms before 12:00:00) still advances next occurrence strictly to tomorrow
+        val earlyWakeCal = Calendar.getInstance().apply {
+            set(2026, Calendar.DECEMBER, 2, 11, 59, 59)
+            set(Calendar.MILLISECOND, 950)
+        }
+        val nextOcc = WorkScheduler.calculateNextOccurrenceCalendar(
+            targetHour = 12,
+            targetMinute = 0,
+            nowMillis = earlyWakeCal.timeInMillis,
+            executedDateKey = "2026-12-02"
+        )
+        assertEquals("2026-12-03", WorkScheduler.formatDateKey(nextOcc))
+    }
+
+    @Test
+    fun completedShiftSlotsRecord_tracksCrossMidnightAndCapsRetentionAtThreeDays() {
+        var record = ""
+        assertEquals(false, WorkScheduler.isSlotCompletedInRecord(record, "2026-12-02", "11:40"))
+
+        record = WorkScheduler.addCompletedSlotToRecord(record, "2026-12-02", "11:40")
+        record = WorkScheduler.addCompletedSlotToRecord(record, "2026-12-02", "06:00")
+        record = WorkScheduler.addCompletedSlotToRecord(record, "2026-12-02", "11:40") // idempotent duplicate
+        assertEquals("2026-12-02|06:00,11:40", record)
+        assertEquals(true, WorkScheduler.isSlotCompletedInRecord(record, "2026-12-02", "11:40"))
+        assertEquals(false, WorkScheduler.isSlotCompletedInRecord(record, "2026-12-02", "20:00"))
+
+        // Remove single slot preserves remaining same-day slot
+        record = WorkScheduler.removeCompletedSlotFromRecord(record, "2026-12-02", "11:40")
+        assertEquals(false, WorkScheduler.isSlotCompletedInRecord(record, "2026-12-02", "11:40"))
+        assertEquals(true, WorkScheduler.isSlotCompletedInRecord(record, "2026-12-02", "06:00"))
+
+        // Cross-midnight: today's 2026-12-03 completes, then yesterday's 2026-12-02 retry completes later -> BOTH retained!
+        record = WorkScheduler.addCompletedSlotToRecord(record, "2026-12-03", "00:05")
+        record = WorkScheduler.addCompletedSlotToRecord(record, "2026-12-02", "23:55")
+        assertEquals(true, WorkScheduler.isSlotCompletedInRecord(record, "2026-12-03", "00:05"))
+        assertEquals(true, WorkScheduler.isSlotCompletedInRecord(record, "2026-12-02", "23:55"))
+        assertEquals(true, WorkScheduler.isSlotCompletedInRecord(record, "2026-12-02", "06:00"))
+
+        // Adding days 4 and 5 caps history at 3 newest dates
+        record = WorkScheduler.addCompletedSlotToRecord(record, "2026-12-04", "06:00")
+        record = WorkScheduler.addCompletedSlotToRecord(record, "2026-12-05", "06:00")
+        assertEquals(false, WorkScheduler.isSlotCompletedInRecord(record, "2026-12-02", "23:55"))
+        assertEquals(true, WorkScheduler.isSlotCompletedInRecord(record, "2026-12-03", "00:05"))
+        assertEquals(true, WorkScheduler.isSlotCompletedInRecord(record, "2026-12-05", "06:00"))
+    }
 }

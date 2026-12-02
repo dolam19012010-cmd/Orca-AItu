@@ -1,6 +1,10 @@
 package com.csorca.orcaaitu.worker
 
+import android.app.AlarmManager
+import android.app.PendingIntent
 import android.content.Context
+import android.content.Intent
+import android.os.Build
 import android.util.Log
 import androidx.work.BackoffPolicy
 import androidx.work.Constraints
@@ -9,8 +13,10 @@ import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.ExistingWorkPolicy
 import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.OutOfQuotaPolicy
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
+import com.csorca.orcaaitu.receiver.ShiftAlarmReceiver
 import java.util.Calendar
 import java.util.Locale
 import java.util.concurrent.TimeUnit
@@ -20,16 +26,95 @@ object WorkScheduler {
     private const val TAG = "WorkScheduler"
     private const val WORK_LIFECYCLE_NAME = "Aitu_Data_Lifecycle"
     const val MANUAL_WORK_NAME = "Aitu_Manual_Summary"
+    private const val BACKUP_DELAY_OFFSET_MS = 120_000L
 
     const val KEY_TARGET_HOUR = "target_hour"
     const val KEY_TARGET_MINUTE = "target_minute"
     const val KEY_NOMINAL_SHIFT_TAG = "nominal_shift_tag"
     const val KEY_NOMINAL_TIME = "nominal_time"
+    const val KEY_TARGET_DATE = "target_date"
+    const val KEY_IS_BACKUP_TRIGGER = "is_backup_trigger"
 
     fun formatShiftTag(hour: Int, minute: Int): String = "Ca: %02d:%02d".format(Locale.US, hour, minute)
     fun formatShiftTime(hour: Int, minute: Int): String = "%02d:%02d".format(Locale.US, hour, minute)
+    fun formatDateKey(cal: Calendar): String =
+        "%04d-%02d-%02d".format(
+            Locale.US,
+            cal.get(Calendar.YEAR),
+            cal.get(Calendar.MONTH) + 1,
+            cal.get(Calendar.DAY_OF_MONTH)
+        )
+
     fun getWorkName(hour: Int, minute: Int): String = "Aitu_Summary_${hour}h${minute}"
+    fun getWorkNameForDate(hour: Int, minute: Int, dateKey: String): String =
+        "Aitu_Summary_${dateKey}_${hour}h${minute}"
+
+    fun getBackupWorkNameForDate(hour: Int, minute: Int, dateKey: String): String =
+        "Aitu_Summary_Backup_${dateKey}_${hour}h${minute}"
+
     fun getTag(hour: Int, minute: Int): String = "Aitu_Summary_Tag_${hour}h${minute}"
+    fun getShiftAlarmRequestCode(hour: Int, minute: Int): Int = 41_000 + (hour * 60) + minute
+
+    private fun parseCompletedSlotsMap(rawRecord: String?): MutableMap<String, MutableSet<String>> {
+        val map = mutableMapOf<String, MutableSet<String>>()
+        val raw = rawRecord?.trim().orEmpty()
+        if (raw.isEmpty()) return map
+        for (entry in raw.split(';')) {
+            val trimmedEntry = entry.trim()
+            val sep = trimmedEntry.indexOf('|')
+            if (sep <= 0) continue
+            val date = trimmedEntry.substring(0, sep).trim()
+            if (date.isEmpty()) continue
+            val slots = trimmedEntry.substring(sep + 1)
+                .split(',')
+                .map { it.trim() }
+                .filter { it.isNotEmpty() }
+            if (slots.isNotEmpty()) {
+                map.getOrPut(date) { mutableSetOf() }.addAll(slots)
+            }
+        }
+        return map
+    }
+
+    private fun formatCompletedSlotsMap(map: Map<String, Set<String>>): String {
+        return map.entries
+            .filter { it.key.isNotBlank() && it.value.isNotEmpty() }
+            .sortedByDescending { it.key }
+            .take(3)
+            .joinToString(";") { (date, slots) ->
+                "$date|${slots.sorted().joinToString(",")}"
+            }
+    }
+
+    fun isSlotCompletedInRecord(rawRecord: String?, dateKey: String, slotTime: String): Boolean {
+        val cleanDate = dateKey.trim()
+        val cleanSlot = slotTime.trim()
+        if (cleanDate.isEmpty() || cleanSlot.isEmpty()) return false
+        val map = parseCompletedSlotsMap(rawRecord)
+        return cleanSlot in map[cleanDate].orEmpty()
+    }
+
+    fun addCompletedSlotToRecord(rawRecord: String?, dateKey: String, slotTime: String): String {
+        val cleanDate = dateKey.trim()
+        val cleanSlot = slotTime.trim()
+        if (cleanDate.isEmpty() || cleanSlot.isEmpty()) return rawRecord.orEmpty()
+        val map = parseCompletedSlotsMap(rawRecord)
+        map.getOrPut(cleanDate) { mutableSetOf() }.add(cleanSlot)
+        return formatCompletedSlotsMap(map)
+    }
+
+    fun removeCompletedSlotFromRecord(rawRecord: String?, dateKey: String, slotTime: String): String {
+        val cleanDate = dateKey.trim()
+        val cleanSlot = slotTime.trim()
+        if (cleanDate.isEmpty() || cleanSlot.isEmpty()) return rawRecord.orEmpty()
+        val map = parseCompletedSlotsMap(rawRecord)
+        val slots = map[cleanDate] ?: return formatCompletedSlotsMap(map)
+        slots.remove(cleanSlot)
+        if (slots.isEmpty()) {
+            map.remove(cleanDate)
+        }
+        return formatCompletedSlotsMap(map)
+    }
 
     fun formatQueuedPromptsForInstruction(prompts: List<String>): String? {
         val clean = prompts.map { it.trim() }.filter { it.isNotBlank() }
@@ -76,11 +161,11 @@ object WorkScheduler {
         return current
     }
 
-    /**
-     * Calculates delay in milliseconds from [nowMillis] to the next occurrence of [targetHour]:[targetMinute]:00.000.
-     * Guaranteed to anchor to exact wall-clock seconds, eliminating cumulative drift.
-     */
-    fun calculateInitialDelay(targetHour: Int, targetMinute: Int, nowMillis: Long = System.currentTimeMillis()): Long {
+    fun calculateTargetCalendar(
+        targetHour: Int,
+        targetMinute: Int,
+        nowMillis: Long = System.currentTimeMillis()
+    ): Calendar {
         val now = Calendar.getInstance().apply { timeInMillis = nowMillis }
         val target = Calendar.getInstance().apply {
             timeInMillis = nowMillis
@@ -89,12 +174,34 @@ object WorkScheduler {
             set(Calendar.SECOND, 0)
             set(Calendar.MILLISECOND, 0)
         }
-
         if (target.timeInMillis <= now.timeInMillis) {
             target.add(Calendar.DAY_OF_YEAR, 1)
         }
+        return target
+    }
 
-        return target.timeInMillis - now.timeInMillis
+    fun calculateNextOccurrenceCalendar(
+        targetHour: Int,
+        targetMinute: Int,
+        nowMillis: Long = System.currentTimeMillis(),
+        executedDateKey: String? = null
+    ): Calendar {
+        val target = calculateTargetCalendar(targetHour, targetMinute, nowMillis + 60_000L)
+        if (!executedDateKey.isNullOrBlank()) {
+            while (formatDateKey(target) <= executedDateKey) {
+                target.add(Calendar.DAY_OF_YEAR, 1)
+            }
+        }
+        return target
+    }
+
+    /**
+     * Calculates delay in milliseconds from [nowMillis] to the next occurrence of [targetHour]:[targetMinute]:00.000.
+     * Guaranteed to anchor to exact wall-clock seconds, eliminating cumulative drift.
+     */
+    fun calculateInitialDelay(targetHour: Int, targetMinute: Int, nowMillis: Long = System.currentTimeMillis()): Long {
+        val target = calculateTargetCalendar(targetHour, targetMinute, nowMillis)
+        return target.timeInMillis - nowMillis
     }
 
     /**
@@ -104,95 +211,87 @@ object WorkScheduler {
         return calculateInitialDelay(targetHour, targetMinute, nowMillis)
     }
 
-    /**
-     * Schedules daily summary tasks dynamically based on user-configured hours (UserPreferences),
-     * using wall-clock anchored OneTimeWorkRequests to eliminate cumulative drift.
-     * Also schedules daily data lifecycle worker (cleanup + daily memory rollup) at 23:50.
-     */
-    fun scheduleDailySummaries(context: Context) {
-        val workManager = WorkManager.getInstance(context)
-        val preferences = com.csorca.orcaaitu.data.preferences.UserPreferences.getInstance(context)
-        val hoursList = (preferences.getScheduledHours() + preferences.loadSessions().filter { it.isScheduled }.flatMap { it.scheduledHours }).distinct().sorted()
-
-        val constraints = Constraints.Builder()
-            .setRequiredNetworkType(NetworkType.CONNECTED)
-            .build()
-
-        // 1. Dynamically schedule for each user-defined hour using wall-clock anchored OneTimeWorkRequest
-        for (timeStr in hoursList) {
-            val parts = timeStr.split(":")
-            if (parts.size == 2) {
-                val hour = parts[0].toIntOrNull() ?: continue
-                val minute = parts[1].toIntOrNull() ?: continue
-                val workName = getWorkName(hour, minute)
-
-                // Cancel legacy periodic work with this name to ensure clean migration
-                try {
-                    workManager.cancelUniqueWork(workName)
-                } catch (_: Exception) {}
-
-                val initialDelay = calculateInitialDelay(hour, minute)
-                val inputData = Data.Builder()
-                    .putInt(KEY_TARGET_HOUR, hour)
-                    .putInt(KEY_TARGET_MINUTE, minute)
-                    .putString(KEY_NOMINAL_SHIFT_TAG, formatShiftTag(hour, minute))
-                    .putString(KEY_NOMINAL_TIME, formatShiftTime(hour, minute))
-                    .build()
-
-                val request = OneTimeWorkRequestBuilder<SummaryWorker>()
-                    .setInputData(inputData)
-                    .setInitialDelay(initialDelay, TimeUnit.MILLISECONDS)
-                    .setConstraints(constraints)
-                    .setBackoffCriteria(
-                        BackoffPolicy.EXPONENTIAL,
-                        15,
-                        TimeUnit.MINUTES
-                    )
-                    .addTag(getTag(hour, minute))
-                    .build()
-
-                workManager.enqueueUniqueWork(
-                    workName,
-                    ExistingWorkPolicy.REPLACE,
-                    request
-                )
-                Log.i(TAG, "Đã lập lịch OneTimeWork cho ca ${formatShiftTag(hour, minute)} với delay ${initialDelay}ms")
-            }
+    private fun buildShiftAlarmPendingIntent(
+        context: Context,
+        hour: Int,
+        minute: Int,
+        targetDate: String,
+        createFlags: Int = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+    ): PendingIntent? {
+        val intent = Intent(context.applicationContext, ShiftAlarmReceiver::class.java).apply {
+            action = ShiftAlarmReceiver.ACTION_RUN_SHIFT
+            putExtra(KEY_TARGET_HOUR, hour)
+            putExtra(KEY_TARGET_MINUTE, minute)
+            putExtra(KEY_TARGET_DATE, targetDate)
         }
-
-        // 2. Schedule 23:50 Data Lifecycle & Rollup job
-        val initialDelay2350 = calculateInitialDelay(23, 50)
-        val lifecycleRequest = PeriodicWorkRequestBuilder<DataLifecycleWorker>(24, TimeUnit.HOURS)
-            .setInitialDelay(initialDelay2350, TimeUnit.MILLISECONDS)
-            .build()
-
-        workManager.enqueueUniquePeriodicWork(
-            WORK_LIFECYCLE_NAME,
-            ExistingPeriodicWorkPolicy.UPDATE,
-            lifecycleRequest
+        return PendingIntent.getBroadcast(
+            context.applicationContext,
+            getShiftAlarmRequestCode(hour, minute),
+            intent,
+            createFlags
         )
     }
 
-    /**
-     * Reschedules the next occurrence of a shift after completion of the current worker run.
-     * Verifies that the shift is still configured before enqueuing.
-     */
-    fun scheduleNextOccurrence(context: Context, hour: Int, minute: Int) {
+    fun scheduleShiftAlarm(context: Context, hour: Int, minute: Int, triggerAtMillis: Long, targetDate: String) {
+        val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
+        val pi = buildShiftAlarmPendingIntent(context, hour, minute, targetDate) ?: return
+        try {
+            val canExact = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                alarmManager.canScheduleExactAlarms()
+            } else {
+                true
+            }
+            if (canExact) {
+                try {
+                    alarmManager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAtMillis, pi)
+                } catch (e: SecurityException) {
+                    Log.w(TAG, "Không đủ quyền exact alarm cho ca ${formatShiftTime(hour, minute)}, fallback sang setAndAllowWhileIdle: ${e.message}")
+                    alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAtMillis, pi)
+                }
+            } else {
+                alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAtMillis, pi)
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "Lỗi khi đặt AlarmManager cho ca ${formatShiftTime(hour, minute)}: ${e.message}")
+        }
+    }
+
+    fun cancelShiftAlarm(context: Context, hour: Int, minute: Int) {
+        val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
+        val pi = buildShiftAlarmPendingIntent(
+            context = context,
+            hour = hour,
+            minute = minute,
+            targetDate = "",
+            createFlags = PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE
+        )
+        if (pi != null) {
+            try {
+                alarmManager.cancel(pi)
+                pi.cancel()
+            } catch (e: Exception) {
+                Log.w(TAG, "Lỗi hủy AlarmManager cho ca ${formatShiftTime(hour, minute)}: ${e.message}")
+            }
+        }
+    }
+
+    fun isHourConfigured(context: Context, hour: Int, minute: Int): Boolean {
         val preferences = com.csorca.orcaaitu.data.preferences.UserPreferences.getInstance(context)
         val hoursList = (preferences.getScheduledHours() + preferences.loadSessions().filter { it.isScheduled }.flatMap { it.scheduledHours }).distinct()
         val timeFormatted = formatShiftTime(hour, minute)
-        val exists = hoursList.any { it.trim() == timeFormatted || it.trim() == "$hour:$minute" }
+        return hoursList.any { it.trim() == timeFormatted || it.trim() == "$hour:$minute" }
+    }
 
-        val workName = getWorkName(hour, minute)
-        val workManager = WorkManager.getInstance(context)
-
-        if (!exists) {
-            Log.i(TAG, "Ca $timeFormatted không còn tồn tại trong cấu hình. Huỷ bỏ tái lập lịch.")
-            workManager.cancelUniqueWork(workName)
-            return
-        }
-
-        val nextDelay = calculateNextOccurrenceDelay(hour, minute)
+    private fun enqueueShiftWork(
+        workManager: WorkManager,
+        hour: Int,
+        minute: Int,
+        dateKey: String,
+        initialDelayMs: Long,
+        isBackup: Boolean,
+        policy: ExistingWorkPolicy,
+        expedited: Boolean = false
+    ) {
         val constraints = Constraints.Builder()
             .setRequiredNetworkType(NetworkType.CONNECTED)
             .build()
@@ -202,11 +301,13 @@ object WorkScheduler {
             .putInt(KEY_TARGET_MINUTE, minute)
             .putString(KEY_NOMINAL_SHIFT_TAG, formatShiftTag(hour, minute))
             .putString(KEY_NOMINAL_TIME, formatShiftTime(hour, minute))
+            .putString(KEY_TARGET_DATE, dateKey)
+            .putBoolean(KEY_IS_BACKUP_TRIGGER, isBackup)
             .build()
 
-        val request = OneTimeWorkRequestBuilder<SummaryWorker>()
+        val builder = OneTimeWorkRequestBuilder<SummaryWorker>()
             .setInputData(inputData)
-            .setInitialDelay(nextDelay, TimeUnit.MILLISECONDS)
+            .setInitialDelay(initialDelayMs.coerceAtLeast(0L), TimeUnit.MILLISECONDS)
             .setConstraints(constraints)
             .setBackoffCriteria(
                 BackoffPolicy.EXPONENTIAL,
@@ -214,14 +315,136 @@ object WorkScheduler {
                 TimeUnit.MINUTES
             )
             .addTag(getTag(hour, minute))
+
+        if (expedited && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            builder.setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)
+        }
+
+        val workName = if (isBackup) {
+            getBackupWorkNameForDate(hour, minute, dateKey)
+        } else {
+            getWorkNameForDate(hour, minute, dateKey)
+        }
+        workManager.enqueueUniqueWork(workName, policy, builder.build())
+    }
+
+    fun enqueueImmediateShiftFromAlarm(
+        context: Context,
+        hour: Int,
+        minute: Int,
+        targetDate: String
+    ) {
+        val workManager = WorkManager.getInstance(context)
+        enqueueShiftWork(
+            workManager = workManager,
+            hour = hour,
+            minute = minute,
+            dateKey = targetDate,
+            initialDelayMs = 0L,
+            isBackup = false,
+            policy = ExistingWorkPolicy.KEEP,
+            expedited = true
+        )
+        Log.i(TAG, "ShiftAlarmReceiver đã kích hoạt ngay [${formatShiftTag(hour, minute)}] ngày $targetDate")
+    }
+
+    /**
+     * Schedules daily summary tasks dynamically based on user-configured hours (UserPreferences),
+     * pairing Doze-resilient AlarmManager wakeups with date-keyed WorkManager backups.
+     * Uses ExistingWorkPolicy.KEEP by default so cold process starts never kill active or retrying shifts.
+     */
+    fun scheduleDailySummaries(context: Context, forceReplace: Boolean = false) {
+        val workManager = WorkManager.getInstance(context)
+        val preferences = com.csorca.orcaaitu.data.preferences.UserPreferences.getInstance(context)
+        val hoursList = (preferences.getScheduledHours() + preferences.loadSessions().filter { it.isScheduled }.flatMap { it.scheduledHours }).distinct().sorted()
+        val needsLegacyCleanup = !preferences.hasMigratedSchedulerV3()
+        val nowMillis = System.currentTimeMillis()
+        val policy = if (forceReplace) ExistingWorkPolicy.REPLACE else ExistingWorkPolicy.KEEP
+
+        for (timeStr in hoursList) {
+            val parts = timeStr.trim().split(":")
+            if (parts.size == 2) {
+                val hour = parts[0].toIntOrNull() ?: continue
+                val minute = parts[1].toIntOrNull() ?: continue
+                if (hour !in 0..23 || minute !in 0..59) continue
+
+                if (needsLegacyCleanup) {
+                    try {
+                        workManager.cancelUniqueWork(getWorkName(hour, minute))
+                    } catch (_: Exception) {}
+                }
+
+                val targetCal = calculateTargetCalendar(hour, minute, nowMillis)
+                val dateKey = formatDateKey(targetCal)
+                val initialDelay = (targetCal.timeInMillis - nowMillis).coerceAtLeast(0L)
+
+                scheduleShiftAlarm(context, hour, minute, targetCal.timeInMillis, dateKey)
+                enqueueShiftWork(
+                    workManager = workManager,
+                    hour = hour,
+                    minute = minute,
+                    dateKey = dateKey,
+                    initialDelayMs = initialDelay + BACKUP_DELAY_OFFSET_MS,
+                    isBackup = true,
+                    policy = policy
+                )
+                Log.i(TAG, "Đã đồng bộ lịch ca ${formatShiftTag(hour, minute)} ngày $dateKey (alarm=${initialDelay}ms, policy=$policy)")
+            }
+        }
+
+        if (needsLegacyCleanup) {
+            preferences.markSchedulerV3Migrated()
+        }
+
+        // Schedule 23:50 Data Lifecycle & Rollup job
+        val initialDelay2350 = calculateInitialDelay(23, 50, nowMillis)
+        val lifecycleRequest = PeriodicWorkRequestBuilder<DataLifecycleWorker>(24, TimeUnit.HOURS)
+            .setInitialDelay(initialDelay2350, TimeUnit.MILLISECONDS)
             .build()
 
-        workManager.enqueueUniqueWork(
-            workName,
-            ExistingWorkPolicy.REPLACE,
-            request
+        workManager.enqueueUniquePeriodicWork(
+            WORK_LIFECYCLE_NAME,
+            if (forceReplace) ExistingPeriodicWorkPolicy.UPDATE else ExistingPeriodicWorkPolicy.KEEP,
+            lifecycleRequest
         )
-        Log.i(TAG, "Đã tự động tái lập lịch ca tiếp theo [${formatShiftTag(hour, minute)}] sau ${nextDelay}ms")
+    }
+
+    /**
+     * Reschedules the next occurrence of a shift after completion of the current worker run.
+     * Date-keyed unique names guarantee tomorrow's work never cancels today's running/retrying work.
+     */
+    fun scheduleNextOccurrence(
+        context: Context,
+        hour: Int,
+        minute: Int,
+        executedDateKey: String? = null
+    ) {
+        val timeFormatted = formatShiftTime(hour, minute)
+        val workManager = WorkManager.getInstance(context)
+
+        if (!isHourConfigured(context, hour, minute)) {
+            Log.i(TAG, "Ca $timeFormatted không còn tồn tại trong cấu hình. Huỷ bỏ tái lập lịch.")
+            workManager.cancelAllWorkByTag(getTag(hour, minute))
+            cancelShiftAlarm(context, hour, minute)
+            return
+        }
+
+        val nowMillis = System.currentTimeMillis()
+        val targetCal = calculateNextOccurrenceCalendar(hour, minute, nowMillis, executedDateKey)
+        val dateKey = formatDateKey(targetCal)
+        val nextDelay = (targetCal.timeInMillis - nowMillis).coerceAtLeast(0L)
+
+        scheduleShiftAlarm(context, hour, minute, targetCal.timeInMillis, dateKey)
+        enqueueShiftWork(
+            workManager = workManager,
+            hour = hour,
+            minute = minute,
+            dateKey = dateKey,
+            initialDelayMs = nextDelay + BACKUP_DELAY_OFFSET_MS,
+            isBackup = true,
+            policy = ExistingWorkPolicy.KEEP
+        )
+        Log.i(TAG, "Đã lập lịch ca kế tiếp [${formatShiftTag(hour, minute)}] ngày $dateKey sau ${nextDelay}ms")
     }
 
     /**
@@ -240,7 +463,10 @@ object WorkScheduler {
         if (parts.size == 2) {
             val hour = parts[0].toIntOrNull() ?: return
             val minute = parts[1].toIntOrNull() ?: return
-            WorkManager.getInstance(context).cancelUniqueWork(getWorkName(hour, minute))
+            WorkManager.getInstance(context).cancelAllWorkByTag(getTag(hour, minute))
+            cancelShiftAlarm(context, hour, minute)
+            val todayKey = formatDateKey(Calendar.getInstance())
+            preferences.clearHandledShiftSlotForDate(todayKey, formatShiftTime(hour, minute))
         }
     }
 

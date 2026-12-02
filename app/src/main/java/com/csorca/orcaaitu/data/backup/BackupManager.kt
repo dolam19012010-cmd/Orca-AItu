@@ -306,7 +306,7 @@ object BackupManager {
                 prefs.saveSessions(currentSessions)
             }
 
-            WorkScheduler.scheduleDailySummaries(context)
+            WorkScheduler.scheduleDailySummaries(context, forceReplace = true)
             saveAutoSnapshot(context)
 
             val msg = "Khôi phục thành công: ${backup.keyPool.size} API Keys, $summaryCount báo cáo, $noteCount ghi chú!"

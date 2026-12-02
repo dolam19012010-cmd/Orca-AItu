@@ -140,6 +140,7 @@ class UserPreferences private constructor(context: Context) {
     val selectedSessionIdFlow: StateFlow<String> = _selectedSessionIdFlow.asStateFlow()
 
     private val queuedPromptsLock = Any()
+    private val shiftSlotsLock = Any()
     private val _queuedSessionPromptsFlow = MutableStateFlow(loadAllQueuedPrompts())
     val queuedSessionPromptsFlow: StateFlow<Map<String, List<String>>> = _queuedSessionPromptsFlow.asStateFlow()
 
@@ -1118,6 +1119,49 @@ class UserPreferences private constructor(context: Context) {
         saveAllQueuedPromptsLocked(mutable)
     }
 
+    fun isShiftHandledForDate(dateKey: String, slotTime: String): Boolean = synchronized(shiftSlotsLock) {
+        val raw = try {
+            prefs.getString(KEY_COMPLETED_SHIFT_SLOTS_TODAY, null)
+        } catch (_: Throwable) {
+            null
+        }
+        com.csorca.orcaaitu.worker.WorkScheduler.isSlotCompletedInRecord(raw, dateKey, slotTime)
+    }
+
+    fun markShiftHandledForDate(dateKey: String, slotTime: String) = synchronized(shiftSlotsLock) {
+        try {
+            val raw = prefs.getString(KEY_COMPLETED_SHIFT_SLOTS_TODAY, null)
+            val updated = com.csorca.orcaaitu.worker.WorkScheduler.addCompletedSlotToRecord(raw, dateKey, slotTime)
+            prefs.edit().putString(KEY_COMPLETED_SHIFT_SLOTS_TODAY, updated).commit()
+        } catch (e: Throwable) {
+            android.util.Log.e("UserPreferences", "Lỗi markShiftHandledForDate: ${e.message}")
+        }
+    }
+
+    fun clearHandledShiftSlotForDate(dateKey: String, slotTime: String) = synchronized(shiftSlotsLock) {
+        try {
+            val raw = prefs.getString(KEY_COMPLETED_SHIFT_SLOTS_TODAY, null)
+            val updated = com.csorca.orcaaitu.worker.WorkScheduler.removeCompletedSlotFromRecord(raw, dateKey, slotTime)
+            prefs.edit().putString(KEY_COMPLETED_SHIFT_SLOTS_TODAY, updated).apply()
+        } catch (e: Throwable) {
+            android.util.Log.e("UserPreferences", "Lỗi clearHandledShiftSlotForDate: ${e.message}")
+        }
+    }
+
+    fun hasMigratedSchedulerV3(): Boolean = try {
+        prefs.getBoolean(KEY_SCHEDULER_V3_MIGRATED, false)
+    } catch (_: Throwable) {
+        false
+    }
+
+    fun markSchedulerV3Migrated() {
+        try {
+            prefs.edit().putBoolean(KEY_SCHEDULER_V3_MIGRATED, true).commit()
+        } catch (e: Throwable) {
+            android.util.Log.e("UserPreferences", "Lỗi markSchedulerV3Migrated: ${e.message}")
+        }
+    }
+
     fun getSelectedSession(): SummarySessionConfig = synchronized(sessionsLock) {
         val selectedId = getSelectedSessionId()
         val all = loadSessions()
@@ -1198,6 +1242,8 @@ class UserPreferences private constructor(context: Context) {
         private const val KEY_PROXY_QUOTA_CACHE = "key_proxy_quota_cache"
         private const val KEY_QUEUED_SESSION_PROMPTS = "key_queued_session_prompts"
         private const val MAX_QUEUED_PROMPTS_PER_SESSION = 8
+        private const val KEY_COMPLETED_SHIFT_SLOTS_TODAY = "key_completed_shift_slots_today"
+        private const val KEY_SCHEDULER_V3_MIGRATED = "key_scheduler_v3_migrated"
 
         const val PACKAGE_ZALO = "com.zing.zalo"
         const val PACKAGE_TELEGRAM = "org.telegram.messenger"
