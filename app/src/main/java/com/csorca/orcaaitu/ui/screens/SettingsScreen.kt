@@ -51,6 +51,7 @@ import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material.icons.filled.Psychology
 import com.csorca.orcaaitu.ui.locale.AppLanguage
 import com.csorca.orcaaitu.ui.locale.LocalAppStrings
 import androidx.compose.material.icons.filled.Schedule
@@ -954,7 +955,7 @@ fun SettingsScreen(
         SettingsCategoryCard(
             isExpanded = expandedSectionIndex == 4,
             onToggle = { expandedSectionIndex = if (expandedSectionIndex == 4) null else 4 },
-            icon = Icons.Default.Visibility,
+            icon = Icons.Default.Psychology,
             iconBgColor = Color(0xFF06B6D4),
             title = if (isEnUi) "Contextual Memory" else "Trí nhớ ngữ cảnh"
         ) {
