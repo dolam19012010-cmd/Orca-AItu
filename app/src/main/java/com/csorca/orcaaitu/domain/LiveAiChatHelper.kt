@@ -78,9 +78,9 @@ data class InAppSessionRunState(
 object LiveAiChatHelper {
 
     private const val TAG = "LiveAiChatHelper"
-    private const val IN_APP_PRE_TOKEN_TIMEOUT_MS = 90_000L
+    private const val IN_APP_PRE_TOKEN_TIMEOUT_MS = 175_000L
     private const val IN_APP_MID_STREAM_STALL_MS = 35_000L
-    private const val IN_APP_GLOBAL_CEILING_MS = 210_000L
+    private const val IN_APP_GLOBAL_CEILING_MS = 240_000L
 
     private val inAppScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val inAppRunLock = Any()
@@ -169,11 +169,11 @@ object LiveAiChatHelper {
                     val now = System.currentTimeMillis()
                     val reason = when {
                         now - startedAtMs >= IN_APP_GLOBAL_CEILING_MS ->
-                            if (isEnglish) "Request timed out (>210s). Tap Retry." else "Yêu cầu vượt quá thời gian (210s). Bấm Thử lại."
+                            if (isEnglish) "Request timed out (>240s). Tap Retry." else "Yêu cầu vượt quá thời gian (240s). Bấm Thử lại."
                         hasReceivedFirstToken.get() && lastTokenAtMs.get() > 0L && (now - lastTokenAtMs.get() >= IN_APP_MID_STREAM_STALL_MS) ->
                             if (isEnglish) "AI stream stalled (>35s). Tap Retry." else "Luồng phản hồi bị đứng (>35s). Bấm Thử lại."
                         !hasReceivedFirstToken.get() && (now - lastActivityAtMs.get() >= IN_APP_PRE_TOKEN_TIMEOUT_MS) ->
-                            if (isEnglish) "Server took too long to respond (>90s). Tap Retry." else "Máy chủ phản hồi quá lâu (>90s). Bấm Thử lại."
+                            if (isEnglish) "Server took too long to respond (>175s). Tap Retry." else "Máy chủ phản hồi quá lâu (>175s). Bấm Thử lại."
                         else -> null
                     }
                     if (reason != null) {

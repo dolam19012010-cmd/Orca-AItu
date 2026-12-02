@@ -159,6 +159,9 @@ class UserPreferences private constructor(context: Context) {
     private val _contextualMemoryEnabledFlow = MutableStateFlow(isContextualMemoryRollupEnabled())
     val contextualMemoryEnabledFlow: StateFlow<Boolean> = _contextualMemoryEnabledFlow.asStateFlow()
 
+    private val _shakeToWakeEnabledFlow = MutableStateFlow(isShakeToWakeEnabled())
+    val shakeToWakeEnabledFlow: StateFlow<Boolean> = _shakeToWakeEnabledFlow.asStateFlow()
+
     private val taskPrefsLock = Any()
     @Volatile private var cachedTaskNotes: Map<String, String>? = null
     @Volatile private var cachedPinnedTasks: Set<String>? = null
@@ -253,6 +256,7 @@ class UserPreferences private constructor(context: Context) {
         try {
             prefs.edit().putString(KEY_AI_SOURCE_MODE, mode.code).apply()
             _aiSourceModeFlow.value = mode
+            scheduleAutoSnapshot()
         } catch (e: Throwable) {
             android.util.Log.e("UserPreferences", "Lỗi setAiSourceMode: ${e.message}")
         }
@@ -275,6 +279,7 @@ class UserPreferences private constructor(context: Context) {
             if (trimmed.isEmpty() || trimmed != previous) {
                 updateProxyQuotaSnapshot(null)
             }
+            scheduleAutoSnapshot()
         } catch (e: Throwable) {
             android.util.Log.e("UserPreferences", "Lỗi setProxyAccessCode: ${e.message}")
         }
@@ -491,7 +496,7 @@ class UserPreferences private constructor(context: Context) {
     }
 
     fun isAppMonitored(packageName: String): Boolean {
-        return when (packageName) {
+        return when (canonicalFilterPackage(packageName)) {
             PACKAGE_ZALO -> isZaloEnabled()
             PACKAGE_TELEGRAM -> isTelegramEnabled()
             PACKAGE_MESSENGER -> isMessengerEnabled()
@@ -537,6 +542,7 @@ class UserPreferences private constructor(context: Context) {
         val trimmed = timezone.trim().ifBlank { "Asia/Ho_Chi_Minh" }
         try {
             prefs.edit().putString(KEY_USER_TIMEZONE, trimmed).apply()
+            scheduleAutoSnapshot()
         } catch (e: Throwable) {
             android.util.Log.e("UserPreferences", "Lỗi setUserTimezone: ${e.message}")
         }
@@ -663,6 +669,7 @@ class UserPreferences private constructor(context: Context) {
     fun setBubbleDisplayMode(mode: BubbleDisplayMode) {
         prefs.edit().putString(KEY_BUBBLE_DISPLAY_MODE, mode.code).apply()
         _bubbleDisplayModeFlow.value = mode
+        scheduleAutoSnapshot()
     }
 
     fun isShakeToWakeEnabled(): Boolean {
@@ -671,6 +678,8 @@ class UserPreferences private constructor(context: Context) {
 
     fun setShakeToWakeEnabled(enabled: Boolean) {
         prefs.edit().putBoolean(KEY_SHAKE_TO_WAKE, enabled).apply()
+        _shakeToWakeEnabledFlow.value = enabled
+        scheduleAutoSnapshot()
     }
 
     fun hasUnreadSummary(): Boolean {
@@ -806,7 +815,7 @@ class UserPreferences private constructor(context: Context) {
     }
 
     fun getTargetAppName(packageName: String): String {
-        return when (packageName) {
+        return when (canonicalFilterPackage(packageName)) {
             PACKAGE_ZALO -> "Zalo"
             PACKAGE_TELEGRAM -> "Telegram"
             PACKAGE_MESSENGER -> "Messenger"
@@ -855,13 +864,16 @@ class UserPreferences private constructor(context: Context) {
     fun getAllFilterRules(): Map<String, AppFilterRule> = _filterRulesFlow.value
 
     fun getAppFilterRule(packageName: String): AppFilterRule {
+        val canonical = canonicalFilterPackage(packageName)
         val allRules = _filterRulesFlow.value
-        return allRules[packageName] ?: AppFilterRule(appPackage = packageName)
+        return allRules[canonical] ?: allRules[packageName] ?: AppFilterRule(appPackage = canonical)
     }
 
     fun saveAppFilterRule(rule: AppFilterRule) {
+        val canonical = canonicalFilterPackage(rule.appPackage)
+        val canonicalRule = if (canonical == rule.appPackage) rule else rule.copy(appPackage = canonical)
         val allRules = loadAllFilterRules().toMutableMap()
-        allRules[rule.appPackage] = rule
+        allRules[canonical] = canonicalRule
         val json = gson.toJson(allRules)
         try {
             prefs.edit().putString(KEY_APP_FILTER_RULES, json).apply()
@@ -873,21 +885,23 @@ class UserPreferences private constructor(context: Context) {
     }
 
     fun getRecentSenders(packageName: String): List<String> {
-        return _recentSendersCache[packageName] ?: emptyList()
+        val canonical = canonicalFilterPackage(packageName)
+        return _recentSendersCache[canonical] ?: emptyList()
     }
 
     fun addRecentSender(packageName: String, senderName: String) {
+        val canonical = canonicalFilterPackage(packageName)
         val cleanName = senderName.trim().take(80)
         if (cleanName.isBlank() || cleanName.length < 2) return
 
         // Fast-path: Check top item from in-memory cache without locking or disk reads
-        val currentList = _recentSendersCache[packageName]
+        val currentList = _recentSendersCache[canonical]
         if (currentList != null && currentList.isNotEmpty() && currentList[0].equals(cleanName, ignoreCase = true)) {
             return
         }
 
         synchronized(_recentSendersCache) {
-            val existing = _recentSendersCache[packageName] ?: emptyList()
+            val existing = _recentSendersCache[canonical] ?: emptyList()
             if (existing.isNotEmpty() && existing[0].equals(cleanName, ignoreCase = true)) {
                 return
             }
@@ -898,7 +912,7 @@ class UserPreferences private constructor(context: Context) {
                 mutableList.subList(15, mutableList.size).clear()
             }
             val immutableList = mutableList.toList()
-            _recentSendersCache[packageName] = immutableList
+            _recentSendersCache[canonical] = immutableList
 
             // Persist updated snapshot asynchronously to SharedPreferences
             try {
@@ -1075,6 +1089,23 @@ class UserPreferences private constructor(context: Context) {
         _queuedSessionPromptsFlow.value[sessionId].orEmpty()
     }
 
+    fun getAllQueuedPrompts(): Map<String, List<String>> = synchronized(queuedPromptsLock) {
+        _queuedSessionPromptsFlow.value
+    }
+
+    fun restoreQueuedPromptsMap(restored: Map<String, List<String>>) = synchronized(queuedPromptsLock) {
+        if (restored.isEmpty()) return@synchronized
+        val mutable = _queuedSessionPromptsFlow.value.toMutableMap()
+        for ((sid, items) in restored) {
+            val cleanRestored = items.map { it.trim().take(500) }.filter { it.isNotBlank() }
+            if (cleanRestored.isEmpty()) continue
+            val existing = mutable[sid].orEmpty()
+            val merged = (existing + cleanRestored).distinct().take(MAX_QUEUED_PROMPTS_PER_SESSION)
+            mutable[sid] = merged
+        }
+        saveAllQueuedPromptsLocked(mutable)
+    }
+
     fun enqueueSessionPrompt(sessionId: String, prompt: String): Int = synchronized(queuedPromptsLock) {
         val clean = prompt.trim().take(500)
         if (clean.isBlank()) return@synchronized getQueuedPrompts(sessionId).size
@@ -1247,7 +1278,18 @@ class UserPreferences private constructor(context: Context) {
 
         const val PACKAGE_ZALO = "com.zing.zalo"
         const val PACKAGE_TELEGRAM = "org.telegram.messenger"
+        const val PACKAGE_TELEGRAM_WEB = "org.telegram.messenger.web"
+        const val PACKAGE_TELEGRAM_X = "org.thunderdog.challegram"
         const val PACKAGE_MESSENGER = "com.facebook.orca"
+        const val PACKAGE_MESSENGER_LITE = "com.facebook.mlite"
+
+        fun canonicalFilterPackage(packageName: String): String {
+            return when (packageName) {
+                PACKAGE_TELEGRAM, PACKAGE_TELEGRAM_WEB, PACKAGE_TELEGRAM_X -> PACKAGE_TELEGRAM
+                PACKAGE_MESSENGER, PACKAGE_MESSENGER_LITE -> PACKAGE_MESSENGER
+                else -> packageName
+            }
+        }
 
         @Volatile
         private var INSTANCE: UserPreferences? = null

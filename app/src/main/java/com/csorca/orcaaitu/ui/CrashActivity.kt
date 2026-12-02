@@ -7,6 +7,7 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.Color
 import android.graphics.Typeface
+import android.os.Build
 import android.os.Bundle
 import android.util.TypedValue
 import android.view.Gravity
@@ -15,6 +16,7 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
+import com.csorca.orcaaitu.BuildConfig
 
 class CrashActivity : Activity() {
 
@@ -24,6 +26,9 @@ class CrashActivity : Activity() {
         val errorType = intent?.getStringExtra(EXTRA_ERROR_TYPE) ?: "Lỗi không xác định"
         val errorMsg = intent?.getStringExtra(EXTRA_ERROR_MSG) ?: ""
         val errorStack = intent?.getStringExtra(EXTRA_ERROR_STACK) ?: ""
+        val metadataHeader = "App: AItu v${BuildConfig.VERSION_NAME} (#${BuildConfig.VERSION_CODE}, ${BuildConfig.BUILD_TYPE})\n" +
+            "Thiết bị: ${Build.MANUFACTURER} ${Build.MODEL} | Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})"
+        val fullReport = "$metadataHeader\n\nLoại lỗi: $errorType\nChi tiết: $errorMsg\n\nStack Trace:\n$errorStack"
 
         val rootLayout = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -48,7 +53,7 @@ class CrashActivity : Activity() {
         rootLayout.addView(descText)
 
         val errorBox = TextView(this).apply {
-            text = "Loại lỗi: $errorType\nChi tiết: $errorMsg\n\nStack Trace:\n$errorStack"
+            text = fullReport
             setTextColor(Color.parseColor("#F1F5F9"))
             textSize = 11f
             typeface = Typeface.MONOSPACE
@@ -72,18 +77,40 @@ class CrashActivity : Activity() {
         }
 
         val copyButton = Button(this).apply {
-            text = "📋 Sao Chép Lỗi"
+            text = "📋 Chép"
             setBackgroundColor(Color.parseColor("#18181B"))
             setTextColor(Color.WHITE)
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
             setOnClickListener {
                 val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                val clip = ClipData.newPlainText("AItu Crash", "$errorType\n$errorMsg\n\n$errorStack")
+                val clip = ClipData.newPlainText("AItu Crash", fullReport)
                 clipboard.setPrimaryClip(clip)
                 Toast.makeText(this@CrashActivity, "Đã sao chép mã lỗi vào bộ nhớ tạm!", Toast.LENGTH_SHORT).show()
             }
         }
         buttonLayout.addView(copyButton)
+
+        val shareButton = Button(this).apply {
+            text = "📤 Chia Sẻ"
+            setBackgroundColor(Color.parseColor("#0284C7"))
+            setTextColor(Color.WHITE)
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                leftMargin = dpToPx(8)
+            }
+            setOnClickListener {
+                try {
+                    val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                        type = "text/plain"
+                        putExtra(Intent.EXTRA_SUBJECT, "AItu v${BuildConfig.VERSION_NAME} Crash Report")
+                        putExtra(Intent.EXTRA_TEXT, fullReport)
+                    }
+                    startActivity(Intent.createChooser(shareIntent, "Gửi báo cáo lỗi AItu"))
+                } catch (_: Exception) {
+                    Toast.makeText(this@CrashActivity, "Không tìm thấy ứng dụng để chia sẻ!", Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+        buttonLayout.addView(shareButton)
 
         val restartButton = Button(this).apply {
             text = "🔄 Thử Lại"

@@ -1,5 +1,6 @@
 package com.csorca.orcaaitu.ui.screens
 
+import android.content.Intent
 import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -567,99 +568,157 @@ internal fun ApiDebugConsoleDialog(
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                // Actions Toolbar: Ping test, Copy All, Clear
-                Row(
+                // Actions Toolbar: 2x2 grid to avoid button clipping on narrow screens
+                Column(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Button(
-                        onClick = {
-                            isRunningPingTest = true
-                            pingTestResult = null
-                            scope.launch {
-                                try {
-                                    if (preferences.isManagedCodeMode()) {
-                                        val proxyCfg = preferences.getProxyExecutionConfig()
-                                        if (proxyCfg == null) {
-                                            pingTestResult = "⚠️ Đang chọn Key sẵn nhưng chưa nhập Mã truy cập!"
-                                        } else {
-                                            val t0 = System.currentTimeMillis()
-                                            val quotaRes = ManagedProxyClient().fetchQuota(proxyCfg)
-                                            val elapsed = System.currentTimeMillis() - t0
-                                            pingTestResult = if (quotaRes.isSuccess) {
-                                                val s = quotaRes.getOrThrow()
-                                                when {
-                                                    !s.serviceOpen -> "✗ Dịch vụ Key sẵn đang đóng (${elapsed}ms): ${s.lockMessage}"
-                                                    !s.accessCodeValid -> "✗ Mã truy cập không hợp lệ (${elapsed}ms)"
-                                                    else -> "✓ Ping Key sẵn thành công (${elapsed}ms)\nCòn ${s.remaining}/${s.limit} lượt • Làm mới ${s.resetAt}"
-                                                }
-                                            } else {
-                                                "✗ Ping Key sẵn thất bại (${elapsed}ms): ${quotaRes.exceptionOrNull()?.message}"
-                                            }
-                                        }
-                                    } else {
-                                        val client = UniversalAiClient()
-                                        val activeKeys = keyPool.filter { it.isEnabled && it.rawKey.isNotBlank() }
-                                        if (activeKeys.isEmpty()) {
-                                            pingTestResult = "⚠️ Chưa có API Key nào được kích hoạt trong cài đặt!"
-                                        } else {
-                                            val testRes = client.testSingleKey(activeKeys.first())
-                                            pingTestResult = if (testRes.isSuccess) {
-                                                "✓ Ping thành công [${testRes.config.provider.displayName} - ${testRes.config.modelName}]: ${testRes.latencyMs}ms\nPhản hồi: ${testRes.responsePreview}"
-                                            } else {
-                                                "✗ Ping thất bại [${testRes.config.provider.displayName} - ${testRes.config.modelName}]: ${testRes.latencyMs}ms\nLỗi: ${testRes.errorMessage}"
-                                            }
-                                        }
-                                    }
-                                } catch (e: Throwable) {
-                                    pingTestResult = "Lỗi khi chạy ping test: ${e.message}"
-                                } finally {
-                                    isRunningPingTest = false
-                                }
-                            }
-                        },
-                        modifier = Modifier.weight(1.3f),
-                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
-                        enabled = !isRunningPingTest,
-                        shape = RoundedCornerShape(8.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = PrimaryIndigo,
-                            contentColor = BackgroundDark
-                        )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        if (isRunningPingTest) {
-                            CircularProgressIndicator(modifier = Modifier.size(14.dp), color = BackgroundDark, strokeWidth = 2.dp)
-                        } else {
-                            Text("⚡ Ping Test", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = BackgroundDark, maxLines = 1, softWrap = false)
+                        Button(
+                            onClick = {
+                                isRunningPingTest = true
+                                pingTestResult = null
+                                scope.launch {
+                                    try {
+                                        if (preferences.isManagedCodeMode()) {
+                                            val proxyCfg = preferences.getProxyExecutionConfig()
+                                            if (proxyCfg == null) {
+                                                pingTestResult = "⚠️ Đang chọn Key sẵn nhưng chưa nhập Mã truy cập!"
+                                            } else {
+                                                val t0 = System.currentTimeMillis()
+                                                val quotaRes = ManagedProxyClient().fetchQuota(proxyCfg)
+                                                val elapsed = System.currentTimeMillis() - t0
+                                                pingTestResult = if (quotaRes.isSuccess) {
+                                                    val s = quotaRes.getOrThrow()
+                                                    when {
+                                                        !s.serviceOpen -> "✗ Dịch vụ Key sẵn đang đóng (${elapsed}ms): ${s.lockMessage}"
+                                                        !s.accessCodeValid -> "✗ Mã truy cập không hợp lệ (${elapsed}ms)"
+                                                        else -> "✓ Ping Key sẵn thành công (${elapsed}ms)\nCòn ${s.remaining}/${s.limit} lượt • Làm mới ${s.resetAt}"
+                                                    }
+                                                } else {
+                                                    "✗ Ping Key sẵn thất bại (${elapsed}ms): ${quotaRes.exceptionOrNull()?.message}"
+                                                }
+                                            }
+                                        } else {
+                                            val client = UniversalAiClient()
+                                            val activeKeys = keyPool.filter { it.isEnabled && it.rawKey.isNotBlank() }
+                                            if (activeKeys.isEmpty()) {
+                                                pingTestResult = "⚠️ Chưa có API Key nào được kích hoạt trong cài đặt!"
+                                            } else {
+                                                val testRes = client.testSingleKey(activeKeys.first())
+                                                pingTestResult = if (testRes.isSuccess) {
+                                                    "✓ Ping thành công [${testRes.config.provider.displayName} - ${testRes.config.modelName}]: ${testRes.latencyMs}ms\nPhản hồi: ${testRes.responsePreview}"
+                                                } else {
+                                                    "✗ Ping thất bại [${testRes.config.provider.displayName} - ${testRes.config.modelName}]: ${testRes.latencyMs}ms\nLỗi: ${testRes.errorMessage}"
+                                                }
+                                            }
+                                        }
+                                    } catch (e: Throwable) {
+                                        pingTestResult = "Lỗi khi chạy ping test: ${e.message}"
+                                    } finally {
+                                        isRunningPingTest = false
+                                    }
+                                }
+                            },
+                            modifier = Modifier.weight(1f),
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                            enabled = !isRunningPingTest,
+                            shape = RoundedCornerShape(8.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = PrimaryIndigo,
+                                contentColor = BackgroundDark
+                            )
+                        ) {
+                            if (isRunningPingTest) {
+                                CircularProgressIndicator(modifier = Modifier.size(14.dp), color = BackgroundDark, strokeWidth = 2.dp)
+                            } else {
+                                Text(
+                                    "⚡ Ping Test",
+                                    fontSize = 11.5.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = BackgroundDark,
+                                    maxLines = 1,
+                                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+
+                        OutlinedButton(
+                            onClick = {
+                                try {
+                                    val text = ApiDebugLogManager.exportFormattedText()
+                                    val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                                        type = "text/plain"
+                                        putExtra(Intent.EXTRA_SUBJECT, "AItu Debug Logs")
+                                        putExtra(Intent.EXTRA_TEXT, text)
+                                    }
+                                    context.startActivity(Intent.createChooser(shareIntent, "Chia sẻ nhật ký lỗi AItu"))
+                                } catch (_: Exception) {
+                                    Toast.makeText(context, "Không tìm thấy ứng dụng để chia sẻ!", Toast.LENGTH_SHORT).show()
+                                }
+                            },
+                            modifier = Modifier.weight(1f),
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                            shape = RoundedCornerShape(8.dp),
+                            border = androidx.compose.foundation.BorderStroke(1.dp, AccentCyan.copy(alpha = 0.5f))
+                        ) {
+                            Text(
+                                "📤 Chia sẻ",
+                                fontSize = 11.5.sp,
+                                color = AccentCyan,
+                                maxLines = 1,
+                                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                            )
                         }
                     }
 
-                    OutlinedButton(
-                        onClick = {
-                            val text = ApiDebugLogManager.exportFormattedText()
-                            clipboardManager.setText(androidx.compose.ui.text.AnnotatedString(text))
-                            Toast.makeText(context, "Đã sao chép toàn bộ nhật ký debug vào Clipboard!", Toast.LENGTH_SHORT).show()
-                        },
-                        modifier = Modifier.weight(1f),
-                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 6.dp),
-                        shape = RoundedCornerShape(8.dp),
-                        border = androidx.compose.foundation.BorderStroke(1.dp, GlassBorder)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text("📋 Chép", fontSize = 11.sp, color = TextPrimaryDark, maxLines = 1, softWrap = false)
-                    }
+                        OutlinedButton(
+                            onClick = {
+                                val text = ApiDebugLogManager.exportFormattedText()
+                                clipboardManager.setText(androidx.compose.ui.text.AnnotatedString(text))
+                                Toast.makeText(context, "Đã sao chép toàn bộ nhật ký debug vào Clipboard!", Toast.LENGTH_SHORT).show()
+                            },
+                            modifier = Modifier.weight(1f),
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                            shape = RoundedCornerShape(8.dp),
+                            border = androidx.compose.foundation.BorderStroke(1.dp, GlassBorder)
+                        ) {
+                            Text(
+                                "📋 Chép",
+                                fontSize = 11.5.sp,
+                                color = TextPrimaryDark,
+                                maxLines = 1,
+                                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                            )
+                        }
 
-                    OutlinedButton(
-                        onClick = {
-                            ApiDebugLogManager.clear()
-                            Toast.makeText(context, "Đã xóa sạch nhật ký debug!", Toast.LENGTH_SHORT).show()
-                        },
-                        modifier = Modifier.weight(0.8f),
-                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 6.dp),
-                        shape = RoundedCornerShape(8.dp),
-                        border = androidx.compose.foundation.BorderStroke(1.dp, CardBorder)
-                    ) {
-                        Text("🗑️ Xóa", fontSize = 11.sp, color = AccentRose, maxLines = 1, softWrap = false)
+                        OutlinedButton(
+                            onClick = {
+                                ApiDebugLogManager.clear()
+                                Toast.makeText(context, "Đã xóa sạch nhật ký debug!", Toast.LENGTH_SHORT).show()
+                            },
+                            modifier = Modifier.weight(1f),
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                            shape = RoundedCornerShape(8.dp),
+                            border = androidx.compose.foundation.BorderStroke(1.dp, CardBorder)
+                        ) {
+                            Text(
+                                "🗑️ Xóa",
+                                fontSize = 11.5.sp,
+                                color = AccentRose,
+                                maxLines = 1,
+                                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                            )
+                        }
                     }
                 }
 

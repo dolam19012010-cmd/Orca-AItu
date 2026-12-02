@@ -157,6 +157,16 @@ class SummaryWorker(
             // 2. Load all sessions and order strictly for batch execution (Main session first, then by creation date)
             val allSessions = preferences.loadSessions()
             val orderedSessions = com.csorca.orcaaitu.domain.ai.SequentialAiQueue.orderSessionsForBatch(allSessions)
+            val mainScheduledHours = preferences.getScheduledHours()
+            val eligibleSessions = orderedSessions.filter { session ->
+                WorkScheduler.shouldSessionRunForShift(session, nominalTime, mainScheduledHours)
+            }
+            if (eligibleSessions.isEmpty()) {
+                Log.i(TAG, "Không có phiên nào cấu hình chạy ở khung giờ [${nominalTime ?: "Thủ công"}]. Hoàn tất ca.")
+                markShiftHandledAndCleanupBackup()
+                rescheduleNextOccurrenceIfNeeded()
+                return Result.success()
+            }
             val activeSessionId = preferences.getSelectedSessionId()
 
             var anySessionSuccess = false
@@ -166,12 +176,7 @@ class SummaryWorker(
             var displayMessageCount = 0
             var displaySessionId: String = activeSessionId
 
-            for (session in orderedSessions) {
-                if (!session.isMain && !session.isScheduled) {
-                    Log.i(TAG, "Phiên '${session.name}' đã tắt tự động tóm tắt theo ca. Bỏ qua.")
-                    continue
-                }
-
+            for (session in eligibleSessions) {
                 val sessionMsgs = com.csorca.orcaaitu.domain.filter.SessionMessageFilter.filter(notificationsIn24h, session)
                 val queuedSnapshot = preferences.getQueuedPrompts(session.id)
                 val queuedInstruction = WorkScheduler.formatQueuedPromptsForInstruction(queuedSnapshot)
@@ -192,7 +197,7 @@ class SummaryWorker(
                     val (cleanSummary, usedKeyConfig) = result.getOrThrow()
                     val modelInfo = "${usedKeyConfig.provider.displayName} • ${usedKeyConfig.modelName}"
 
-                    if (session.id == activeSessionId || (displaySummaryContent == null && session.isMain)) {
+                    if (session.id == activeSessionId || displaySummaryContent == null) {
                         displaySummaryContent = cleanSummary
                         displayModelInfo = modelInfo
                         displayMessageCount = sessionMsgs.size

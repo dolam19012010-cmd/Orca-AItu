@@ -271,7 +271,14 @@ class ChatIntentManagerTest {
     @Test
     fun testRejectsNonChatPackages_andFiltersMediaNotifications() {
         assertEquals(
-            setOf("com.zing.zalo", "org.telegram.messenger", "com.facebook.orca"),
+            setOf(
+                "com.zing.zalo",
+                "org.telegram.messenger",
+                "org.telegram.messenger.web",
+                "org.thunderdog.challegram",
+                "com.facebook.orca",
+                "com.facebook.mlite"
+            ),
             ChatIntentManager.ALLOWED_CHAT_PACKAGES
         )
 
@@ -599,5 +606,16 @@ class ChatIntentManagerTest {
             "com.zing.zalo",
             ChatIntentManager.resolveTargetPackage(sourceText = "", taskTitle = "Gọi telesale tư vấn", chatRefId = null)
         )
+    }
+
+    @Test
+    fun testAlternativeChatPackageVariants_displayAndRefIdPrefixes() {
+        assertEquals("Telegram", ChatIntentManager.getAppDisplayName("org.telegram.messenger.web"))
+        assertEquals("Telegram", ChatIntentManager.getAppDisplayName("org.thunderdog.challegram"))
+        assertEquals("Messenger", ChatIntentManager.getAppDisplayName("com.facebook.mlite"))
+
+        assertTrue(ChatIntentManager.generateChatRefId("org.telegram.messenger.web", "orca dev").startsWith("t"))
+        assertTrue(ChatIntentManager.generateChatRefId("org.thunderdog.challegram", "orca dev").startsWith("t"))
+        assertTrue(ChatIntentManager.generateChatRefId("com.facebook.mlite", "minh").startsWith("m"))
     }
 }

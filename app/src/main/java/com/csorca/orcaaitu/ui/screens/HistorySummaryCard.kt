@@ -31,6 +31,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Message
 import androidx.compose.material.icons.filled.Alarm
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Lightbulb
 import androidx.compose.material.icons.filled.PendingActions
@@ -251,7 +252,12 @@ fun TwoPartSummaryCard(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(end = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
                     Box(
                         modifier = Modifier
                             .size(34.dp)
@@ -282,6 +288,46 @@ fun TwoPartSummaryCard(
                             text = metaSummary,
                             style = MaterialTheme.typography.labelSmall,
                             color = TextSecondaryDark
+                        )
+                    }
+                }
+
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    IconButton(
+                        onClick = {
+                            if (isThisCardSpeaking) {
+                                voiceManager.stop()
+                            } else {
+                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                val speakableParsed = SystemAlarmHelper.filterOutCancelledFast(parsed, normalizedAlarmMap)
+                                voiceManager.speakSummary(item.id, speakableParsed, isEnglish = isEn)
+                            }
+                        },
+                        modifier = Modifier.size(32.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.VolumeUp,
+                            contentDescription = if (isEn) "Voice briefing" else "Đọc báo cáo",
+                            tint = if (isThisCardSpeaking) AccentCyan else TextSecondaryDark,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+
+                    IconButton(
+                        onClick = {
+                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                            onCopy(parsed)
+                        },
+                        modifier = Modifier.size(32.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.ContentCopy,
+                            contentDescription = if (isEn) "Copy summary" else "Sao chép báo cáo",
+                            tint = TextSecondaryDark,
+                            modifier = Modifier.size(17.dp)
                         )
                     }
                 }

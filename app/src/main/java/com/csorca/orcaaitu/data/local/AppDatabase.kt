@@ -16,7 +16,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         SharedNoteEntity::class
     ],
     version = 9,
-    exportSchema = false
+    exportSchema = true
 )
 abstract class AppDatabase : RoomDatabase() {
 

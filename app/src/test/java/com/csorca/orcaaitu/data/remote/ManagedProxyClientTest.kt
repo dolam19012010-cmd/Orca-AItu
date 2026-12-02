@@ -303,4 +303,84 @@ class ManagedProxyClientTest {
         normalCtx.round1CommittedOnProxy = true
         assertEquals("norm-turn-1" to "2", normalCtx.resolveRound2Args())
     }
+
+    @Test
+    fun fetchLatestVersion_parsesServerMetadata() = runBlocking {
+        val versionJson = """
+            {
+              "latestVersionCode": 3,
+              "latestVersionName": "2.5.1-beta.2",
+              "minSupportedVersionCode": 2,
+              "downloadUrl": "https://example.com/aitu.apk",
+              "releaseNotes": "Sửa lỗi ổn định"
+            }
+        """.trimIndent()
+        val client = ManagedProxyClient(
+            OkHttpClient.Builder()
+                .addInterceptor(Interceptor { chain ->
+                    assertTrue(chain.request().url.encodedPath.endsWith("/v1/version"))
+                    Response.Builder()
+                        .request(chain.request())
+                        .protocol(Protocol.HTTP_1_1)
+                        .code(200)
+                        .message("OK")
+                        .body(versionJson.toResponseBody("application/json".toMediaType()))
+                        .build()
+                })
+                .build()
+        )
+        val res = client.fetchLatestVersion("https://example.workers.dev")
+        assertTrue(res.isSuccess)
+        val info = res.getOrThrow()
+        assertEquals(3, info.latestVersionCode)
+        assertEquals("2.5.1-beta.2", info.latestVersionName)
+        assertEquals(2, info.minSupportedVersionCode)
+        assertEquals("https://example.com/aitu.apk", info.downloadUrl)
+        assertEquals("Sửa lỗi ổn định", info.releaseNotes)
+    }
+
+    @Test
+    fun parseErrorResponse_rateLimitedIncludesRetryAfter_andInternMapsToDeepSeek() = runBlocking {
+        val client = ManagedProxyClient()
+        val rateLimited = client.parseErrorResponse(
+            httpStatus = 429,
+            rawBody = """{"error":"rate_limited","message":"Too many requests"}""",
+            headerSnapshot = null,
+            retryAfterSec = 42
+        )
+        assertEquals(ProxyErrorCode.UPSTREAM_ERROR, rateLimited.errorCode)
+        assertEquals(42, rateLimited.retryAfterSec)
+        assertTrue(rateLimited.message.orEmpty().contains("42s"))
+
+        val responseJson = """
+            {
+              "candidates": [{
+                "content": { "role": "model", "parts": [{ "text": "Xong rồi" }] }
+              }]
+            }
+        """.trimIndent()
+        val internClient = ManagedProxyClient(
+            OkHttpClient.Builder()
+                .addInterceptor(Interceptor { chain ->
+                    Response.Builder()
+                        .request(chain.request())
+                        .protocol(Protocol.HTTP_1_1)
+                        .code(200)
+                        .message("OK")
+                        .addHeader("X-Proxy-Provider", "intern")
+                        .addHeader("X-Proxy-Model", "deepseek-v4.1-flash-1017")
+                        .body(responseJson.toResponseBody("application/json".toMediaType()))
+                        .build()
+                })
+                .build()
+        )
+        val res = internClient.executeNonStream(
+            config = ProxyExecutionConfig("https://example.workers.dev", "ORCA2026", "client-1234567890"),
+            prompt = "Test",
+            turnId = "t-intern",
+            round = "2"
+        )
+        assertTrue(res.isSuccess)
+        assertEquals(AiProviderType.DEEPSEEK, res.getOrThrow().second.provider)
+    }
 }

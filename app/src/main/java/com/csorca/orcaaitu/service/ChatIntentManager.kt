@@ -157,11 +157,29 @@ object ChatIntentManager {
 
     const val CACHE_EXPIRY_MS = 12 * 3600 * 1000L // 12 giờ
     const val CACHE_CAPACITY = 50
+    val TELEGRAM_PACKAGES = listOf(
+        "org.telegram.messenger",
+        "org.telegram.messenger.web",
+        "org.thunderdog.challegram"
+    )
+    val MESSENGER_PACKAGES = listOf(
+        "com.facebook.orca",
+        "com.facebook.mlite"
+    )
     val ALLOWED_CHAT_PACKAGES = setOf(
         "com.zing.zalo",
         "org.telegram.messenger",
-        "com.facebook.orca"
+        "org.telegram.messenger.web",
+        "org.thunderdog.challegram",
+        "com.facebook.orca",
+        "com.facebook.mlite"
     )
+
+    internal fun packageFamilyFor(targetPackage: String): List<String> = when {
+        targetPackage in TELEGRAM_PACKAGES -> TELEGRAM_PACKAGES
+        targetPackage in MESSENGER_PACKAGES -> MESSENGER_PACKAGES
+        else -> listOf(targetPackage)
+    }
 
     val targetCache = ChatTargetLruCache(capacity = CACHE_CAPACITY, ttlMs = CACHE_EXPIRY_MS)
 
@@ -246,8 +264,8 @@ object ChatIntentManager {
         val lowerPkg = packageName.lowercase()
         val prefix = when {
             lowerPkg.contains("zalo") -> 'z'
-            lowerPkg.contains("telegram") || lowerPkg.contains("tele") -> 't'
-            lowerPkg.contains("orca") || lowerPkg.contains("messenger") -> 'm'
+            lowerPkg.contains("telegram") || lowerPkg.contains("tele") || lowerPkg.contains("challegram") -> 't'
+            lowerPkg.contains("orca") || lowerPkg.contains("messenger") || lowerPkg.contains("mlite") -> 'm'
             else -> 'o'
         }
         val crc = CRC32()
@@ -426,8 +444,8 @@ object ChatIntentManager {
     fun getAppDisplayName(packageName: String, context: Context? = null): String {
         return when (packageName) {
             "com.zing.zalo" -> "Zalo"
-            "org.telegram.messenger" -> "Telegram"
-            "com.facebook.orca" -> "Messenger"
+            "org.telegram.messenger", "org.telegram.messenger.web", "org.thunderdog.challegram" -> "Telegram"
+            "com.facebook.orca", "com.facebook.mlite" -> "Messenger"
             else -> {
                 val resolved = context?.let {
                     try {
@@ -472,6 +490,16 @@ object ChatIntentManager {
     }
 
     private fun launchPackageSafely(context: Context, targetPackage: String): Boolean {
+        val candidates = packageFamilyFor(targetPackage)
+        for (pkg in candidates) {
+            if (launchSinglePackageSafely(context, pkg)) {
+                return true
+            }
+        }
+        return false
+    }
+
+    private fun launchSinglePackageSafely(context: Context, targetPackage: String): Boolean {
         resolveLaunchIntent(context, targetPackage)?.let { intent ->
             try {
                 context.startActivity(intent)
@@ -564,8 +592,9 @@ object ChatIntentManager {
         }
         if (target == null) {
             val normalizedKey = normalizeRoomKey(sourceText.ifBlank { taskTitle })
-            target = targetCache.getBySecondary(targetPackage, normalizedKey)
-                ?: targetCache.findBestMatch(targetPackage, normalizedKey)
+            val family = packageFamilyFor(targetPackage)
+            target = family.firstNotNullOfOrNull { pkg -> targetCache.getBySecondary(pkg, normalizedKey) }
+                ?: family.firstNotNullOfOrNull { pkg -> targetCache.findBestMatch(pkg, normalizedKey) }
         }
 
         var hadPendingIntent = false
@@ -583,7 +612,8 @@ object ChatIntentManager {
             }
         }
 
-        return if (launchPackageSafely(context, targetPackage)) {
+        val fallbackPackage = target?.packageName?.takeIf { it.isNotBlank() } ?: targetPackage
+        return if (launchPackageSafely(context, fallbackPackage)) {
             if (hadPendingIntent || !chatRefId.isNullOrBlank()) {
                 showToast(context, if (isEn) "Lost direct chat link, opening $appName" else "Đã mất dấu phòng chat, đang mở $appName")
             } else {

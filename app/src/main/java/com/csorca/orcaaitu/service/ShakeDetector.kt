@@ -74,14 +74,14 @@ class ShakeDetector(
         val registered = sensorManager.registerListener(
             this,
             sensor,
-            SensorManager.SENSOR_DELAY_GAME,
-            100_000,
+            SensorManager.SENSOR_DELAY_UI,
+            150_000,
             handler
         )
         if (registered) {
             isRunning = true
             resetState()
-            Log.d(TAG, "Đã khởi động ShakeDetector (Linear=$isLinearSensor, Delay=GAME)")
+            Log.d(TAG, "Đã khởi động ShakeDetector (Linear=$isLinearSensor, Delay=UI)")
         } else {
             Log.e(TAG, "Không thể đăng ký SensorEventListener với SensorManager")
         }

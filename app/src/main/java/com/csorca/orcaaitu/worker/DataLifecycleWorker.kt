@@ -8,6 +8,8 @@ import androidx.work.WorkerParameters
 import com.csorca.orcaaitu.data.local.AppDatabase
 import com.csorca.orcaaitu.data.local.DailyMemoryEntity
 import com.csorca.orcaaitu.data.preferences.UserPreferences
+import com.csorca.orcaaitu.data.remote.ProxyErrorCode
+import com.csorca.orcaaitu.data.remote.ProxyServiceException
 import com.csorca.orcaaitu.data.remote.UniversalAiClient
 import java.text.SimpleDateFormat
 import java.util.Calendar
@@ -42,19 +44,20 @@ class DataLifecycleWorker(
         val endOfDay = System.currentTimeMillis()
 
         // 2. Rollup: Evolve & refine 1 unified Living Contextual Memory from previous memory, today's shifts & long-term tasks
+        var shouldRetryRollup = false
         if (preferences.isContextualMemoryRollupEnabled()) {
+            val isManagedCodeMode = preferences.isManagedCodeMode()
+            val hasAiBackend = if (isManagedCodeMode) {
+                preferences.getProxyExecutionConfig() != null
+            } else {
+                keyPool.isNotEmpty()
+            }
             try {
                 val todaySummaries = database.summaryDao().getSummariesInRange(startOfDay, endOfDay)
                 val existingMemory = database.dailyMemoryDao().getMemoryByDate(todayStr)
                 val previousMemory = database.dailyMemoryDao().getRecentDailyMemories(limit = 1).firstOrNull()?.condensedMemory.orEmpty()
                 val activeAlarms = database.smartAlarmDao().getActiveAlarms()
                 val fixedContext = preferences.getCustomFixedContext().trim()
-                val isManagedCodeMode = preferences.isManagedCodeMode()
-                val hasAiBackend = if (isManagedCodeMode) {
-                    preferences.getProxyExecutionConfig() != null
-                } else {
-                    keyPool.isNotEmpty()
-                }
 
                 if ((todaySummaries.isNotEmpty() || activeAlarms.isNotEmpty()) && existingMemory == null && hasAiBackend) {
                     val totalMessages = todaySummaries.sumOf { it.messageCount }
@@ -151,12 +154,31 @@ class DataLifecycleWorker(
                             id
                         }
                         Log.i(TAG, "Đã cập nhật Trí nhớ ngữ cảnh hợp nhất cho $todayStr (id=$insertedId)")
+                    } else {
+                        val failure = result.exceptionOrNull()
+                        val isFatalProxy = failure is ProxyServiceException && failure.errorCode in setOf(
+                            ProxyErrorCode.ACCESS_CODE_REQUIRED,
+                            ProxyErrorCode.SERVICE_LOCKED,
+                            ProxyErrorCode.DAILY_QUOTA_EXCEEDED
+                        )
+                        if (!isFatalProxy && runAttemptCount < 2) {
+                            shouldRetryRollup = true
+                        }
+                        Log.w(TAG, "Cập nhật Trí nhớ ngữ cảnh thất bại (retry=$shouldRetryRollup): ${failure?.message}")
                     }
                 }
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
                 Log.e(TAG, "Lỗi khi cập nhật Trí nhớ ngữ cảnh: ${e.message}", e)
+                val isFatalProxy = e is ProxyServiceException && e.errorCode in setOf(
+                    ProxyErrorCode.ACCESS_CODE_REQUIRED,
+                    ProxyErrorCode.SERVICE_LOCKED,
+                    ProxyErrorCode.DAILY_QUOTA_EXCEEDED
+                )
+                if (hasAiBackend && !isFatalProxy && runAttemptCount < 2) {
+                    shouldRetryRollup = true
+                }
             }
         }
 
@@ -178,7 +200,7 @@ class DataLifecycleWorker(
             Log.e(TAG, "Lỗi khi dọn dẹp tóm tắt 30 ngày: ${e.message}", e)
         }
 
-        return Result.success()
+        return if (shouldRetryRollup) Result.retry() else Result.success()
     }
 
     companion object {

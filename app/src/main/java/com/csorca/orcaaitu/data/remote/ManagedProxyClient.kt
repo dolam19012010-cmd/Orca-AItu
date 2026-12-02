@@ -1,6 +1,7 @@
 package com.csorca.orcaaitu.data.remote
 
 import androidx.compose.runtime.Immutable
+import com.csorca.orcaaitu.BuildConfig
 import com.csorca.orcaaitu.data.preferences.AssistantThinkingLevel
 import com.csorca.orcaaitu.domain.filter.SummaryParser
 import com.google.gson.JsonArray
@@ -97,19 +98,30 @@ class ProxyRoundContext(
     }
 }
 
+@Immutable
+data class AppVersionInfo(
+    val latestVersionCode: Int,
+    val latestVersionName: String,
+    val minSupportedVersionCode: Int,
+    val downloadUrl: String,
+    val releaseNotes: String
+)
+
 class ProxyServiceException(
     val errorCode: ProxyErrorCode,
     val httpStatus: Int,
     val serverMessage: String,
-    val quotaSnapshot: ProxyQuotaSnapshot? = null
-) : IOException(buildUserFriendlyMessage(errorCode, httpStatus, serverMessage, quotaSnapshot)) {
+    val quotaSnapshot: ProxyQuotaSnapshot? = null,
+    val retryAfterSec: Int? = null
+) : IOException(buildUserFriendlyMessage(errorCode, httpStatus, serverMessage, quotaSnapshot, retryAfterSec)) {
 
     companion object {
         fun buildUserFriendlyMessage(
             errorCode: ProxyErrorCode,
             httpStatus: Int,
             serverMessage: String,
-            quotaSnapshot: ProxyQuotaSnapshot?
+            quotaSnapshot: ProxyQuotaSnapshot?,
+            retryAfterSec: Int? = null
         ): String {
             return when (errorCode) {
                 ProxyErrorCode.ACCESS_CODE_REQUIRED ->
@@ -123,8 +135,13 @@ class ProxyServiceException(
                 }
                 ProxyErrorCode.INVALID_CLIENT ->
                     serverMessage.ifBlank { "Mã định danh thiết bị không hợp lệ (HTTP $httpStatus)." }
-                ProxyErrorCode.UPSTREAM_ERROR ->
-                    "Máy chủ AI tạm thời quá tải hoặc gián đoạn (HTTP $httpStatus). Đã tự động hoàn lượt, vui lòng thử lại."
+                ProxyErrorCode.UPSTREAM_ERROR -> {
+                    if (retryAfterSec != null && retryAfterSec > 0 && httpStatus == 429) {
+                        "Mạng hiện tại gửi quá nhiều yêu cầu (HTTP $httpStatus). Vui lòng thử lại sau ${retryAfterSec}s."
+                    } else {
+                        "Máy chủ AI tạm thời quá tải hoặc gián đoạn (HTTP $httpStatus). Đã tự động hoàn lượt, vui lòng thử lại."
+                    }
+                }
                 ProxyErrorCode.UNKNOWN ->
                     serverMessage.ifBlank { "Lỗi kết nối máy chủ Key sẵn (HTTP $httpStatus)." }
             }
@@ -188,7 +205,8 @@ class ManagedProxyClient(
             awaitCancellableCall(httpClient.newCall(request)) { response ->
                 val rawBody = response.body?.string().orEmpty()
                 if (!response.isSuccessful) {
-                    val err = parseErrorResponse(response.code, rawBody, extractQuotaFromHeaders(response.headers))
+                    val retryAfter = response.header("Retry-After")?.toIntOrNull()
+                    val err = parseErrorResponse(response.code, rawBody, extractQuotaFromHeaders(response.headers), retryAfter)
                     notifyGateRejectionIfApplicable(config, err)
                     return@awaitCancellableCall Result.failure(err)
                 }
@@ -196,6 +214,32 @@ class ManagedProxyClient(
                     ?: return@awaitCancellableCall Result.failure(IOException("Phản hồi trạng thái mã không hợp lệ."))
                 config.onQuotaUpdated?.invoke(snapshot)
                 Result.success(snapshot)
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (t: Throwable) {
+            Result.failure(t)
+        }
+    }
+
+    suspend fun fetchLatestVersion(baseUrl: String = DEFAULT_PROXY_BASE_URL): Result<AppVersionInfo> = withContext(Dispatchers.IO) {
+        val base = baseUrl.trimEnd('/')
+        val request = Request.Builder()
+            .url("$base/v1/version")
+            .get()
+            .build()
+        val versionClient = httpClient.newBuilder()
+            .callTimeout(10, TimeUnit.SECONDS)
+            .build()
+        try {
+            awaitCancellableCall(versionClient.newCall(request)) { response ->
+                val rawBody = response.body?.string().orEmpty()
+                if (!response.isSuccessful) {
+                    return@awaitCancellableCall Result.failure(IOException("HTTP ${response.code}"))
+                }
+                val parsed = parseVersionJson(rawBody)
+                    ?: return@awaitCancellableCall Result.failure(IOException("Phản hồi phiên bản không hợp lệ."))
+                Result.success(parsed)
             }
         } catch (e: CancellationException) {
             throw e
@@ -236,7 +280,8 @@ class ManagedProxyClient(
 
                 val dur = System.currentTimeMillis() - startMs
                 if (!response.isSuccessful) {
-                    val proxyErr = parseErrorResponse(response.code, rawBody, headerSnapshot)
+                    val retryAfter = response.header("Retry-After")?.toIntOrNull()
+                    val proxyErr = parseErrorResponse(response.code, rawBody, headerSnapshot, retryAfter)
                     notifyGateRejectionIfApplicable(config, proxyErr)
                     ApiDebugLogManager.log(
                         ApiDebugLogEntry(
@@ -347,7 +392,8 @@ class ManagedProxyClient(
 
                         if (!response.isSuccessful) {
                             val errBody = try { response.body?.string().orEmpty() } catch (_: Exception) { "" }
-                            val proxyErr = parseErrorResponse(response.code, errBody, headerSnapshot)
+                            val retryAfter = response.header("Retry-After")?.toIntOrNull()
+                            val proxyErr = parseErrorResponse(response.code, errBody, headerSnapshot, retryAfter)
                             notifyGateRejectionIfApplicable(config, proxyErr)
                             ApiDebugLogManager.log(
                                 ApiDebugLogEntry(
@@ -541,6 +587,30 @@ class ManagedProxyClient(
         }
     }
 
+    internal fun parseVersionJson(rawJson: String): AppVersionInfo? {
+        return try {
+            val obj = JsonParser.parseString(rawJson).asJsonObject
+            fun optInt(key: String, def: Int): Int =
+                obj.get(key)?.let { if (!it.isJsonNull) it.asInt else null } ?: def
+            fun optStr(key: String, def: String): String =
+                obj.get(key)?.let { if (!it.isJsonNull) it.asString else null } ?: def
+
+            val latestCode = optInt("latestVersionCode", 0)
+            val latestName = optStr("latestVersionName", "").trim()
+            if (latestCode <= 0 && latestName.isBlank()) return null
+
+            AppVersionInfo(
+                latestVersionCode = latestCode,
+                latestVersionName = latestName.ifBlank { latestCode.toString() },
+                minSupportedVersionCode = optInt("minSupportedVersionCode", 1),
+                downloadUrl = optStr("downloadUrl", "").trim(),
+                releaseNotes = optStr("releaseNotes", "").trim()
+            )
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
     internal fun parseQuotaJson(rawJson: String): ProxyQuotaSnapshot? {
         return try {
             val obj = JsonParser.parseString(rawJson).asJsonObject
@@ -590,7 +660,8 @@ class ManagedProxyClient(
     internal fun parseErrorResponse(
         httpStatus: Int,
         rawBody: String,
-        headerSnapshot: ProxyQuotaSnapshot?
+        headerSnapshot: ProxyQuotaSnapshot?,
+        retryAfterSec: Int? = null
     ): ProxyServiceException {
         var codeStr = ""
         var msg = ""
@@ -615,7 +686,8 @@ class ManagedProxyClient(
             errorCode = mapped,
             httpStatus = httpStatus,
             serverMessage = msg,
-            quotaSnapshot = headerSnapshot
+            quotaSnapshot = headerSnapshot,
+            retryAfterSec = retryAfterSec
         )
     }
 
@@ -641,6 +713,7 @@ class ManagedProxyClient(
             "openrouter" -> AiProviderType.OPENROUTER
             "groq" -> AiProviderType.GROQ
             "gemini" -> AiProviderType.GEMINI
+            "intern" -> AiProviderType.DEEPSEEK
             else -> AiProviderType.OPENROUTER
         }
         val modelFromBody = if (!jsonBody.isNullOrBlank()) {
@@ -666,7 +739,8 @@ class ManagedProxyClient(
     }
 
     companion object {
-        const val DEFAULT_PROXY_BASE_URL = "https://orca-api-proxy.do-lam-19-01-2010.workers.dev"
+        val DEFAULT_PROXY_BASE_URL: String
+            get() = BuildConfig.PROXY_BASE_URL
 
         val defaultProxyHttpClient: OkHttpClient by lazy {
             UniversalAiClient.sharedHttpClient.newBuilder()

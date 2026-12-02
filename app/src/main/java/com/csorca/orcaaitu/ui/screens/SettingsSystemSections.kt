@@ -60,6 +60,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -72,10 +73,14 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.csorca.orcaaitu.BuildConfig
 import com.csorca.orcaaitu.R
 import com.csorca.orcaaitu.data.preferences.UserPreferences
+import com.csorca.orcaaitu.data.remote.AppVersionInfo
+import com.csorca.orcaaitu.data.remote.ManagedProxyClient
 import com.csorca.orcaaitu.service.FloatingBubbleService
 import com.csorca.orcaaitu.service.OemSurvivalHelper
+import kotlinx.coroutines.launch
 import com.csorca.orcaaitu.ui.theme.AccentCyan
 import com.csorca.orcaaitu.ui.theme.AccentEmerald
 import com.csorca.orcaaitu.ui.theme.AccentRose
@@ -631,21 +636,12 @@ internal fun WallpaperSection(
                                     .padding(vertical = 8.dp, horizontal = 4.dp),
                                 contentAlignment = Alignment.Center
                             ) {
-                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                    Text(
-                                        text = m.title,
-                                        color = if (isSelected) AccentCyan else TextPrimaryDark,
-                                        fontWeight = FontWeight.Bold,
-                                        fontSize = 11.sp
-                                    )
-                                    Spacer(modifier = Modifier.height(2.dp))
-                                    Text(
-                                        text = if (m == WallpaperMode.DYNAMIC) "👑 Thưởng" else "Miễn phí",
-                                        color = if (m == WallpaperMode.DYNAMIC) Color(0xFFF59E0B) else TextMutedDark,
-                                        fontSize = 9.sp,
-                                        maxLines = 1
-                                    )
-                                }
+                                Text(
+                                    text = m.title,
+                                    color = if (isSelected) AccentCyan else TextPrimaryDark,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 11.sp
+                                )
                             }
                         }
                     }
@@ -1114,7 +1110,7 @@ internal fun AppInfoSection(
                                     .padding(horizontal = 6.dp, vertical = 2.dp)
                             ) {
                                 Text(
-                                    text = "v2.4.0",
+                                    text = "v${BuildConfig.VERSION_NAME}",
                                     color = AccentEmerald,
                                     fontSize = 10.sp,
                                     fontWeight = FontWeight.Bold
@@ -1145,7 +1141,7 @@ internal fun AppInfoSection(
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 AppInfoRow(
                     label = "Bản dựng",
-                    value = "2026.11.01-Release"
+                    value = "#${BuildConfig.VERSION_CODE} (${BuildConfig.BUILD_TYPE})"
                 )
                 AppInfoRow(
                     label = "Nhà phát triển",
@@ -1174,6 +1170,118 @@ internal fun AppInfoSection(
             )
 
             HorizontalDivider(color = GlassBorderSubtle, thickness = 0.8.dp)
+
+            val infoContext = LocalContext.current
+            val infoScope = rememberCoroutineScope()
+            var isCheckingUpdate by remember { mutableStateOf(false) }
+            var checkedVersionInfo by remember { mutableStateOf<AppVersionInfo?>(null) }
+            var updateCheckError by remember { mutableStateOf<String?>(null) }
+            var hasCheckedUpdate by remember { mutableStateOf(false) }
+
+            OutlinedButton(
+                onClick = {
+                    if (!isCheckingUpdate) {
+                        isCheckingUpdate = true
+                        updateCheckError = null
+                        infoScope.launch {
+                            val res = ManagedProxyClient().fetchLatestVersion()
+                            isCheckingUpdate = false
+                            hasCheckedUpdate = true
+                            res.onSuccess { info ->
+                                checkedVersionInfo = info
+                            }.onFailure { err ->
+                                checkedVersionInfo = null
+                                updateCheckError = err.message ?: "Không thể kiểm tra cập nhật"
+                            }
+                        }
+                    }
+                },
+                enabled = !isCheckingUpdate,
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(10.dp),
+                colors = ButtonDefaults.outlinedButtonColors(contentColor = TextPrimaryDark),
+                border = BorderStroke(1.dp, GlassBorder)
+            ) {
+                if (isCheckingUpdate) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(14.dp),
+                        color = AccentCyan,
+                        strokeWidth = 2.dp
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text("Đang kiểm tra bản mới...", fontSize = 12.sp, color = TextSecondaryDark)
+                } else {
+                    Text(
+                        text = "Kiểm tra cập nhật",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = TextPrimaryDark
+                    )
+                }
+            }
+
+            if (hasCheckedUpdate) {
+                val info = checkedVersionInfo
+                if (updateCheckError != null) {
+                    Text(
+                        text = "⚠️ Không thể kiểm tra cập nhật: $updateCheckError",
+                        fontSize = 11.5.sp,
+                        color = AccentAmber
+                    )
+                } else if (info != null && info.latestVersionCode > BuildConfig.VERSION_CODE) {
+                    Card(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .border(1.dp, AccentCyan.copy(alpha = 0.45f), RoundedCornerShape(10.dp)),
+                        shape = RoundedCornerShape(10.dp),
+                        colors = CardDefaults.cardColors(containerColor = AccentCyan.copy(alpha = 0.08f))
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(10.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Text(
+                                text = "⬆ Có bản mới v${info.latestVersionName} (#${info.latestVersionCode})",
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = AccentCyan
+                            )
+                            if (info.releaseNotes.isNotBlank()) {
+                                Text(
+                                    text = info.releaseNotes,
+                                    fontSize = 11.5.sp,
+                                    color = TextSecondaryDark
+                                )
+                            }
+                            if (info.downloadUrl.isNotBlank()) {
+                                Button(
+                                    onClick = {
+                                        try {
+                                            val viewIntent = Intent(Intent.ACTION_VIEW, Uri.parse(info.downloadUrl))
+                                            infoContext.startActivity(viewIntent)
+                                        } catch (_: Exception) {
+                                            Toast.makeText(infoContext, "Không thể mở liên kết tải bản mới!", Toast.LENGTH_SHORT).show()
+                                        }
+                                    },
+                                    shape = RoundedCornerShape(8.dp),
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = PrimaryIndigo,
+                                        contentColor = BackgroundDark
+                                    )
+                                ) {
+                                    Text("Tải bản mới", fontSize = 11.5.sp, fontWeight = FontWeight.Bold, color = BackgroundDark)
+                                }
+                            }
+                        }
+                    }
+                } else if (info != null) {
+                    Text(
+                        text = "✓ Đang dùng bản mới nhất (v${BuildConfig.VERSION_NAME})",
+                        fontSize = 11.5.sp,
+                        color = AccentEmerald
+                    )
+                }
+            }
 
             var showApiDebugDialog by remember { mutableStateOf(false) }
 

@@ -22,8 +22,15 @@ android {
         applicationId = "com.csorca.orcaaitu"
         minSdk = 26
         targetSdk = 34
-        versionCode = 1
-        versionName = "1.0.0"
+        versionCode = 2
+        versionName = "2.5.0-beta.1"
+
+        val proxyBaseUrl = localProps.getProperty("PROXY_BASE_URL")
+            ?.trim()
+            ?.takeIf { it.isNotEmpty() }
+            ?: "https://orca-api-proxy.do-lam-19-01-2010.workers.dev"
+        val escapedProxyBaseUrl = proxyBaseUrl.replace("\\", "\\\\").replace("\"", "\\\"")
+        buildConfigField("String", "PROXY_BASE_URL", "\"$escapedProxyBaseUrl\"")
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {
@@ -73,6 +80,7 @@ android {
     }
     buildFeatures {
         compose = true
+        buildConfig = true
     }
     testOptions {
         unitTests.isReturnDefaultValues = true
@@ -94,6 +102,10 @@ android {
 
 composeCompiler {
     enableStrongSkippingMode = true
+}
+
+ksp {
+    arg("room.schemaLocation", "$projectDir/schemas")
 }
 
 dependencies {

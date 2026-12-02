@@ -6,13 +6,12 @@ import org.junit.Test
 
 /**
  * Comprehensive empirical tests for [NotificationFilter.isOtpMessage].
- * Verifies strict 3-tier OTP detection:
+ * Verifies 2-tier OTP detection:
  * 1. Technical keyword (OTP, smart OTP, verification code, mã xác thực, etc.)
  * 2. 4-8 digit isolated code
- * 3. Short-term validity or secrecy/confidentiality context
  *
  * Ensures zero false positives for ordinary Vietnamese and conversational messages,
- * while reliably intercepting genuine banking and service OTP codes.
+ * while reliably intercepting genuine banking and service OTP codes (including short notices).
  */
 class NotificationFilterOtpTest {
 
@@ -132,5 +131,25 @@ class NotificationFilterOtpTest {
         // 9 digits (more than 8) should NOT match
         val nineDigits = "Mã OTP của bạn là 123456789. Hết hạn trong 3 phút. Không chia sẻ."
         assertFalse("9 chữ số vượt quá độ dài OTP", NotificationFilter.isOtpMessage(nineDigits))
+    }
+
+    @Test
+    fun testShortOtpWithoutContextWarning_isDetected() {
+        assertTrue(
+            "Tin OTP ngắn tiếng Việt chỉ có từ khóa + mã 6 số phải được lọc",
+            NotificationFilter.isOtpMessage("Mã OTP của bạn là 482910")
+        )
+        assertTrue(
+            "Tin mã xác thực ngắn từ Zalo phải được lọc",
+            NotificationFilter.isOtpMessage("Zalo: Mã xác thực 839201")
+        )
+        assertTrue(
+            "Verification code ngắn tiếng Anh phải được lọc",
+            NotificationFilter.isOtpMessage("Verification code: 519204")
+        )
+        assertFalse(
+            "Chỉ có từ khóa OTP nhưng không có mã số 4-8 chữ số thì không phải OTP",
+            NotificationFilter.isOtpMessage("Mã OTP của bạn chưa gửi tới")
+        )
     }
 }

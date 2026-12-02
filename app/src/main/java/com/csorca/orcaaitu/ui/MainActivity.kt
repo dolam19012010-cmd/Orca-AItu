@@ -53,6 +53,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import com.csorca.orcaaitu.data.preferences.UserPreferences
 import com.csorca.orcaaitu.domain.voice.VoiceBriefingManager
 import com.csorca.orcaaitu.service.FloatingBubbleService
+import com.csorca.orcaaitu.service.NotificationMonitorService
 import com.csorca.orcaaitu.service.OemSurvivalHelper
 import com.csorca.orcaaitu.ui.components.AppWallpaperBackground
 import com.csorca.orcaaitu.ui.components.OnboardingGuideDialog
@@ -190,7 +191,16 @@ fun MainAppNavHost(
                     val notifGranted = OemSurvivalHelper.isNotificationAccessGranted(context)
                     val batteryIgnored = OemSurvivalHelper.isBatteryOptimizationIgnored(context)
                     val overlayGranted = FloatingBubbleService.isOverlayPermissionGranted(context)
-                    isMissingPermissions = !notifGranted || !batteryIgnored || !overlayGranted
+                    val exactAlarmGranted = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                        (context.getSystemService(android.content.Context.ALARM_SERVICE) as? android.app.AlarmManager)
+                            ?.canScheduleExactAlarms() ?: true
+                    } else {
+                        true
+                    }
+                    isMissingPermissions = !notifGranted || !batteryIgnored || !overlayGranted || !exactAlarmGranted
+                    if (notifGranted && !NotificationMonitorService.isListenerBound) {
+                        NotificationMonitorService.requestRebindSafely(context)
+                    }
                 } catch (e: Throwable) {
                     android.util.Log.w("MainActivity", "Lỗi kiểm tra quyền: ${e.message}")
                 }

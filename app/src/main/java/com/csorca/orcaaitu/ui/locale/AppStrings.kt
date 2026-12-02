@@ -1,6 +1,7 @@
 package com.csorca.orcaaitu.ui.locale
 
 import androidx.compose.runtime.staticCompositionLocalOf
+import com.csorca.orcaaitu.BuildConfig
 
 data class AppStrings(
     val language: AppLanguage,
@@ -225,7 +226,7 @@ val AppStringsVi = AppStrings(
     labelDue = "Hạn",
     labelTime = "Thời gian",
     labelTarget = "Mục tiêu",
-    reasoningTitle = "Phân tích suy luận logic (Scratchpad)",
+    reasoningTitle = "Suy luận của AI",
     reasoningShow = "Hiện suy luận AI",
     reasoningHide = "Ẩn suy luận",
     emptySummariesTitle = "Chưa có báo cáo ca nào",
@@ -239,7 +240,7 @@ val AppStringsVi = AppStrings(
     alarmDialogTitle = "Cài Đặt Báo Thức Thông Minh",
     alarmDialogNote = "Lời dặn riêng cho việc này (tùy chọn)",
     alarmDialogEnable = "Đặt chuông báo nhắc việc",
-    alarmDialogCascade = "Chế độ chuông dồn dập (Cascade)",
+    alarmDialogCascade = "Chuông nhắc lặp lại",
     alarmDialogCascadeDesc = "Chuông reo nhiều lần liên tiếp cho đến khi xác nhận",
     btnVoiceBriefing = "Đọc Báo Cáo",
     btnVoiceSpeaking = "Đang đọc...",
@@ -249,7 +250,7 @@ val AppStringsVi = AppStrings(
     notesSearchPlaceholder = "Tìm kiếm ghi chú theo tiêu đề hoặc nội dung...",
     notesFilterAll = "Tất cả",
     notesFilterPrivate = "Riêng tư",
-    notesFilterNormal = "Công khai",
+    notesFilterNormal = "Thường",
     notesFilterTrash = "Thùng rác",
     notesNew = "+ Ghi chú mới",
     notesEdit = "Chỉnh sửa ghi chú",
@@ -293,7 +294,7 @@ val AppStringsVi = AppStrings(
     catBatteryTitle = "Báo Thức & Tối Ưu Hóa Pin",
     catBatterySubtitle = "Bảo vệ chuông báo Exact Alarm, vượt ải tiết kiệm pin",
     catAboutTitle = "Về Ứng Dụng AItu",
-    catAboutSubtitle = "Phiên bản Stealth Obsidian Liquid Glass v2.5",
+    catAboutSubtitle = "Phiên bản v${BuildConfig.VERSION_NAME}",
 
     bubbleAskAi = "Nhập lệnh hoặc câu hỏi...",
     bubbleSend = "Gửi",
@@ -370,7 +371,7 @@ val AppStringsEn = AppStrings(
     labelDue = "Due",
     labelTime = "Time",
     labelTarget = "Goal",
-    reasoningTitle = "Logical Reasoning Breakdown (Scratchpad)",
+    reasoningTitle = "AI Reasoning",
     reasoningShow = "Show AI Reasoning",
     reasoningHide = "Hide Reasoning",
     emptySummariesTitle = "No shift summaries yet",
@@ -384,7 +385,7 @@ val AppStringsEn = AppStrings(
     alarmDialogTitle = "Smart Task Alarm Config",
     alarmDialogNote = "Custom note for this task (optional)",
     alarmDialogEnable = "Set reminder alarm",
-    alarmDialogCascade = "Cascade Alarms Mode",
+    alarmDialogCascade = "Repeating Reminder Alarms",
     alarmDialogCascadeDesc = "Alarm rings multiple times consecutively until marked done",
     btnVoiceBriefing = "Voice Briefing",
     btnVoiceSpeaking = "Speaking...",
@@ -438,7 +439,7 @@ val AppStringsEn = AppStrings(
     catBatteryTitle = "System Alarms & Battery Optimization",
     catBatterySubtitle = "Protect Exact Alarms, OEM survival on Android devices",
     catAboutTitle = "About AItu & Credits",
-    catAboutSubtitle = "Stealth Obsidian Liquid Glass Edition v2.5",
+    catAboutSubtitle = "Version v${BuildConfig.VERSION_NAME}",
 
     bubbleAskAi = "Ask AI assistant or add instructions...",
     bubbleSend = "Send",

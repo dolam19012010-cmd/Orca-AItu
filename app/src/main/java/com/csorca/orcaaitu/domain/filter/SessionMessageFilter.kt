@@ -71,7 +71,7 @@ object SessionMessageFilter {
         if (!session.zaloEnabled && (appNameNorm.contains("zalo") || appPkgLower.contains("zalo"))) {
             return false
         }
-        if (!session.telegramEnabled && (appNameNorm.contains("telegram") || appPkgLower.contains("telegram"))) {
+        if (!session.telegramEnabled && (appNameNorm.contains("telegram") || appPkgLower.contains("telegram") || appPkgLower.contains("challegram"))) {
             return false
         }
         if (!session.messengerEnabled && (appNameNorm.contains("messenger") || appPkgLower.contains("orca") || appPkgLower.contains("facebook"))) {

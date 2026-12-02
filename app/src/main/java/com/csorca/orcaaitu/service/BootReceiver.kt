@@ -1,5 +1,6 @@
 package com.csorca.orcaaitu.service
 
+import android.app.AlarmManager
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -13,10 +14,18 @@ class BootReceiver : BroadcastReceiver() {
 
     override fun onReceive(context: Context?, intent: Intent?) {
         context ?: return
-        val action = intent?.action
+        val action = intent?.action ?: return
         Log.i(TAG, "BootReceiver nhận tín hiệu: $action")
 
-        if (action == Intent.ACTION_BOOT_COMPLETED || action == "android.intent.action.QUICKBOOT_POWERON") {
+        val isForceReplaceAction = action in setOf(
+            Intent.ACTION_MY_PACKAGE_REPLACED,
+            Intent.ACTION_TIME_CHANGED,
+            Intent.ACTION_TIMEZONE_CHANGED,
+            AlarmManager.ACTION_SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED
+        )
+        val isBootAction = action == Intent.ACTION_BOOT_COMPLETED || action == "android.intent.action.QUICKBOOT_POWERON"
+
+        if (isBootAction || isForceReplaceAction) {
             val pendingResult = try {
                 goAsync()
             } catch (e: Exception) {
@@ -27,9 +36,11 @@ class BootReceiver : BroadcastReceiver() {
             try {
                 CoroutineScope(Dispatchers.IO).launch {
                     try {
-                        // Reschedule WorkManager tasks for scheduled hours
-                        WorkScheduler.scheduleDailySummaries(context)
-                        Log.i(TAG, "Đã lập lịch WorkManager thành công sau khi khởi động máy.")
+                        // Reschedule WorkManager tasks & exact shift alarms
+                        WorkScheduler.scheduleDailySummaries(context, forceReplace = isForceReplaceAction)
+                        Log.i(TAG, "Đã lập lịch WorkManager thành công sau tín hiệu $action (forceReplace=$isForceReplaceAction).")
+
+                        NotificationMonitorService.requestRebindSafely(context)
 
                         // Reschedule only ACTIVE alarms whose target time is in the future
                         val dao = com.csorca.orcaaitu.data.local.AppDatabase.getDatabase(context).smartAlarmDao()
@@ -40,9 +51,9 @@ class BootReceiver : BroadcastReceiver() {
                             val mode = com.csorca.orcaaitu.domain.alarm.AlarmCascadeMode.fromCode(alarm.cascadeMode)
                             com.csorca.orcaaitu.domain.alarm.SystemAlarmHelper.scheduleSmartAlarms(context, alarm.taskTitle, cal, mode, alarm.intervalMinutes)
                         }
-                        Log.i(TAG, "Đã khôi phục ${activeAlarms.size} báo thức ACTIVE sau khi khởi động máy.")
+                        Log.i(TAG, "Đã khôi phục ${activeAlarms.size} báo thức ACTIVE sau tín hiệu $action.")
                     } catch (e: Exception) {
-                        Log.e(TAG, "Lỗi khi phục hồi tiến trình sau khi boot: ${e.message}", e)
+                        Log.e(TAG, "Lỗi khi phục hồi tiến trình sau tín hiệu $action: ${e.message}", e)
                     } finally {
                         try {
                             pendingResult?.finish()

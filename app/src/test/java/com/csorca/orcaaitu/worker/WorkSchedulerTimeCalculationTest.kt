@@ -1,6 +1,8 @@
 package com.csorca.orcaaitu.worker
 
+import com.csorca.orcaaitu.data.preferences.SummarySessionConfig
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.util.Calendar
@@ -280,5 +282,41 @@ class WorkSchedulerTimeCalculationTest {
         assertEquals(false, WorkScheduler.isSlotCompletedInRecord(record, "2026-12-02", "23:55"))
         assertEquals(true, WorkScheduler.isSlotCompletedInRecord(record, "2026-12-03", "00:05"))
         assertEquals(true, WorkScheduler.isSlotCompletedInRecord(record, "2026-12-05", "06:00"))
+    }
+
+    @Test
+    fun shouldSessionRunForShift_respectsSessionHoursAndManualTriggers() {
+        val mainSession = SummarySessionConfig.createMainSession().copy(
+            scheduledHours = listOf("12:00", "18:00")
+        )
+        val projectSession = SummarySessionConfig(
+            id = "proj-1",
+            name = "Dự án",
+            isMain = false,
+            isScheduled = true,
+            scheduledHours = listOf("9:00", "17:30")
+        )
+        val pausedSession = SummarySessionConfig(
+            id = "paused-1",
+            name = "Tạm dừng",
+            isMain = false,
+            isScheduled = false,
+            scheduledHours = listOf("09:00", "12:00")
+        )
+
+        // Strict shift-hour isolation
+        assertTrue(WorkScheduler.shouldSessionRunForShift(mainSession, "12:00", listOf("12:00", "18:00")))
+        assertFalse(WorkScheduler.shouldSessionRunForShift(projectSession, "12:00", listOf("12:00", "18:00")))
+
+        assertTrue(WorkScheduler.shouldSessionRunForShift(projectSession, "09:00", listOf("12:00", "18:00")))
+        assertFalse(WorkScheduler.shouldSessionRunForShift(mainSession, "09:00", listOf("12:00", "18:00")))
+
+        // Disabled secondary session never runs on scheduled shifts or manual batch
+        assertFalse(WorkScheduler.shouldSessionRunForShift(pausedSession, "09:00", listOf("12:00")))
+        assertFalse(WorkScheduler.shouldSessionRunForShift(pausedSession, null, listOf("12:00")))
+
+        // Manual / burst run (nominalTime = null) includes enabled scheduled & main sessions
+        assertTrue(WorkScheduler.shouldSessionRunForShift(mainSession, null, listOf("12:00")))
+        assertTrue(WorkScheduler.shouldSessionRunForShift(projectSession, null, listOf("12:00")))
     }
 }

@@ -542,6 +542,22 @@ class FloatingBubbleService : Service() {
                 Log.w(TAG, "Lỗi đồng bộ selected session queued prompts: ${e.message}")
             }
         }
+
+        // 5. Immediately stop/start ShakeDetector when the user toggles Shake-to-Wake in Settings
+        serviceScope.launch {
+            try {
+                val prefs = UserPreferences.getInstance(this@FloatingBubbleService)
+                prefs.shakeToWakeEnabledFlow.collect {
+                    withContext(Dispatchers.Main) {
+                        updateShakeDetectorState()
+                    }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "Lỗi lắng nghe shakeToWake flow: ${e.message}")
+            }
+        }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -1013,6 +1029,7 @@ class FloatingBubbleService : Service() {
         var isDragging = false
         var isLongPressTriggered = false
         var velocityTracker: VelocityTracker? = null
+        val touchSlop = ViewConfiguration.get(this).scaledTouchSlop.coerceAtLeast(8)
         val bubbleLongPressTimeout = 550L
         val bubbleLongPressRunnable = Runnable {
             if (!isDragging && isClick) {
@@ -1056,7 +1073,7 @@ class FloatingBubbleService : Service() {
                     val dx = (event.rawX - initialTouchX).toInt()
                     val dy = (event.rawY - initialTouchY).toInt()
 
-                    if (Math.abs(dx) > 10 || Math.abs(dy) > 10) {
+                    if (Math.abs(dx) > touchSlop || Math.abs(dy) > touchSlop) {
                         bubbleLifecycleHandler.removeCallbacks(bubbleLongPressRunnable)
                         if (isClick) {
                             isClick = false
@@ -1847,6 +1864,30 @@ class FloatingBubbleService : Service() {
             }
         }
         headerRow.addView(openAppBtn)
+
+        val closeCardBtn = TextView(this).apply {
+            text = "✕"
+            contentDescription = if (isEn) "Close" else "Đóng"
+            setTextColor(Color.WHITE)
+            textSize = 13f
+            typeface = Typeface.DEFAULT_BOLD
+            gravity = Gravity.CENTER
+            layoutParams = LinearLayout.LayoutParams(dpToPx(30), dpToPx(30)).apply {
+                leftMargin = dpToPx(6)
+                gravity = Gravity.CENTER_VERTICAL
+            }
+            background = GradientDrawable().apply {
+                setColor(Color.parseColor("#26FFFFFF"))
+                cornerRadius = dpToPx(15).toFloat()
+                setStroke(dpToPx(1), Color.parseColor("#66FFFFFF"))
+            }
+            addMicroPressEffect()
+            setOnClickListener {
+                val root = bubbleRootView
+                if (root != null) collapseExpandedCard(root)
+            }
+        }
+        headerRow.addView(closeCardBtn)
         cardLayout.addView(headerRow)
 
         val sessionsScroll = HorizontalScrollView(this).apply {

@@ -16,6 +16,7 @@ import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.OutOfQuotaPolicy
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
+import com.csorca.orcaaitu.data.preferences.SummarySessionConfig
 import com.csorca.orcaaitu.receiver.ShiftAlarmReceiver
 import java.util.Calendar
 import java.util.Locale
@@ -37,6 +38,31 @@ object WorkScheduler {
 
     fun formatShiftTag(hour: Int, minute: Int): String = "Ca: %02d:%02d".format(Locale.US, hour, minute)
     fun formatShiftTime(hour: Int, minute: Int): String = "%02d:%02d".format(Locale.US, hour, minute)
+
+    fun normalizeShiftHour(raw: String): String? {
+        val parts = raw.trim().split(":")
+        if (parts.size != 2) return null
+        val hour = parts[0].toIntOrNull() ?: return null
+        val minute = parts[1].toIntOrNull() ?: return null
+        if (hour !in 0..23 || minute !in 0..59) return null
+        return formatShiftTime(hour, minute)
+    }
+
+    fun shouldSessionRunForShift(
+        session: SummarySessionConfig,
+        nominalTime: String?,
+        mainScheduledHours: List<String>
+    ): Boolean {
+        if (!session.isMain && !session.isScheduled) return false
+        if (nominalTime.isNullOrBlank()) return true
+        val target = normalizeShiftHour(nominalTime) ?: return false
+        val effectiveHours = if (session.isMain) {
+            session.scheduledHours.ifEmpty { mainScheduledHours }
+        } else {
+            session.scheduledHours
+        }
+        return effectiveHours.mapNotNull(::normalizeShiftHour).any { it == target }
+    }
     fun formatDateKey(cal: Calendar): String =
         "%04d-%02d-%02d".format(
             Locale.US,
@@ -398,8 +424,17 @@ object WorkScheduler {
 
         // Schedule 23:50 Data Lifecycle & Rollup job
         val initialDelay2350 = calculateInitialDelay(23, 50, nowMillis)
+        val lifecycleConstraints = Constraints.Builder()
+            .setRequiredNetworkType(NetworkType.CONNECTED)
+            .build()
         val lifecycleRequest = PeriodicWorkRequestBuilder<DataLifecycleWorker>(24, TimeUnit.HOURS)
             .setInitialDelay(initialDelay2350, TimeUnit.MILLISECONDS)
+            .setConstraints(lifecycleConstraints)
+            .setBackoffCriteria(
+                BackoffPolicy.EXPONENTIAL,
+                15,
+                TimeUnit.MINUTES
+            )
             .build()
 
         workManager.enqueueUniquePeriodicWork(

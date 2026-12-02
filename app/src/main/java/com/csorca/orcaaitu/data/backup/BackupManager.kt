@@ -16,9 +16,11 @@ import com.csorca.orcaaitu.data.local.SmartAlarmStatus
 import com.csorca.orcaaitu.data.local.SummaryHistoryEntity
 import com.csorca.orcaaitu.data.preferences.AppFilterRule
 import com.csorca.orcaaitu.data.preferences.AssistantThinkingLevel
+import com.csorca.orcaaitu.data.preferences.BubbleDisplayMode
 import com.csorca.orcaaitu.data.preferences.SummarySessionConfig
 import com.csorca.orcaaitu.data.preferences.SummarySessionConfigDeserializer
 import com.csorca.orcaaitu.data.preferences.UserPreferences
+import com.csorca.orcaaitu.data.remote.AiKeySourceMode
 import com.csorca.orcaaitu.data.remote.ApiKeyConfig
 import com.csorca.orcaaitu.domain.alarm.AlarmCascadeMode
 import com.csorca.orcaaitu.domain.alarm.SystemAlarmHelper
@@ -56,7 +58,14 @@ data class AituBackupData(
     val pinnedTasks: Set<String>? = null,
     val taskNotes: Map<String, String>? = null,
     val contextualMemoryEnabled: Boolean? = null,
-    val summaryStatusBarNotifEnabled: Boolean? = null
+    val summaryStatusBarNotifEnabled: Boolean? = null,
+    val aiSourceModeCode: String? = null,
+    val proxyAccessCode: String? = null,
+    val queuedSessionPrompts: Map<String, List<String>>? = null,
+    val userTimezone: String? = null,
+    val bubbleDisplayModeCode: String? = null,
+    val shakeToWakeEnabled: Boolean? = null,
+    val selectedSessionId: String? = null
 )
 
 object BackupManager {
@@ -73,10 +82,30 @@ object BackupManager {
         val prefs = UserPreferences.getInstance(context)
         val db = AppDatabase.getDatabase(context)
 
-        val summaries = try { db.summaryDao().getAllSummaries() } catch (_: Exception) { emptyList() }
-        val dailyMemories = try { db.dailyMemoryDao().getAllDailyMemories() } catch (_: Exception) { emptyList() }
-        val notes = try { db.sharedNoteDao().getAllNotesIncludingTrash() } catch (_: Exception) { emptyList() }
-        val alarms = try { db.smartAlarmDao().getAllAlarms() } catch (_: Exception) { emptyList() }
+        val summaries = try {
+            db.summaryDao().getAllSummaries()
+        } catch (e: Exception) {
+            Log.w(TAG, "Lỗi đọc summaryDao khi sao lưu: ${e.message}")
+            emptyList()
+        }
+        val dailyMemories = try {
+            db.dailyMemoryDao().getAllDailyMemories()
+        } catch (e: Exception) {
+            Log.w(TAG, "Lỗi đọc dailyMemoryDao khi sao lưu: ${e.message}")
+            emptyList()
+        }
+        val notes = try {
+            db.sharedNoteDao().getAllNotesIncludingTrash()
+        } catch (e: Exception) {
+            Log.w(TAG, "Lỗi đọc sharedNoteDao khi sao lưu: ${e.message}")
+            emptyList()
+        }
+        val alarms = try {
+            db.smartAlarmDao().getAllAlarms()
+        } catch (e: Exception) {
+            Log.w(TAG, "Lỗi đọc smartAlarmDao khi sao lưu: ${e.message}")
+            emptyList()
+        }
 
         AituBackupData(
             version = 2,
@@ -99,7 +128,14 @@ object BackupManager {
             pinnedTasks = prefs.getPinnedTaskTitles(),
             taskNotes = prefs.getTaskNotes(),
             contextualMemoryEnabled = prefs.isContextualMemoryRollupEnabled(),
-            summaryStatusBarNotifEnabled = prefs.isSummaryStatusBarNotificationEnabled()
+            summaryStatusBarNotifEnabled = prefs.isSummaryStatusBarNotificationEnabled(),
+            aiSourceModeCode = prefs.getAiSourceMode().code,
+            proxyAccessCode = prefs.getProxyAccessCode(),
+            queuedSessionPrompts = prefs.getAllQueuedPrompts(),
+            userTimezone = prefs.getUserTimezone(),
+            bubbleDisplayModeCode = prefs.getBubbleDisplayMode().code,
+            shakeToWakeEnabled = prefs.isShakeToWakeEnabled(),
+            selectedSessionId = prefs.getSelectedSessionId()
         )
     }
 
@@ -227,6 +263,12 @@ object BackupManager {
                 prefs.setLongTermTasksContextEnabled(it)
             }
             backup.summaryStatusBarNotifEnabled?.let { prefs.setSummaryStatusBarNotificationEnabled(it) }
+            backup.aiSourceModeCode?.takeIf { it.isNotBlank() }?.let { prefs.setAiSourceMode(AiKeySourceMode.fromCode(it)) }
+            backup.proxyAccessCode?.takeIf { it.isNotBlank() }?.let { prefs.setProxyAccessCode(it) }
+            backup.userTimezone?.takeIf { it.isNotBlank() }?.let { prefs.setUserTimezone(it) }
+            backup.bubbleDisplayModeCode?.takeIf { it.isNotBlank() }?.let { prefs.setBubbleDisplayMode(BubbleDisplayMode.fromCode(it)) }
+            backup.shakeToWakeEnabled?.let { prefs.setShakeToWakeEnabled(it) }
+            backup.queuedSessionPrompts?.takeIf { it.isNotEmpty() }?.let { prefs.restoreQueuedPromptsMap(it) }
 
             // 4. Restore Room summaries safely without primary key id collision skipping
             var summaryCount = 0
@@ -305,11 +347,17 @@ object BackupManager {
                 }
                 prefs.saveSessions(currentSessions)
             }
+            backup.selectedSessionId?.takeIf { it.isNotBlank() }?.let { sid ->
+                if (prefs.loadSessions().any { it.id == sid }) {
+                    prefs.setSelectedSessionId(sid)
+                }
+            }
 
             WorkScheduler.scheduleDailySummaries(context, forceReplace = true)
             saveAutoSnapshot(context)
 
-            val msg = "Khôi phục thành công: ${backup.keyPool.size} API Keys, $summaryCount báo cáo, $noteCount ghi chú!"
+            val cloudLabel = if (!backup.proxyAccessCode.isNullOrBlank()) ", Mã Cloud" else ""
+            val msg = "Khôi phục thành công: ${backup.keyPool.size} API Keys$cloudLabel, $summaryCount báo cáo, $noteCount ghi chú!"
             Result.success(msg)
         } catch (e: Exception) {
             Log.e(TAG, "Lỗi khi khôi phục dữ liệu: ${e.message}", e)
@@ -338,7 +386,14 @@ object BackupManager {
                     pinnedTasks = prefs.getPinnedTaskTitles(),
                     taskNotes = prefs.getTaskNotes(),
                     contextualMemoryEnabled = prefs.isContextualMemoryRollupEnabled(),
-                    summaryStatusBarNotifEnabled = prefs.isSummaryStatusBarNotificationEnabled()
+                    summaryStatusBarNotifEnabled = prefs.isSummaryStatusBarNotificationEnabled(),
+                    aiSourceModeCode = prefs.getAiSourceMode().code,
+                    proxyAccessCode = prefs.getProxyAccessCode(),
+                    queuedSessionPrompts = prefs.getAllQueuedPrompts(),
+                    userTimezone = prefs.getUserTimezone(),
+                    bubbleDisplayModeCode = prefs.getBubbleDisplayMode().code,
+                    shakeToWakeEnabled = prefs.isShakeToWakeEnabled(),
+                    selectedSessionId = prefs.getSelectedSessionId()
                 )
                 val targetFile = File(context.filesDir, AUTO_SNAPSHOT_FILENAME)
                 val tmpFile = File(context.filesDir, "$AUTO_SNAPSHOT_FILENAME.tmp")
@@ -357,14 +412,23 @@ object BackupManager {
     fun checkAndRecoverFromSnapshot(context: Context) {
         try {
             val prefs = UserPreferences.getInstance(context)
-            if (prefs.getKeyPool().isEmpty()) {
+            if (prefs.getKeyPool().isEmpty() && prefs.getProxyAccessCode().isBlank()) {
                 val file = File(context.filesDir, AUTO_SNAPSHOT_FILENAME)
                 if (file.exists() && file.length() > 0) {
                     val json = file.readText(Charsets.UTF_8)
                     val backup = gson.fromJson(json, AituBackupData::class.java)
-                    if (backup != null && backup.keyPool.isNotEmpty()) {
+                    if (backup != null && (backup.keyPool.isNotEmpty() || !backup.proxyAccessCode.isNullOrBlank())) {
                         Log.i(TAG, "Phát hiện snapshot cũ sau khi cập nhật! Đang tự động phục hồi cấu hình...")
-                        prefs.saveKeyPoolExternal(backup.keyPool)
+                        if (backup.keyPool.isNotEmpty()) {
+                            prefs.saveKeyPoolExternal(backup.keyPool)
+                        }
+                        backup.aiSourceModeCode?.takeIf { it.isNotBlank() }?.let { prefs.setAiSourceMode(AiKeySourceMode.fromCode(it)) }
+                        backup.proxyAccessCode?.takeIf { it.isNotBlank() }?.let { prefs.setProxyAccessCode(it) }
+                        backup.userTimezone?.takeIf { it.isNotBlank() }?.let { prefs.setUserTimezone(it) }
+                        backup.bubbleDisplayModeCode?.takeIf { it.isNotBlank() }?.let { prefs.setBubbleDisplayMode(BubbleDisplayMode.fromCode(it)) }
+                        backup.shakeToWakeEnabled?.let { prefs.setShakeToWakeEnabled(it) }
+                        backup.assistantThinkingLevelId?.takeIf { it.isNotBlank() }?.let { prefs.setAssistantThinkingLevel(AssistantThinkingLevel.fromId(it)) }
+                        backup.queuedSessionPrompts?.takeIf { it.isNotEmpty() }?.let { prefs.restoreQueuedPromptsMap(it) }
                         if (!backup.customFixedContext.isNullOrBlank()) {
                             prefs.setCustomFixedContext(backup.customFixedContext)
                         }
@@ -378,13 +442,18 @@ object BackupManager {
                         if (!backup.sessions.isNullOrEmpty()) {
                             prefs.saveSessions(backup.sessions)
                         }
+                        backup.selectedSessionId?.takeIf { it.isNotBlank() }?.let { sid ->
+                            if (prefs.loadSessions().any { it.id == sid }) {
+                                prefs.setSelectedSessionId(sid)
+                            }
+                        }
                         backup.filterRules?.values?.forEach { prefs.saveAppFilterRule(it) }
                         backup.appLanguageCode?.takeIf { it.isNotBlank() }?.let { prefs.setAppLanguage(AppLanguage.fromCode(it)) }
                         backup.aiLanguageCode?.takeIf { it.isNotBlank() }?.let { prefs.setAiLanguage(AiLanguage.fromCode(it)) }
                         backup.contextualMemoryEnabled?.let {
-                prefs.setContextualMemoryRollupEnabled(it)
-                prefs.setLongTermTasksContextEnabled(it)
-            }
+                            prefs.setContextualMemoryRollupEnabled(it)
+                            prefs.setLongTermTasksContextEnabled(it)
+                        }
                         backup.summaryStatusBarNotifEnabled?.let { prefs.setSummaryStatusBarNotificationEnabled(it) }
                     }
                 }

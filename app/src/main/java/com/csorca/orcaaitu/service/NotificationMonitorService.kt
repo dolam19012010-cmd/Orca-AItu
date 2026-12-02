@@ -2,6 +2,7 @@ package com.csorca.orcaaitu.service
 
 import android.app.Notification
 import android.content.ComponentName
+import android.content.Context
 import android.os.Build
 import android.os.Bundle
 import android.service.notification.NotificationListenerService
@@ -144,6 +145,7 @@ class NotificationMonitorService : NotificationListenerService() {
 
     override fun onListenerConnected() {
         super.onListenerConnected()
+        isListenerBound = true
         Log.i(TAG, "NotificationListenerService connected.")
         repopulateActiveChatIntents()
     }
@@ -208,20 +210,40 @@ class NotificationMonitorService : NotificationListenerService() {
 
     override fun onListenerDisconnected() {
         super.onListenerDisconnected()
+        isListenerBound = false
         Log.w(TAG, "NotificationListenerService disconnected! Triggering auto-rebind...")
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-            requestRebind(ComponentName(this, NotificationMonitorService::class.java))
+            try {
+                requestRebind(ComponentName(this, NotificationMonitorService::class.java))
+            } catch (e: Throwable) {
+                Log.w(TAG, "Không thể requestRebind: ${e.message}")
+            }
         }
     }
 
     override fun onDestroy() {
         super.onDestroy()
+        isListenerBound = false
         serviceScope.cancel()
         Log.i(TAG, "NotificationMonitorService destroyed.")
     }
 
     companion object {
         private const val TAG = "NotificationMonitor"
+        @Volatile
+        var isListenerBound: Boolean = false
+            private set
+
+        fun requestRebindSafely(context: Context) {
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N) return
+            if (!OemSurvivalHelper.isNotificationAccessGranted(context)) return
+            try {
+                requestRebind(ComponentName(context.applicationContext, NotificationMonitorService::class.java))
+                Log.i(TAG, "Đã gửi yêu cầu requestRebind cho NotificationMonitorService.")
+            } catch (e: Throwable) {
+                Log.w(TAG, "Lỗi khi requestRebindSafely: ${e.message}")
+            }
+        }
         const val DEDUP_WINDOW_MS = 6_000L
         private const val BURST_UNPROCESSED_THRESHOLD = 80 // When unread messages hit 80 between shifts (max 100)
         private const val BURST_COOLDOWN_MS = 15 * 60 * 1000L // 15-minute cooldown between auto-burst summaries

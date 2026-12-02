@@ -457,6 +457,7 @@ fun SettingsScreen(
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
                 try {
+                    val prevExactAlarmGranted = isExactAlarmGranted
                     isNotificationAccessGranted = OemSurvivalHelper.isNotificationAccessGranted(context)
                     isBatteryOptIgnored = OemSurvivalHelper.isBatteryOptimizationIgnored(context)
                     isOverlayGranted = FloatingBubbleService.isOverlayPermissionGranted(context)
@@ -464,6 +465,11 @@ fun SettingsScreen(
                         (context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager)?.canScheduleExactAlarms() ?: true
                     } else {
                         true
+                    }
+                    if (!prevExactAlarmGranted && isExactAlarmGranted) {
+                        scope.launch(kotlinx.coroutines.Dispatchers.IO) {
+                            WorkScheduler.scheduleDailySummaries(context, forceReplace = true)
+                        }
                     }
                 } catch (e: Throwable) {
                     android.util.Log.w("SettingsScreen", "Lỗi kiểm tra quyền: ${e.message}")
@@ -923,6 +929,9 @@ fun SettingsScreen(
                 onSaveSession = { session ->
                     val previousHours = sessions.find { it.id == session.id }?.scheduledHours.orEmpty()
                     preferences.saveSession(session)
+                    if (session.isMain) {
+                        preferences.setScheduledHours(session.scheduledHours)
+                    }
                     previousHours.filterNot { it in session.scheduledHours }.forEach { WorkScheduler.cancelScheduledHour(context, it) }
                     if (!session.isScheduled) {
                         session.scheduledHours.forEach { WorkScheduler.cancelScheduledHour(context, it) }
@@ -1313,9 +1322,9 @@ fun SettingsScreen(
                             name = name,
                             iconEmoji = newSessionEmojiInput.trim().ifBlank { "\u26A1" },
                             isMain = false,
-                            zaloEnabled = false,
-                            telegramEnabled = false,
-                            messengerEnabled = false,
+                            zaloEnabled = true,
+                            telegramEnabled = true,
+                            messengerEnabled = true,
                             scheduledHours = listOf("12:00", "18:00"),
                             customFixedContext = "",
                             promptPersonaId = "gentle_assistant",
