@@ -394,10 +394,20 @@ internal fun RecommendedPermissionsBanner(
                     desc = "Cho phép thu thập tin Zalo, Telegram, Messenger",
                     buttonText = "Cấp quyền",
                     onGrantClick = {
-                        val intent = OemSurvivalHelper.getNotificationAccessIntent(context)
-                        context.startActivity(intent)
+                        OemSurvivalHelper.openNotificationAccessSettings(context)
                     }
                 )
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    Android13RestrictedSettingsHint(
+                        onOpenAppInfo = {
+                            try {
+                                context.startActivity(OemSurvivalHelper.getAppDetailsSettingsIntent(context))
+                            } catch (_: Exception) {
+                                Toast.makeText(context, "Không thể mở Thông tin ứng dụng", Toast.LENGTH_SHORT).show()
+                            }
+                        }
+                    )
+                }
             }
 
             if (!isBatteryOptIgnored) {
@@ -670,8 +680,20 @@ internal fun PermissionsSection(
         PermissionStatusRow(
             title = "Quyền đọc thông báo",
             isGranted = isNotificationAccessGranted,
-            onGrant = { context.startActivity(OemSurvivalHelper.getNotificationAccessIntent(context)) }
+            onGrant = { OemSurvivalHelper.openNotificationAccessSettings(context) }
         )
+
+        if (!isNotificationAccessGranted && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            Android13RestrictedSettingsHint(
+                onOpenAppInfo = {
+                    try {
+                        context.startActivity(OemSurvivalHelper.getAppDetailsSettingsIntent(context))
+                    } catch (_: Exception) {
+                        Toast.makeText(context, "Không thể mở Thông tin ứng dụng", Toast.LENGTH_SHORT).show()
+                    }
+                }
+            )
+        }
 
         PermissionStatusRow(
             title = "Bỏ qua tối ưu pin",
@@ -1335,5 +1357,40 @@ private fun AppInfoRow(
             textAlign = TextAlign.End,
             modifier = Modifier.weight(1f)
         )
+    }
+}
+
+@Composable
+private fun Android13RestrictedSettingsHint(
+    onOpenAppInfo: () -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(AccentAmber.copy(alpha = 0.08f), RoundedCornerShape(10.dp))
+            .border(1.dp, AccentAmber.copy(alpha = 0.35f), RoundedCornerShape(10.dp))
+            .padding(10.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        Text(
+            text = "Android 13+: Nếu công tắc bị làm mờ (Cài đặt bị hạn chế), mở Thông tin ứng dụng → bấm ⋮ góc trên phải → chọn 'Cho phép cài đặt bị hạn chế' rồi quay lại bật.",
+            style = MaterialTheme.typography.labelSmall,
+            color = TextSecondaryDark,
+            fontSize = 11.sp,
+            lineHeight = 16.sp
+        )
+        OutlinedButton(
+            onClick = onOpenAppInfo,
+            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+            shape = RoundedCornerShape(8.dp),
+            border = BorderStroke(1.dp, AccentAmber.copy(alpha = 0.55f))
+        ) {
+            Text(
+                text = "Mở Thông tin ứng dụng",
+                fontSize = 11.5.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = AccentAmber
+            )
+        }
     }
 }

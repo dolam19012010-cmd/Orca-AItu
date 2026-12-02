@@ -245,11 +245,19 @@ class UserPreferences private constructor(context: Context) {
 
     fun getAiSourceMode(): AiKeySourceMode {
         val raw = try {
-            prefs.getString(KEY_AI_SOURCE_MODE, AiKeySourceMode.CUSTOM_KEYS.code)
+            prefs.getString(KEY_AI_SOURCE_MODE, null)
         } catch (_: Throwable) {
             null
         }
-        return AiKeySourceMode.fromCode(raw)
+        if (raw != null) {
+            return AiKeySourceMode.fromCode(raw)
+        }
+        val hasExistingByokKeys = try {
+            _keyPoolFlow.value.isNotEmpty() || !prefs.getString(KEY_GEMINI_API_KEY, null).isNullOrBlank()
+        } catch (_: Throwable) {
+            false
+        }
+        return if (hasExistingByokKeys) AiKeySourceMode.CUSTOM_KEYS else AiKeySourceMode.MANAGED_CODE
     }
 
     fun setAiSourceMode(mode: AiKeySourceMode) {

@@ -9,6 +9,7 @@ import android.os.Build
 import android.os.PowerManager
 import android.provider.Settings
 import android.util.Log
+import android.widget.Toast
 
 object OemSurvivalHelper {
 
@@ -21,6 +22,39 @@ object OemSurvivalHelper {
         val packageName = context.packageName
         val flat = Settings.Secure.getString(context.contentResolver, "enabled_notification_listeners")
         return flat?.contains(packageName) == true
+    }
+
+    /**
+     * Returns an Intent to open this app's Android App Info screen.
+     */
+    fun getAppDetailsSettingsIntent(context: Context): Intent {
+        return Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+            data = Uri.parse("package:${context.packageName}")
+        }
+    }
+
+    /**
+     * Opens Notification Listener Settings safely across OEM ROMs (MIUI/HyperOS/ColorOS/EMUI),
+     * falling back from app-specific detail settings -> general listener list -> app details.
+     */
+    fun openNotificationAccessSettings(context: Context) {
+        val candidates = listOfNotNull(
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) getNotificationAccessIntent(context) else null,
+            Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS),
+            getAppDetailsSettingsIntent(context)
+        )
+        for (intent in candidates) {
+            try {
+                if (context !is android.app.Activity) {
+                    intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                context.startActivity(intent)
+                return
+            } catch (e: Exception) {
+                Log.w(TAG, "Không thể mở intent quyền đọc thông báo (${intent.action}): ${e.message}")
+            }
+        }
+        Toast.makeText(context, "Không thể mở Cài đặt Quyền đọc thông báo", Toast.LENGTH_SHORT).show()
     }
 
     /**

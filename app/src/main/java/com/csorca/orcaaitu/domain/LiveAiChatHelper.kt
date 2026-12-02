@@ -99,6 +99,16 @@ object LiveAiChatHelper {
     private val MARKDOWN_CHAR_STRIP_REGEX = Regex("""[*_`~]""")
     private val TASK_TIME_SUFFIX_REGEX = Regex("""\s*\((?:[Hh]ạn|[Mm]ục tiêu|[Tt]hời gian):[^)]+\)""")
 
+    fun isMissingKeyOrCodeError(msg: String?): Boolean {
+        val lower = msg?.lowercase().orEmpty()
+        if (lower.isBlank()) return false
+        return lower.contains("api key") ||
+            lower.contains("mã truy cập") ||
+            lower.contains("key sẵn") ||
+            lower.contains("access code") ||
+            lower.contains("cài đặt")
+    }
+
     /**
      * Executes an instant on-demand AI call from the Chat Bubble for the active session.
      * Combines user's direct question/instruction with latest message context and persona.

@@ -319,4 +319,22 @@ class WorkSchedulerTimeCalculationTest {
         assertTrue(WorkScheduler.shouldSessionRunForShift(mainSession, null, listOf("12:00")))
         assertTrue(WorkScheduler.shouldSessionRunForShift(projectSession, null, listOf("12:00")))
     }
+
+    @Test
+    fun computeDeviceJitterMs_isDeterministicBoundedAndSpreadsDevices() {
+        assertEquals(0L, WorkScheduler.computeDeviceJitterMs(""))
+        assertEquals(0L, WorkScheduler.computeDeviceJitterMs("   "))
+        assertEquals(0L, WorkScheduler.computeDeviceJitterMs("device-abc", maxJitterMs = 0L))
+
+        val j1a = WorkScheduler.computeDeviceJitterMs("client-uuid-alpha-001")
+        val j1b = WorkScheduler.computeDeviceJitterMs("  client-uuid-alpha-001 ")
+        assertEquals(j1a, j1b)
+        assertTrue(j1a in 0L until WorkScheduler.MAX_SHIFT_JITTER_MS)
+
+        val distinctSamples = (1..20).map { idx ->
+            WorkScheduler.computeDeviceJitterMs("tester-device-$idx")
+        }.toSet()
+        assertTrue("Different devices must fan out across jitter window", distinctSamples.size >= 15)
+        assertTrue(distinctSamples.all { it in 0L until WorkScheduler.MAX_SHIFT_JITTER_MS })
+    }
 }

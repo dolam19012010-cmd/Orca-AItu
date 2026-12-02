@@ -60,7 +60,7 @@ android {
             signingConfig = if (hasReleaseSigning) {
                 signingConfigs.getByName("release")
             } else {
-                signingConfigs.getByName("debug")
+                null
             }
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
@@ -144,4 +144,19 @@ dependencies {
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20231013")
     testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.8.1")
+}
+
+val hasConfiguredReleaseSigning = localProps.getProperty("RELEASE_STORE_FILE")
+    ?.trim()
+    ?.takeIf { it.isNotEmpty() }
+    ?.let { rootProject.file(it).exists() } == true
+
+tasks.configureEach {
+    if (!hasConfiguredReleaseSigning && (name == "assembleRelease" || name == "bundleRelease" || name == "packageRelease")) {
+        doFirst {
+            throw org.gradle.api.GradleException(
+                "Missing valid RELEASE_STORE_FILE in local.properties. Refusing to build Release APK without dedicated release keystore."
+            )
+        }
+    }
 }

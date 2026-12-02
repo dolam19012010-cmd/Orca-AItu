@@ -2,6 +2,7 @@ package com.csorca.orcaaitu.service
 
 import android.app.Activity
 import android.os.Bundle
+import android.widget.Toast
 
 /**
  * Translucent foreground trampoline used by notification actions to open or wake
@@ -17,13 +18,20 @@ class BubbleWakeActivity : Activity() {
         val model = intent?.getStringExtra(FloatingBubbleService.EXTRA_MODEL_INFO).orEmpty()
         val sessionId = intent?.getStringExtra(FloatingBubbleService.EXTRA_SESSION_ID).orEmpty()
 
-        FloatingBubbleService.show(
+        val shown = FloatingBubbleService.show(
             context = applicationContext,
             summaryContent = summary,
             modelInfo = model,
             sessionId = sessionId,
             wakeToState1 = true
         )
+        if (!shown) {
+            Toast.makeText(
+                this,
+                "Không thể mở bong bóng nổi. Hãy kiểm tra quyền Hiển thị trên ứng dụng khác.",
+                Toast.LENGTH_SHORT
+            ).show()
+        }
 
         finish()
         @Suppress("DEPRECATION")

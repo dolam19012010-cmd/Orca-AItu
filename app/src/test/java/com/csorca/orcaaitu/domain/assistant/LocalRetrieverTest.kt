@@ -243,6 +243,35 @@ class LocalRetrieverTest {
         assertTrue(prompt.contains("=== YÊU CẦU CỦA NGƯỜI DÙNG ==="))
         assertTrue(prompt.contains("Xin chào"))
     }
+
+    @Test
+    fun retrieve_sanitizesSensitivePiiInNotificationsWhileKeepingOrderCodes() = runTest {
+        fakeNotificationDao.insert(
+            NotificationEntity(
+                id = 99L,
+                appPackage = "com.zing.zalo",
+                appName = "Zalo",
+                sender = "Khách A",
+                content = "Gọi số 0912345678, STK 19036789123456, CCCD 001099012345 cho đơn ORD-5544",
+                timestamp = System.currentTimeMillis() - 1000L,
+                isProcessed = false
+            )
+        )
+
+        val context = localRetriever.retrieve(
+            userPrompt = "Khách nhắn gì?",
+            decision = Round1Decision(neededNoteIds = emptyList(), senderFilter = emptyList(), reasoning = "PII check")
+        )
+
+        val snippet = context.relevantNotificationsSnippet
+        assertTrue(snippet.contains("091****678"))
+        assertTrue(snippet.contains("[STK ĐÃ CHE]"))
+        assertTrue(snippet.contains("[CCCD/CMND ĐÃ CHE]"))
+        assertTrue(snippet.contains("ORD-5544"))
+        assertFalse(snippet.contains("0912345678"))
+        assertFalse(snippet.contains("19036789123456"))
+        assertFalse(snippet.contains("001099012345"))
+    }
 }
 
 /**

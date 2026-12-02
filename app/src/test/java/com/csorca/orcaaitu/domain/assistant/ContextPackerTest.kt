@@ -20,7 +20,7 @@ import java.util.TimeZone
 /**
  * Comprehensive Unit Test Suite for [ContextPacker] covering:
  * - R1: Real-time anchor line with Asia/Ho_Chi_Minh time zone and Note metadata formatting ([📌 ĐÃ GHIM], Tạo/Cập nhật).
- * - R4: PII relaxation (sanitizePii = false retains phone numbers, account numbers, order codes).
+ * - R4: PII sanitization (sanitizePii = true masks phone numbers and bank accounts while preserving order codes).
  * - R5: Conditional Adaptive Message Compression (unprocessed always 100% verbatim, processed compressed only when total >= 20 and majority >= 60%).
  */
 class ContextPackerTest {
@@ -123,11 +123,11 @@ class ContextPackerTest {
     }
 
     // =========================================================================
-    // 3. PII SANITIZATION RELAXATION (R4)
+    // 3. PII SANITIZATION (R4)
     // =========================================================================
 
     @Test
-    fun piiRelaxation_retainsRawPhoneAndBankAccountsInPrompt() = runTest {
+    fun piiSanitization_masksPhoneAndBankAccountsWhilePreservingOrderCodes() = runTest {
         val rawMessage = "Khách đặt hàng gửi về SĐT 0912345678, STK Techcombank 19036789123456, mã đơn hàng ORD-8899 nhé"
         val now = System.currentTimeMillis()
 
@@ -145,14 +145,12 @@ class ContextPackerTest {
 
         val packaged = contextPacker.pack("Kiểm tra đơn hàng mới")
 
-        // 1. PII relaxation: Raw phone number and bank account number must NOT be masked
-        assertTrue("SĐT 0912345678 phải được giữ nguyên vẹn trong prompt", packaged.fullOverviewPrompt.contains("0912345678"))
-        assertTrue("STK 19036789123456 phải được giữ nguyên vẹn trong prompt", packaged.fullOverviewPrompt.contains("19036789123456"))
+        // 1. Sensitive PII MUST be masked while business order code stays intact
+        assertTrue("SĐT phải được che dạng 091****678", packaged.fullOverviewPrompt.contains("091****678"))
+        assertFalse("Số điện thoại thô không được lọt vào prompt", packaged.fullOverviewPrompt.contains("0912345678"))
+        assertTrue("STK phải được che thành [STK ĐÃ CHE]", packaged.fullOverviewPrompt.contains("[STK ĐÃ CHE]"))
+        assertFalse("STK thô không được lọt vào prompt", packaged.fullOverviewPrompt.contains("19036789123456"))
         assertTrue("Mã đơn hàng ORD-8899 phải được giữ nguyên vẹn trong prompt", packaged.fullOverviewPrompt.contains("ORD-8899"))
-
-        // 2. Must NOT contain PII masking placeholders
-        assertFalse("Không được che STK khi sanitizePii = false", packaged.fullOverviewPrompt.contains("[STK ĐÃ CHE]"))
-        assertFalse("Không được che SĐT khi sanitizePii = false", packaged.fullOverviewPrompt.contains("091****678"))
     }
 
     // =========================================================================
@@ -318,7 +316,8 @@ class ContextPackerTest {
         assertTrue("Phải giữ lại tên app", packagedCaseC.fullOverviewPrompt.contains("Zalo"))
         assertTrue("Phải giữ lại mã đơn hàng ORD-7766", packagedCaseC.fullOverviewPrompt.contains("ORD-7766"))
         assertTrue("Phải giữ lại đơn vị vận chuyển Viettel Post", packagedCaseC.fullOverviewPrompt.contains("Viettel Post"))
-        assertTrue("Phải giữ lại SĐT 0988776655", packagedCaseC.fullOverviewPrompt.contains("0988776655"))
+        assertTrue("Phải giữ lại SĐT đã che 098****655", packagedCaseC.fullOverviewPrompt.contains("098****655"))
+        assertFalse("Số điện thoại thô 0988776655 không được lọt vào prompt", packagedCaseC.fullOverviewPrompt.contains("0988776655"))
     }
 
     @Test

@@ -76,7 +76,7 @@ class ContextPacker(
         val coalesceResult = MessageCoalescer.coalesce(
             notifications = notificationsForCoalesce,
             assignTicketIds = true,
-            sanitizePii = false
+            sanitizePii = true
         )
         val ticketedDetail = MessageCoalescer.formatForPrompt(coalesceResult, withTicketIds = true)
 

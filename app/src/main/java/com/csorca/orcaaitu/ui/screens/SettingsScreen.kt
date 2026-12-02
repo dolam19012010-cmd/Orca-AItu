@@ -405,19 +405,13 @@ fun SettingsScreen(
                 val res = com.csorca.orcaaitu.data.backup.BackupManager.exportBackupToUri(context, uri)
                 isBackingUp = false
                 if (res.isSuccess) {
-                    clipboardManager.setText(androidx.compose.ui.text.AnnotatedString(res.getOrThrow()))
-                    Toast.makeText(context, "Đã xuất file sao lưu JSON và sao chép Clipboard!", Toast.LENGTH_LONG).show()
+                    Toast.makeText(context, "Đã xuất file sao lưu JSON thành công!", Toast.LENGTH_LONG).show()
                 } else {
                     Toast.makeText(context, "Lỗi xuất file: ${res.exceptionOrNull()?.message}", Toast.LENGTH_LONG).show()
                 }
             }
         } else {
-            scope.launch {
-                val json = com.csorca.orcaaitu.data.backup.BackupManager.exportBackupJson(context)
-                clipboardManager.setText(androidx.compose.ui.text.AnnotatedString(json))
-                isBackingUp = false
-                Toast.makeText(context, "Đã sao chép toàn bộ mã sao lưu vào Clipboard!", Toast.LENGTH_LONG).show()
-            }
+            isBackingUp = false
         }
     }
 

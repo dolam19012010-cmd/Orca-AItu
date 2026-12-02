@@ -178,7 +178,9 @@ import com.csorca.orcaaitu.ui.theme.TextPrimaryDark
 import com.csorca.orcaaitu.ui.theme.TextSecondaryDark
 
 @Composable
-fun HistoryScreen() {
+fun HistoryScreen(
+    onOpenApiKeySettings: (() -> Unit)? = null
+) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val database = remember { AppDatabase.getDatabase(context) }
@@ -423,7 +425,13 @@ fun HistoryScreen() {
                                                     )
                                                 }
                                             },
-                                            onDismissError = { LiveAiChatHelper.dismissInAppError() }
+                                            onDismissError = { LiveAiChatHelper.dismissInAppError() },
+                                            onOpenSettings = onOpenApiKeySettings?.let { openSettings ->
+                                                {
+                                                    LiveAiChatHelper.dismissInAppError()
+                                                    openSettings()
+                                                }
+                                            }
                                         )
                                     }
                                 }
@@ -1504,7 +1512,8 @@ private fun InAppLiveRunCard(
     isEn: Boolean,
     onStop: () -> Unit,
     onRetry: () -> Unit,
-    onDismissError: () -> Unit
+    onDismissError: () -> Unit,
+    onOpenSettings: (() -> Unit)? = null
 ) {
     val isError = !runState.isRunning && !runState.errorMessage.isNullOrBlank()
     Card(
@@ -1575,36 +1584,57 @@ private fun InAppLiveRunCard(
                         )
                     }
                 } else if (isError) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(
+                        onClick = onDismissError,
+                        modifier = Modifier.size(28.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Close,
+                            contentDescription = if (isEn) "Dismiss" else "Đóng",
+                            tint = TextMutedDark,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
+                }
+            }
+
+            if (isError) {
+                val showSettingsAction = onOpenSettings != null && LiveAiChatHelper.isMissingKeyOrCodeError(runState.errorMessage)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    if (showSettingsAction) {
                         TextButton(
-                            onClick = onRetry,
+                            onClick = { onOpenSettings?.invoke() },
                             contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
                         ) {
-                            Icon(
-                                imageVector = Icons.Default.Refresh,
-                                contentDescription = if (isEn) "Retry" else "Thử lại",
-                                tint = AccentCyan,
-                                modifier = Modifier.size(15.dp)
-                            )
-                            Spacer(modifier = Modifier.width(4.dp))
                             Text(
-                                text = if (isEn) "Retry" else "Thử lại",
-                                color = AccentCyan,
+                                text = if (isEn) "Settings" else "Mở Cài đặt",
+                                color = PrimaryIndigo,
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.Bold
                             )
                         }
-                        IconButton(
-                            onClick = onDismissError,
-                            modifier = Modifier.size(28.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Close,
-                                contentDescription = if (isEn) "Dismiss" else "Đóng",
-                                tint = TextMutedDark,
-                                modifier = Modifier.size(16.dp)
-                            )
-                        }
+                    }
+                    TextButton(
+                        onClick = onRetry,
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Refresh,
+                            contentDescription = if (isEn) "Retry" else "Thử lại",
+                            tint = AccentCyan,
+                            modifier = Modifier.size(15.dp)
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text(
+                            text = if (isEn) "Retry" else "Thử lại",
+                            color = AccentCyan,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold
+                        )
                     }
                 }
             }

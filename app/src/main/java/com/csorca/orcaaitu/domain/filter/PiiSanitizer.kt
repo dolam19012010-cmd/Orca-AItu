@@ -8,8 +8,8 @@ object PiiSanitizer {
     // Regex for credit cards / bank card patterns (13-19 digits)
     private val CARD_REGEX = Regex("\\b(?:\\d[ -]*?){13,19}\\b")
 
-    // Regex for banking account mention (explicit stk / tài khoản label)
-    private val BANK_ACCOUNT_REGEX = Regex("(?i)(stk|số\\s*tài\\s*khoản|tài\\s*khoản)[:\\s]*([0-9]{6,16})")
+    // Regex for banking account mention (explicit stk / tài khoản label, optional bank name/separator before 6-16 digits)
+    private val BANK_ACCOUNT_REGEX = Regex("(?i)(?<![\\p{L}0-9])(stk|số\\s*tài\\s*khoản|tài\\s*khoản)(?:\\s*[:=\\-]|(?:[ \\t]+[\\p{L}0-9._-]{1,20}){0,3}[ \\t]*[:=\\-]?)[ \\t]*([0-9]{6,16})")
 
     // CCCD / CMND: STRICTLY requires explicit ID keyword before 9 or 12 digits
     private val CCCD_CMND_REGEX = Regex(

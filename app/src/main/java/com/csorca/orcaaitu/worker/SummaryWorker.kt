@@ -14,6 +14,7 @@ import com.csorca.orcaaitu.data.remote.ProxyServiceException
 import com.csorca.orcaaitu.service.SummaryNotificationHelper
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
@@ -234,7 +235,13 @@ class SummaryWorker(
                             sessionId = displaySessionId,
                             wakeToState1 = true
                         )
+                        if (bubbleShown && !com.csorca.orcaaitu.service.FloatingBubbleService.isOverlayAttached) {
+                            delay(450L)
+                            bubbleShown = com.csorca.orcaaitu.service.FloatingBubbleService.isOverlayAttached
+                        }
                     }
+                } catch (e: CancellationException) {
+                    throw e
                 } catch (e: Exception) {
                     Log.w(TAG, "Không thể hiển thị Bong bóng nổi: ${e.message}")
                 }

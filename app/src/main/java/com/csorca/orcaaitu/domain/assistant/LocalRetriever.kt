@@ -228,7 +228,7 @@ class LocalRetriever(
         val coalesced = MessageCoalescer.coalesce(
             notifications = notifications,
             assignTicketIds = false,
-            sanitizePii = false
+            sanitizePii = true
         )
         return MessageCoalescer.formatForPrompt(coalesced, withTicketIds = false)
     }

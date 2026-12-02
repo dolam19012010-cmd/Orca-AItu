@@ -13,6 +13,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -42,6 +43,7 @@ import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -55,6 +57,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.csorca.orcaaitu.R
@@ -78,6 +81,7 @@ import com.csorca.orcaaitu.ui.theme.TextSecondaryDark
 @Composable
 fun OnboardingGuideDialog(
     initialDontShowAgain: Boolean = false,
+    onOpenApiKeySettings: (() -> Unit)? = null,
     onDismiss: (dontShowAgain: Boolean) -> Unit
 ) {
     var dontShowAgain by remember { mutableStateOf(initialDontShowAgain) }
@@ -142,19 +146,28 @@ fun OnboardingGuideDialog(
                         .verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    // Item 1: Cách lấy API Key miễn phí (Google, Groq, OpenRouter)
+                    // Item 1: Kích hoạt AI (Key sẵn & API Key riêng)
                     ExpandableGuideSection(
                         index = 0,
                         isExpanded = expandedSectionIndex == 0,
                         onToggle = { expandedSectionIndex = if (expandedSectionIndex == 0) null else 0 },
                         icon = Icons.Default.Key,
                         iconBgColor = Color(0xFF0284C7),
-                        title = "Cách lấy API Key miễn phí",
-                        subtitle = "Hướng dẫn từng bước lấy Key Google Gemini, Groq & OpenRouter"
+                        title = "Kích hoạt AI (Key sẵn & API Key riêng)",
+                        subtitle = "Dùng ngay bằng Mã truy cập beta hoặc tự thêm API Key cá nhân"
                     ) {
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             GuideStepCard(
-                                title = "1. Google Gemini API (Khuyên dùng - 100% Miễn phí)",
+                                title = "⚡ Key sẵn (Cần Code) — Bắt đầu nhanh nhất",
+                                steps = listOf(
+                                    "Mở Cài đặt ➔ Cấu hình API Key ➔ chọn tab 'Key sẵn (Cần Code)'.",
+                                    "Nhập Mã truy cập dùng thử do nhóm phát triển cấp ➔ bấm 'Kích hoạt & Kiểm tra'.",
+                                    "Lưu ý quyền riêng tư: chế độ dùng thử định tuyến qua các mô hình AI miễn phí của bên thứ ba (tin nhắn đã được tự động che SĐT, email, STK, CCCD, OTP trước khi gửi). Nếu cần riêng tư tối đa, hãy chọn 'Tự nhập Key riêng'."
+                                )
+                            )
+
+                            GuideStepCard(
+                                title = "1. Google Gemini API (Khuyên dùng khi tự nhập Key - Miễn phí)",
                                 steps = listOf(
                                     "Truy cập trang web: aistudio.google.com (trên điện thoại hoặc PC).",
                                     "Đăng nhập bằng tài khoản Google (Gmail) của bạn.",
@@ -217,6 +230,7 @@ fun OnboardingGuideDialog(
                             GuideStepCard(
                                 title = "⚡ Các quyền cần cấp để app chạy ngầm ổn định",
                                 steps = listOf(
+                                    "0. Android 13–15+ (APK cài ngoài): Nếu công tắc 'Quyền đọc thông báo' bị làm mờ (Cài đặt bị hạn chế), mở Thông tin ứng dụng ➔ bấm ⋮ góc trên phải ➔ chọn 'Cho phép cài đặt bị hạn chế' rồi quay lại bật.",
                                     "1. Quyền đọc thông báo: Cho phép app lắng nghe tin nhắn từ Zalo, Telegram, Messenger.",
                                     "2. Bỏ qua tối ưu hóa pin: Rất quan trọng! Giúp Android không tắt tiến trình ngầm, báo thức và tóm tắt đúng giờ.",
                                     "3. Cửa sổ nổi: Cho phép bong bóng chat hiển thị trên các ứng dụng khác.",
@@ -378,16 +392,62 @@ fun OnboardingGuideDialog(
             }
         },
         confirmButton = {
-            Button(
-                onClick = { onDismiss(dontShowAgain) },
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = PrimaryIndigo,
-                    contentColor = BackgroundDark
-                ),
-                shape = RoundedCornerShape(10.dp),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Text("Đã Hiểu & Đóng", fontWeight = FontWeight.Bold, color = BackgroundDark)
+            if (onOpenApiKeySettings != null) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedButton(
+                        onClick = {
+                            onDismiss(dontShowAgain)
+                            onOpenApiKeySettings()
+                        },
+                        shape = RoundedCornerShape(10.dp),
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
+                        border = androidx.compose.foundation.BorderStroke(1.dp, AccentCyan.copy(alpha = 0.6f)),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text(
+                            "Mở Cài đặt AI",
+                            fontSize = 12.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = AccentCyan,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    Button(
+                        onClick = { onDismiss(dontShowAgain) },
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = PrimaryIndigo,
+                            contentColor = BackgroundDark
+                        ),
+                        shape = RoundedCornerShape(10.dp),
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text(
+                            "Đã Hiểu & Đóng",
+                            fontSize = 12.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = BackgroundDark,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            } else {
+                Button(
+                    onClick = { onDismiss(dontShowAgain) },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = PrimaryIndigo,
+                        contentColor = BackgroundDark
+                    ),
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text("Đã Hiểu & Đóng", fontWeight = FontWeight.Bold, color = BackgroundDark)
+                }
             }
         }
     )

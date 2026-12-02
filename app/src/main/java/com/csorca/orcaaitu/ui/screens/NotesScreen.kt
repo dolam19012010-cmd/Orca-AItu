@@ -131,7 +131,8 @@ enum class NoteFilterMode {
 @Composable
 fun NotesScreen(
     initialOpenAssistant: Boolean = false,
-    onInitialAssistantConsumed: () -> Unit = {}
+    onInitialAssistantConsumed: () -> Unit = {},
+    onOpenApiKeySettings: (() -> Unit)? = null
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -577,7 +578,8 @@ fun NotesScreen(
     // Assistant 2-Round Chat Sheet
     if (showAssistantSheet) {
         AssistantChatSheet(
-            onDismiss = { showAssistantSheet = false }
+            onDismiss = { showAssistantSheet = false },
+            onOpenApiKeySettings = onOpenApiKeySettings
         )
     }
 }

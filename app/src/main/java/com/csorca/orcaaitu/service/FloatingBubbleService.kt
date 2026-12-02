@@ -211,6 +211,7 @@ class FloatingBubbleService : Service() {
     private var cancelActiveVoiceSession: (() -> Unit)? = null
 
     private fun cleanupVoiceRecording() {
+        val wasVoiceActive = isRecordingVoice || activeSpeechRecognizer != null || activeHoldRunnable != null
         activeHoldRunnable?.let { bubbleLifecycleHandler.removeCallbacks(it) }
         activeHoldRunnable = null
         activeOutsideHoldRunnable?.let { bubbleLifecycleHandler.removeCallbacks(it) }
@@ -221,7 +222,9 @@ class FloatingBubbleService : Service() {
         } catch (_: Exception) {}
         activeSpeechRecognizer = null
         isRecordingVoice = false
-        cancelActiveVoiceSession?.invoke()
+        if (wasVoiceActive) {
+            cancelActiveVoiceSession?.invoke()
+        }
     }
 
     private val suppressActionModeCallback = object : ActionMode.Callback {
@@ -335,11 +338,19 @@ class FloatingBubbleService : Service() {
     private var currentBubbleState = BubbleState.STATE_1_ACTIVE
     private var activeBubbleView: FrameLayout? = null
     private val bubbleLifecycleHandler = Handler(Looper.getMainLooper())
+    private fun shouldAutoHideToState3(): Boolean {
+        val prefs = UserPreferences.getInstance(this)
+        return prefs.isShakeToWakeEnabled() &&
+            prefs.getBubbleDisplayMode() == com.csorca.orcaaitu.data.preferences.BubbleDisplayMode.OPTION_A
+    }
+
     private val toState2Runnable = Runnable {
         transitionToBubbleState(BubbleState.STATE_2_DIMMED)
     }
     private val toState3Runnable = Runnable {
-        transitionToBubbleState(BubbleState.STATE_3_HIDDEN)
+        if (shouldAutoHideToState3()) {
+            transitionToBubbleState(BubbleState.STATE_3_HIDDEN)
+        }
     }
 
     // Messenger-Style Drag-to-Dismiss Bottom Target & Outside-Tap Collapse
@@ -402,7 +413,7 @@ class FloatingBubbleService : Service() {
                         isScreenOn = false
                         updateShakeDetectorState(forceScreenOff = true)
                         stopTextShimmer(null); liveStatusShimmerAnimator?.cancel(); liveStatusShimmerAnimator = null
-                        cleanupVoiceRecording(); cancelActiveVoiceSession?.invoke()
+                        cleanupVoiceRecording()
                         try { com.csorca.orcaaitu.domain.voice.VoiceBriefingManager.getInstance(this@FloatingBubbleService).stop() } catch (_: Exception) {}
                         if (isExpanded) {
                             bubbleRootView?.let { collapseExpandedCard(it, preserveStreamingJob = true, targetState = BubbleState.STATE_2_DIMMED) }
@@ -543,13 +554,13 @@ class FloatingBubbleService : Service() {
             }
         }
 
-        // 5. Immediately stop/start ShakeDetector when the user toggles Shake-to-Wake in Settings
+        // 5. Immediately sync ShakeDetector and auto-hide behavior when Shake-to-Wake or BubbleDisplayMode changes
         serviceScope.launch {
             try {
                 val prefs = UserPreferences.getInstance(this@FloatingBubbleService)
                 prefs.shakeToWakeEnabledFlow.collect {
                     withContext(Dispatchers.Main) {
-                        updateShakeDetectorState()
+                        syncAutoHideModeFromPreferences()
                     }
                 }
             } catch (e: CancellationException) {
@@ -557,6 +568,33 @@ class FloatingBubbleService : Service() {
             } catch (e: Exception) {
                 Log.w(TAG, "Lỗi lắng nghe shakeToWake flow: ${e.message}")
             }
+        }
+        serviceScope.launch {
+            try {
+                val prefs = UserPreferences.getInstance(this@FloatingBubbleService)
+                prefs.bubbleDisplayModeFlow.collect {
+                    withContext(Dispatchers.Main) {
+                        syncAutoHideModeFromPreferences()
+                    }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "Lỗi lắng nghe bubbleDisplayMode flow: ${e.message}")
+            }
+        }
+    }
+
+    private fun syncAutoHideModeFromPreferences() {
+        updateShakeDetectorState()
+        if (!shouldAutoHideToState3()) {
+            bubbleLifecycleHandler.removeCallbacks(toState3Runnable)
+            if (!isExpanded && currentBubbleState == BubbleState.STATE_3_HIDDEN) {
+                transitionToBubbleState(BubbleState.STATE_2_DIMMED, animate = true)
+            }
+        } else if (!isExpanded && currentBubbleState == BubbleState.STATE_2_DIMMED) {
+            bubbleLifecycleHandler.removeCallbacks(toState3Runnable)
+            bubbleLifecycleHandler.postDelayed(toState3Runnable, 4000L)
         }
     }
 
@@ -730,8 +768,20 @@ class FloatingBubbleService : Service() {
 
         try {
             windowManager.addView(rootLayout, params)
+            isOverlayAttached = true
         } catch (e: Exception) {
             Log.e(TAG, "Lỗi thêm bubbleRootView: ${e.message}")
+            isOverlayAttached = false
+            ViewCompat.setOnApplyWindowInsetsListener(rootLayout, null)
+            rootGlobalLayoutListener?.let { listener ->
+                if (rootLayout.viewTreeObserver.isAlive) {
+                    rootLayout.viewTreeObserver.removeOnGlobalLayoutListener(listener)
+                }
+            }
+            rootGlobalLayoutListener = null
+            bubbleRootView = null
+            windowParams = null
+            return
         }
         transitionToBubbleState(BubbleState.STATE_1_ACTIVE, animate = false)
         bubbleLifecycleHandler.postDelayed({ preWarmCardShell() }, 400L)
@@ -1237,8 +1287,14 @@ class FloatingBubbleService : Service() {
         bubbleLifecycleHandler.removeCallbacks(toState3Runnable)
         currentAnimator?.cancel()
 
+        val effectiveState = if (newState == BubbleState.STATE_3_HIDDEN && !shouldAutoHideToState3()) {
+            BubbleState.STATE_2_DIMMED
+        } else {
+            newState
+        }
+
         val oldState = currentBubbleState
-        currentBubbleState = newState
+        currentBubbleState = effectiveState
 
         // Khắc phục lỗi WindowManager: Luôn giữ bubbleRootView là View.VISIBLE để tránh chết Surface / drop layout pass
         bubbleRootView?.visibility = View.VISIBLE
@@ -1249,12 +1305,12 @@ class FloatingBubbleService : Service() {
         // State 1: Nhô hẳn ra ngoài mép 8dp, sáng rõ 100%, scale 1.0f
         // State 2: Nép đúng 1 nửa hình tròn (bán nguyệt) ra mép, alpha 0.45f, scale 0.95f
         // State 3: Giấu bóng ngoài mép màn hình, alpha 0.0f, scale 0.85f
-        val targetX = when (newState) {
+        val targetX = when (effectiveState) {
             BubbleState.STATE_1_ACTIVE -> if (isLeft) dpToPx(8) else (screenWidth - bubbleSize - dpToPx(8))
             BubbleState.STATE_2_DIMMED -> if (isLeft) -halfBubble else (screenWidth - halfBubble)
             BubbleState.STATE_3_HIDDEN -> if (isLeft) -bubbleSize else screenWidth
         }
-        val targetAlpha = when (newState) {
+        val targetAlpha = when (effectiveState) {
             BubbleState.STATE_1_ACTIVE -> 1.0f
             BubbleState.STATE_2_DIMMED -> 0.45f
             BubbleState.STATE_3_HIDDEN -> 0.0f
@@ -1269,7 +1325,7 @@ class FloatingBubbleService : Service() {
             bubbleView?.alpha = targetAlpha
             bubbleView?.scaleX = targetScale
             bubbleView?.scaleY = targetScale
-            if (newState == BubbleState.STATE_3_HIDDEN) {
+            if (effectiveState == BubbleState.STATE_3_HIDDEN) {
                 p.flags = p.flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
             } else {
                 p.flags = p.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE.inv()
@@ -1280,14 +1336,16 @@ class FloatingBubbleService : Service() {
                 }
             } catch (_: Exception) {}
 
-            when (newState) {
+            when (effectiveState) {
                 BubbleState.STATE_1_ACTIVE -> {
                     updateShakeDetectorState()
                     bubbleLifecycleHandler.postDelayed(toState2Runnable, activeDurationMs)
                 }
                 BubbleState.STATE_2_DIMMED -> {
                     updateShakeDetectorState()
-                    bubbleLifecycleHandler.postDelayed(toState3Runnable, 4000L)
+                    if (shouldAutoHideToState3()) {
+                        bubbleLifecycleHandler.postDelayed(toState3Runnable, 4000L)
+                    }
                 }
                 BubbleState.STATE_3_HIDDEN -> {
                     updateShakeDetectorState()
@@ -1296,7 +1354,7 @@ class FloatingBubbleService : Service() {
             return
         }
 
-        if (oldState == BubbleState.STATE_3_HIDDEN && newState == BubbleState.STATE_2_DIMMED) {
+        if (oldState == BubbleState.STATE_3_HIDDEN && effectiveState == BubbleState.STATE_2_DIMMED) {
             // Đánh thức từ State 3 (Ẩn) sang State 2: set alpha 0.45f, scale 1.0f (giữ sắc nét 100%)
             // trồi ra vị trí nép của Trạng thái 2 với curve lò xo mềm
             updateShakeDetectorState()
@@ -1336,8 +1394,10 @@ class FloatingBubbleService : Service() {
                         if (isCanceled) return
                         p.x = targetX
                         lastCollapsedX = targetX
-                        // Sau khi trồi ra State 2, bắt đầu đếm 4.0s để tự động lặn về State 3 nếu không thao tác
-                        bubbleLifecycleHandler.postDelayed(toState3Runnable, 4000L)
+                        // Sau khi trồi ra State 2, bắt đầu đếm 4.0s để tự động lặn về State 3 nếu bật tự ẩn
+                        if (shouldAutoHideToState3()) {
+                            bubbleLifecycleHandler.postDelayed(toState3Runnable, 4000L)
+                        }
                     }
                 })
             }
@@ -1346,13 +1406,13 @@ class FloatingBubbleService : Service() {
         } else {
             val startX = p.x
             val startAlpha = bubbleView?.alpha ?: 1.0f
-            val animDuration = when (newState) {
+            val animDuration = when (effectiveState) {
                 BubbleState.STATE_1_ACTIVE -> 180L
                 BubbleState.STATE_2_DIMMED -> 260L
                 BubbleState.STATE_3_HIDDEN -> 280L
             }
 
-            if (newState != BubbleState.STATE_3_HIDDEN) {
+            if (effectiveState != BubbleState.STATE_3_HIDDEN) {
                 p.flags = p.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE.inv()
             }
 
@@ -1386,7 +1446,7 @@ class FloatingBubbleService : Service() {
                         bubbleView?.alpha = targetAlpha
                         bubbleView?.scaleX = 1.0f
                         bubbleView?.scaleY = 1.0f
-                        if (newState == BubbleState.STATE_3_HIDDEN) {
+                        if (effectiveState == BubbleState.STATE_3_HIDDEN) {
                             p.flags = p.flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
                         }
                         try {
@@ -1395,14 +1455,16 @@ class FloatingBubbleService : Service() {
                             }
                         } catch (_: Exception) {}
 
-                        when (newState) {
+                        when (effectiveState) {
                             BubbleState.STATE_1_ACTIVE -> {
                                 updateShakeDetectorState()
                                 bubbleLifecycleHandler.postDelayed(toState2Runnable, activeDurationMs)
                             }
                             BubbleState.STATE_2_DIMMED -> {
                                 updateShakeDetectorState()
-                                bubbleLifecycleHandler.postDelayed(toState3Runnable, 4000L)
+                                if (shouldAutoHideToState3()) {
+                                    bubbleLifecycleHandler.postDelayed(toState3Runnable, 4000L)
+                                }
                             }
                             BubbleState.STATE_3_HIDDEN -> {
                                 updateShakeDetectorState()
@@ -1864,30 +1926,6 @@ class FloatingBubbleService : Service() {
             }
         }
         headerRow.addView(openAppBtn)
-
-        val closeCardBtn = TextView(this).apply {
-            text = "✕"
-            contentDescription = if (isEn) "Close" else "Đóng"
-            setTextColor(Color.WHITE)
-            textSize = 13f
-            typeface = Typeface.DEFAULT_BOLD
-            gravity = Gravity.CENTER
-            layoutParams = LinearLayout.LayoutParams(dpToPx(30), dpToPx(30)).apply {
-                leftMargin = dpToPx(6)
-                gravity = Gravity.CENTER_VERTICAL
-            }
-            background = GradientDrawable().apply {
-                setColor(Color.parseColor("#26FFFFFF"))
-                cornerRadius = dpToPx(15).toFloat()
-                setStroke(dpToPx(1), Color.parseColor("#66FFFFFF"))
-            }
-            addMicroPressEffect()
-            setOnClickListener {
-                val root = bubbleRootView
-                if (root != null) collapseExpandedCard(root)
-            }
-        }
-        headerRow.addView(closeCardBtn)
         cardLayout.addView(headerRow)
 
         val sessionsScroll = HorizontalScrollView(this).apply {
@@ -3018,7 +3056,7 @@ class FloatingBubbleService : Service() {
         }
 
         cancelActiveVoiceSession = {
-            cleanupVoiceSession(revertText = true, destroyRecognizer = true)
+            cleanupVoiceSession(revertText = isRecordingVoice, destroyRecognizer = true)
         }
 
         sendBtn.setOnTouchListener { v, event ->
@@ -3910,6 +3948,7 @@ class FloatingBubbleService : Service() {
 
     override fun onDestroy() {
         isDestroyedService = true
+        isOverlayAttached = false
         if (activeInstance?.get() === this) {
             activeInstance = null
         }
@@ -4039,6 +4078,9 @@ class FloatingBubbleService : Service() {
         private const val TAG = "FloatingBubble"
         @Volatile
         private var activeInstance: WeakReference<FloatingBubbleService>? = null
+        @Volatile
+        var isOverlayAttached: Boolean = false
+            private set
         const val GLOBAL_REQUEST_TIMEOUT_MS = 120_000L
         const val SSE_WATCHDOG_TIMEOUT_MS = 28_000L
         const val THINKING_STALL_TIMEOUT_MS = 40_000L

@@ -214,6 +214,10 @@ fun MainAppNavHost(
 
     // Onboarding Guide Dialog on first launch
     var showFirstTimeIntro by remember { mutableStateOf(!preferences.isIntroDismissedPermanently()) }
+    val openApiKeySettings: () -> Unit = {
+        currentScreenRoute = Screen.Settings.route
+        pendingSettingsCategory = 2
+    }
 
     // Request POST_NOTIFICATIONS permission safely in Compose after first frame
     val notificationPermissionLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
@@ -338,16 +342,21 @@ fun MainAppNavHost(
                                             }
                                     ) {
                                         when (tabScreen) {
-                                            is Screen.History -> HistoryScreen()
+                                            is Screen.History -> HistoryScreen(
+                                                onOpenApiKeySettings = openApiKeySettings
+                                            )
                                             is Screen.Notes -> NotesScreen(
                                                 initialOpenAssistant = pendingOpenNotesAssistant,
-                                                onInitialAssistantConsumed = { pendingOpenNotesAssistant = false }
+                                                onInitialAssistantConsumed = { pendingOpenNotesAssistant = false },
+                                                onOpenApiKeySettings = openApiKeySettings
                                             )
                                             is Screen.Settings -> SettingsScreen(
                                                 initialExpandedCategory = pendingSettingsCategory,
                                                 onInitialCategoryConsumed = { pendingSettingsCategory = null }
                                             )
-                                            is Screen.Dashboard -> HistoryScreen()
+                                            is Screen.Dashboard -> HistoryScreen(
+                                                onOpenApiKeySettings = openApiKeySettings
+                                            )
                                         }
                                     }
                                 }
@@ -361,6 +370,7 @@ fun MainAppNavHost(
         if (showFirstTimeIntro) {
             OnboardingGuideDialog(
                 initialDontShowAgain = preferences.isIntroDismissedPermanently(),
+                onOpenApiKeySettings = openApiKeySettings,
                 onDismiss = { dontShowAgain ->
                     if (dontShowAgain) {
                         preferences.setIntroDismissedPermanently(true)

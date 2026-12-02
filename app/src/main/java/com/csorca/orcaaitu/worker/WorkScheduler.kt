@@ -28,6 +28,15 @@ object WorkScheduler {
     private const val WORK_LIFECYCLE_NAME = "Aitu_Data_Lifecycle"
     const val MANUAL_WORK_NAME = "Aitu_Manual_Summary"
     private const val BACKUP_DELAY_OFFSET_MS = 120_000L
+    const val MAX_SHIFT_JITTER_MS = 180_000L
+
+    fun computeDeviceJitterMs(deviceSeed: String, maxJitterMs: Long = MAX_SHIFT_JITTER_MS): Long {
+        val cleanSeed = deviceSeed.trim()
+        if (cleanSeed.isEmpty() || maxJitterMs <= 0L) return 0L
+        val crc = java.util.zip.CRC32()
+        crc.update(cleanSeed.toByteArray(Charsets.UTF_8))
+        return crc.value % maxJitterMs
+    }
 
     const val KEY_TARGET_HOUR = "target_hour"
     const val KEY_TARGET_MINUTE = "target_minute"
@@ -385,6 +394,7 @@ object WorkScheduler {
         val hoursList = (preferences.getScheduledHours() + preferences.loadSessions().filter { it.isScheduled }.flatMap { it.scheduledHours }).distinct().sorted()
         val needsLegacyCleanup = !preferences.hasMigratedSchedulerV3()
         val nowMillis = System.currentTimeMillis()
+        val jitterMs = computeDeviceJitterMs(preferences.getOrCreateProxyClientId())
         val policy = if (forceReplace) ExistingWorkPolicy.REPLACE else ExistingWorkPolicy.KEEP
 
         for (timeStr in hoursList) {
@@ -402,9 +412,10 @@ object WorkScheduler {
 
                 val targetCal = calculateTargetCalendar(hour, minute, nowMillis)
                 val dateKey = formatDateKey(targetCal)
-                val initialDelay = (targetCal.timeInMillis - nowMillis).coerceAtLeast(0L)
+                val triggerAtMillis = targetCal.timeInMillis + jitterMs
+                val initialDelay = (triggerAtMillis - nowMillis).coerceAtLeast(0L)
 
-                scheduleShiftAlarm(context, hour, minute, targetCal.timeInMillis, dateKey)
+                scheduleShiftAlarm(context, hour, minute, triggerAtMillis, dateKey)
                 enqueueShiftWork(
                     workManager = workManager,
                     hour = hour,
@@ -414,7 +425,7 @@ object WorkScheduler {
                     isBackup = true,
                     policy = policy
                 )
-                Log.i(TAG, "Đã đồng bộ lịch ca ${formatShiftTag(hour, minute)} ngày $dateKey (alarm=${initialDelay}ms, policy=$policy)")
+                Log.i(TAG, "Đã đồng bộ lịch ca ${formatShiftTag(hour, minute)} ngày $dateKey (alarm=${initialDelay}ms, jitter=${jitterMs}ms, policy=$policy)")
             }
         }
 
@@ -422,8 +433,8 @@ object WorkScheduler {
             preferences.markSchedulerV3Migrated()
         }
 
-        // Schedule 23:50 Data Lifecycle & Rollup job
-        val initialDelay2350 = calculateInitialDelay(23, 50, nowMillis)
+        // Schedule 23:50 Data Lifecycle & Rollup job (+ deterministic per-device jitter)
+        val initialDelay2350 = calculateInitialDelay(23, 50, nowMillis) + jitterMs
         val lifecycleConstraints = Constraints.Builder()
             .setRequiredNetworkType(NetworkType.CONNECTED)
             .build()
@@ -465,11 +476,14 @@ object WorkScheduler {
         }
 
         val nowMillis = System.currentTimeMillis()
+        val preferences = com.csorca.orcaaitu.data.preferences.UserPreferences.getInstance(context)
+        val jitterMs = computeDeviceJitterMs(preferences.getOrCreateProxyClientId())
         val targetCal = calculateNextOccurrenceCalendar(hour, minute, nowMillis, executedDateKey)
         val dateKey = formatDateKey(targetCal)
-        val nextDelay = (targetCal.timeInMillis - nowMillis).coerceAtLeast(0L)
+        val triggerAtMillis = targetCal.timeInMillis + jitterMs
+        val nextDelay = (triggerAtMillis - nowMillis).coerceAtLeast(0L)
 
-        scheduleShiftAlarm(context, hour, minute, targetCal.timeInMillis, dateKey)
+        scheduleShiftAlarm(context, hour, minute, triggerAtMillis, dateKey)
         enqueueShiftWork(
             workManager = workManager,
             hour = hour,
@@ -479,7 +493,7 @@ object WorkScheduler {
             isBackup = true,
             policy = ExistingWorkPolicy.KEEP
         )
-        Log.i(TAG, "Đã lập lịch ca kế tiếp [${formatShiftTag(hour, minute)}] ngày $dateKey sau ${nextDelay}ms")
+        Log.i(TAG, "Đã lập lịch ca kế tiếp [${formatShiftTag(hour, minute)}] ngày $dateKey sau ${nextDelay}ms (jitter=${jitterMs}ms)")
     }
 
     /**

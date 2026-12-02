@@ -182,7 +182,8 @@ data class AssistantChatMessage(
 fun AssistantChatSheet(
     onDismiss: () -> Unit,
     initialQuery: String? = null,
-    forceSessionSummary: Boolean = false
+    forceSessionSummary: Boolean = false,
+    onOpenApiKeySettings: (() -> Unit)? = null
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -536,6 +537,13 @@ fun AssistantChatSheet(
                                         if (!promptToRetry.isNullOrBlank()) {
                                             sendMessage(promptToRetry)
                                         }
+                                    },
+                                    onOpenSettings = onOpenApiKeySettings?.let { openSettings ->
+                                        {
+                                            activeJob?.cancel()
+                                            onDismiss()
+                                            openSettings()
+                                        }
                                     }
                                 )
                             }
@@ -698,7 +706,8 @@ private fun UserChatBubble(message: AssistantChatMessage) {
 @Composable
 private fun AssistantChatBubble(
     message: AssistantChatMessage,
-    onRetry: () -> Unit
+    onRetry: () -> Unit,
+    onOpenSettings: (() -> Unit)? = null
 ) {
     val context = LocalContext.current
     val strings = LocalAppStrings.current
@@ -916,7 +925,8 @@ private fun AssistantChatBubble(
                 Spacer(modifier = Modifier.height(8.dp))
                 ErrorMessageCard(
                     errorMessage = state?.errorMessage ?: (if (isEn) "Unknown error occurred" else "Đã xảy ra lỗi không xác định"),
-                    onRetry = onRetry
+                    onRetry = onRetry,
+                    onOpenSettings = onOpenSettings
                 )
             }
         }
@@ -1294,8 +1304,14 @@ private fun LocalNoteCard(note: SharedNoteEntity) {
 }
 
 @Composable
-private fun ErrorMessageCard(errorMessage: String, onRetry: () -> Unit) {
+private fun ErrorMessageCard(
+    errorMessage: String,
+    onRetry: () -> Unit,
+    onOpenSettings: (() -> Unit)? = null
+) {
     val strings = LocalAppStrings.current
+    val isEn = strings.language == AppLanguage.ENGLISH
+    val showSettingsAction = onOpenSettings != null && com.csorca.orcaaitu.domain.LiveAiChatHelper.isMissingKeyOrCodeError(errorMessage)
     Card(
         shape = RoundedCornerShape(10.dp),
         colors = CardDefaults.cardColors(containerColor = AccentRose.copy(alpha = 0.12f)),
@@ -1327,6 +1343,19 @@ private fun ErrorMessageCard(errorMessage: String, onRetry: () -> Unit) {
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.End
             ) {
+                if (showSettingsAction) {
+                    TextButton(
+                        onClick = { onOpenSettings?.invoke() },
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
+                    ) {
+                        Text(
+                            text = if (isEn) "Settings" else "Mở Cài đặt",
+                            color = PrimaryIndigo,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
                 TextButton(
                     onClick = onRetry,
                     contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)

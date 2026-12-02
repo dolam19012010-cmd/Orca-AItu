@@ -329,6 +329,18 @@ private fun ManagedCodeKeyPanel(
                 }
             }
         }
+
+        Text(
+            text = if (isEnUi) {
+                "Note: Trial Preset Key routes requests through third-party free AI endpoints (messages automatically mask PII). Choose 'Own Key (BYOK)' for strict personal control."
+            } else {
+                "Lưu ý: Key sẵn dùng thử định tuyến qua các mô hình AI miễn phí của bên thứ ba (tin nhắn đã được tự động che PII). Nếu cần riêng tư tối đa, hãy chọn 'Tự nhập Key riêng'."
+            },
+            style = MaterialTheme.typography.labelSmall,
+            color = TextMutedDark,
+            fontSize = 11.sp,
+            lineHeight = 15.sp
+        )
     }
 }
 
