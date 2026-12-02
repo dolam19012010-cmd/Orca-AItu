@@ -1,8 +1,17 @@
+import java.util.Properties
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.android)
     alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.ksp)
+}
+
+val localProps = Properties().apply {
+    val file = rootProject.file("local.properties")
+    if (file.exists()) {
+        file.inputStream().use { load(it) }
+    }
 }
 
 android {
@@ -22,11 +31,30 @@ android {
         }
     }
 
+    val releaseStorePath = localProps.getProperty("RELEASE_STORE_FILE")?.trim().orEmpty()
+    val releaseStoreFile = if (releaseStorePath.isNotEmpty()) rootProject.file(releaseStorePath) else null
+    val hasReleaseSigning = releaseStoreFile != null && releaseStoreFile.exists()
+
+    signingConfigs {
+        if (hasReleaseSigning) {
+            create("release") {
+                storeFile = releaseStoreFile
+                storePassword = localProps.getProperty("RELEASE_STORE_PASSWORD")?.trim().orEmpty()
+                keyAlias = localProps.getProperty("RELEASE_KEY_ALIAS")?.trim().orEmpty()
+                keyPassword = localProps.getProperty("RELEASE_KEY_PASSWORD")?.trim().orEmpty()
+            }
+        }
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = true
             isShrinkResources = true
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = if (hasReleaseSigning) {
+                signingConfigs.getByName("release")
+            } else {
+                signingConfigs.getByName("debug")
+            }
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"

@@ -184,7 +184,7 @@ class SummaryWorker(
                 Result.success()
             } else {
                 Log.w(TAG, "Toàn bộ các phiên đều thất bại. Số lần đã thử: $runAttemptCount.")
-                if (runAttemptCount >= 2) {
+                if (runAttemptCount >= 1) {
                     rescheduleNextOccurrenceIfNeeded()
                     Result.failure()
                 } else {
@@ -195,7 +195,7 @@ class SummaryWorker(
             throw e
         } catch (e: Exception) {
             Log.e(TAG, "Lỗi ngoại lệ trong SummaryWorker: ${e.message}. Số lần đã thử: $runAttemptCount.", e)
-            if (runAttemptCount >= 2) {
+            if (runAttemptCount >= 1) {
                 rescheduleNextOccurrenceIfNeeded()
                 Result.failure()
             } else {
