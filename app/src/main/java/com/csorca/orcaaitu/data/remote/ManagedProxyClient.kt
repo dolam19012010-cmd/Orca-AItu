@@ -671,7 +671,7 @@ class ManagedProxyClient(
         val defaultProxyHttpClient: OkHttpClient by lazy {
             UniversalAiClient.sharedHttpClient.newBuilder()
                 .connectTimeout(20, TimeUnit.SECONDS)
-                .readTimeout(110, TimeUnit.SECONDS)
+                .readTimeout(180, TimeUnit.SECONDS)
                 .writeTimeout(30, TimeUnit.SECONDS)
                 .build()
         }

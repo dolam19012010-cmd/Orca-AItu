@@ -103,7 +103,7 @@ open class Round1Router(
             } else if (proxyConfig != null) {
                 val roundCtx = proxyRoundContext ?: ProxyRoundContext()
                 val (turnId, round) = roundCtx.round1RequestArgs()
-                val res = withTimeoutOrNull(15_000L) {
+                val res = withTimeoutOrNull(45_000L) {
                     proxyClient.executeNonStream(
                         config = proxyConfig,
                         prompt = promptForRouter,
@@ -121,8 +121,8 @@ open class Round1Router(
                 }
             }
             if (result == null) {
-                Log.w(TAG, "Round 1 AI call timed out after 15s. Falling back to local heuristic...")
-                return buildLocalFallbackDecision(userPrompt, packagedContext, "Vòng 1 vượt quá 15s, dùng bộ lọc từ khóa cục bộ")
+                Log.w(TAG, "Round 1 AI call timed out. Falling back to local heuristic...")
+                return buildLocalFallbackDecision(userPrompt, packagedContext, "Vòng 1 vượt quá thời gian chờ, dùng bộ lọc từ khóa cục bộ")
             } else if (result.isSuccess) {
                 result.getOrNull()?.first.orEmpty()
             } else {
