@@ -663,8 +663,8 @@ internal fun WallpaperSection(
                                     .fillMaxSize()
                                     .background(preset.swatchColor, RoundedCornerShape(if (isSelected) 2.5.dp else 4.dp))
                                     .border(
-                                        0.7.dp,
-                                        palette.glassBorderSubtle,
+                                        0.8.dp,
+                                        if (preset.isLight) Color(0xFFD4D4D8) else palette.glassBorderSubtle,
                                         RoundedCornerShape(if (isSelected) 2.5.dp else 4.dp)
                                     )
                             )

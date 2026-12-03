@@ -33,6 +33,8 @@ import com.csorca.orcaaitu.domain.filter.ParsedSummary
 import com.csorca.orcaaitu.domain.filter.SummaryParser
 import com.csorca.orcaaitu.domain.filter.TaskItem
 import com.csorca.orcaaitu.domain.filter.TaskStatus
+import com.csorca.orcaaitu.ui.theme.BubbleThemeColors
+import com.csorca.orcaaitu.ui.theme.resolveBubbleThemeColors
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import java.util.Calendar
@@ -123,6 +125,7 @@ class BubbleTaskBoardController(
         var boundProposedTime: String = "Hẹn giờ",
         var boundIsAlarmActive: Boolean = false,
         var lastRowStyleKey: Int = -1,
+        var lastThemeKey: String = "",
         var lastDeadlinePlanned: Boolean? = null,
         var lastAlarmVisualActive: Boolean? = null,
         var lastAlarmVisualText: String? = null,
@@ -277,7 +280,7 @@ class BubbleTaskBoardController(
         alarmNormalizedTitleMap = alarmNormalizedTitleMap + (SystemAlarmHelper.normalizeTitle(cleanTitle) to entity)
     }
 
-    private fun updateAlarmPillVisuals(holder: TaskRowHolder) {
+    private fun updateAlarmPillVisuals(holder: TaskRowHolder, theme: BubbleThemeColors = resolveBubbleThemeColors(context)) {
         val active = holder.boundIsAlarmActive
         val activeText = holder.boundAlarm?.targetDateLabel?.takeIf { active && it.isNotBlank() } ?: holder.boundProposedTime
         val targetText = if (active) "✓ Đã đặt $activeText" else "🔔 Đặt ${holder.boundProposedTime}"
@@ -286,9 +289,9 @@ class BubbleTaskBoardController(
             holder.lastAlarmVisualText = targetText
         }
         if (holder.lastAlarmVisualActive != active) {
-            holder.alarmPill.setTextColor(if (active) COLOR_TEXT_COMPLETED else COLOR_TEXT_CYAN)
-            holder.alarmPillDrawable.setColor(if (active) COLOR_PILL_ALARM_ACTIVE_BG else COLOR_PILL_ALARM_IDLE_BG)
-            holder.alarmPillDrawable.setStroke(px1, if (active) COLOR_PILL_ALARM_ACTIVE_STROKE else COLOR_PILL_ALARM_IDLE_STROKE)
+            holder.alarmPill.setTextColor(if (active) theme.alarmActiveText else theme.alarmIdleText)
+            holder.alarmPillDrawable.setColor(if (active) theme.alarmActiveBg else theme.alarmIdleBg)
+            holder.alarmPillDrawable.setStroke(px1, if (active) theme.alarmActiveStroke else theme.alarmIdleStroke)
             holder.lastAlarmVisualActive = active
         }
     }
@@ -338,7 +341,31 @@ class BubbleTaskBoardController(
         if (holder.leftSwipeAction.visibility != View.GONE) holder.leftSwipeAction.visibility = View.GONE
         if (holder.rightSwipeAction.visibility != View.GONE) holder.rightSwipeAction.visibility = View.GONE
 
-        // Foreground Card Background styling (cached per holder, mutate only on state key change)
+        // Foreground Card Background styling (cached per holder & themeKey, zero allocations)
+        val theme = resolveBubbleThemeColors(context)
+        val themeChanged = holder.lastThemeKey != theme.themeKey
+        if (themeChanged) {
+            holder.lastThemeKey = theme.themeKey
+            holder.lastDeadlinePlanned = null
+            holder.lastAlarmVisualActive = null
+
+            holder.pinPill.setTextColor(theme.pinPillText)
+            (holder.pinPill.background as? GradientDrawable)?.apply {
+                setColor(theme.pinPillBg)
+                setStroke(px1, theme.taskRowStrokePinned)
+            }
+            holder.sourcePill.setTextColor(theme.sourcePillText)
+            (holder.sourcePill.background as? GradientDrawable)?.apply {
+                setColor(theme.sourcePillBg)
+                setStroke(px1, theme.sourcePillStroke)
+            }
+            holder.cancelledPill.setTextColor(theme.rose)
+            (holder.cancelledPill.background as? GradientDrawable)?.apply {
+                setColor(theme.cancelledPillBg)
+                setStroke(px1, theme.cancelledPillStroke)
+            }
+        }
+
         val rowStyleKey = when {
             isCancelled -> 1
             isCompleted -> 2
@@ -346,15 +373,15 @@ class BubbleTaskBoardController(
             isPlanned -> 4
             else -> 0
         }
-        if (holder.lastRowStyleKey != rowStyleKey) {
+        if (themeChanged || holder.lastRowStyleKey != rowStyleKey) {
             holder.lastRowStyleKey = rowStyleKey
-            holder.rowBgDrawable.setColor(if (isCancelled) COLOR_ROW_BG_CANCELLED else COLOR_ROW_BG_NORMAL)
+            holder.rowBgDrawable.setColor(if (isCancelled) theme.taskRowCancelledBg else theme.taskRowBg)
             val strokeColor = when (rowStyleKey) {
-                1 -> COLOR_STROKE_CANCELLED
-                2 -> COLOR_TEXT_COMPLETED
-                3 -> COLOR_STROKE_PINNED
-                4 -> COLOR_STROKE_PLANNED
-                else -> COLOR_TEXT_CANCELLED
+                1 -> theme.taskRowStrokeCancelled
+                2 -> theme.emerald
+                3 -> theme.taskRowStrokePinned
+                4 -> theme.taskRowStrokePlanned
+                else -> theme.taskRowStrokeNormal
             }
             holder.rowBgDrawable.setStroke(px1, strokeColor)
             holder.checkCircle.text = when {
@@ -364,12 +391,12 @@ class BubbleTaskBoardController(
             }
             holder.checkCircle.setTextColor(
                 when {
-                    isCompleted -> COLOR_TEXT_COMPLETED
-                    isCancelled -> COLOR_TEXT_CANCELLED
-                    else -> COLOR_TEXT_CIRCLE_DEFAULT
+                    isCompleted -> theme.emerald
+                    isCancelled -> theme.rose
+                    else -> theme.textSecondary
                 }
             )
-            holder.title.setTextColor(if (isCompleted || isCancelled) COLOR_TEXT_MUTED else Color.WHITE)
+            holder.title.setTextColor(if (isCompleted || isCancelled) theme.textMuted else theme.textPrimary)
             if (isCompleted || isCancelled) {
                 holder.title.paintFlags = holder.title.paintFlags or android.graphics.Paint.STRIKE_THRU_TEXT_FLAG
             } else {
@@ -393,9 +420,9 @@ class BubbleTaskBoardController(
             }
             if (holder.lastDeadlinePlanned != isPlanned) {
                 holder.lastDeadlinePlanned = isPlanned
-                holder.deadlinePill.setTextColor(if (isPlanned) COLOR_DEADLINE_PLANNED_TEXT else COLOR_DEADLINE_URGENT_TEXT)
-                holder.deadlinePillDrawable.setColor(if (isPlanned) COLOR_DEADLINE_PLANNED_BG else COLOR_DEADLINE_URGENT_BG)
-                holder.deadlinePillDrawable.setStroke(px1, if (isPlanned) COLOR_DEADLINE_PLANNED_STROKE else COLOR_DEADLINE_URGENT_STROKE)
+                holder.deadlinePill.setTextColor(if (isPlanned) theme.deadlinePlannedText else theme.deadlineUrgentText)
+                holder.deadlinePillDrawable.setColor(if (isPlanned) theme.deadlinePlannedBg else theme.deadlineUrgentBg)
+                holder.deadlinePillDrawable.setStroke(px1, if (isPlanned) theme.deadlinePlannedStroke else theme.deadlineUrgentStroke)
             }
         }
 
@@ -419,7 +446,7 @@ class BubbleTaskBoardController(
             !isCompleted -> {
                 holder.cancelledPill.visibility = View.GONE
                 holder.alarmPill.visibility = View.VISIBLE
-                updateAlarmPillVisuals(holder)
+                updateAlarmPillVisuals(holder, theme)
                 holder.actionRow.visibility = View.VISIBLE
             }
             else -> {
@@ -592,17 +619,18 @@ class BubbleTaskBoardController(
             }
         }
 
+        val initialTheme = resolveBubbleThemeColors(context)
         val pinPill = TextView(context).apply {
             text = "📌 Đã ghim"
-            setTextColor(COLOR_TEXT_CYAN)
+            setTextColor(initialTheme.pinPillText)
             textSize = 10f
             maxLines = 1
             ellipsize = android.text.TextUtils.TruncateAt.END
             typeface = Typeface.DEFAULT_BOLD
             background = GradientDrawable().apply {
-                setColor(COLOR_PILL_PIN_BG)
+                setColor(initialTheme.pinPillBg)
                 cornerRadius = px4.toFloat()
-                setStroke(px1, COLOR_PILL_ALARM_IDLE_STROKE)
+                setStroke(px1, initialTheme.taskRowStrokePinned)
             }
             setPadding(px7, px2, px7, px3)
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
@@ -630,14 +658,14 @@ class BubbleTaskBoardController(
         badgeRow.addView(deadlinePill)
 
         val sourcePill = TextView(context).apply {
-            setTextColor(COLOR_TEXT_MUTED)
+            setTextColor(initialTheme.sourcePillText)
             textSize = 10f
             maxLines = 1
             ellipsize = android.text.TextUtils.TruncateAt.END
             background = GradientDrawable().apply {
-                setColor(COLOR_PILL_SOURCE_BG)
+                setColor(initialTheme.sourcePillBg)
                 cornerRadius = px4.toFloat()
-                setStroke(px1, COLOR_PILL_SOURCE_STROKE)
+                setStroke(px1, initialTheme.sourcePillStroke)
             }
             setPadding(px7, px2, px7, px3)
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
@@ -662,15 +690,15 @@ class BubbleTaskBoardController(
 
         val cancelledPill = TextView(context).apply {
             text = "↺ Đã hủy (Nhấn giữ khôi phục)"
-            setTextColor(COLOR_TEXT_CANCELLED)
+            setTextColor(initialTheme.rose)
             textSize = 10f
             maxLines = 1
             ellipsize = android.text.TextUtils.TruncateAt.END
             typeface = Typeface.DEFAULT_BOLD
             background = GradientDrawable().apply {
-                setColor(COLOR_PILL_CANCELLED_BG)
+                setColor(initialTheme.cancelledPillBg)
                 cornerRadius = px4.toFloat()
-                setStroke(px1, COLOR_PILL_CANCELLED_STROKE)
+                setStroke(px1, initialTheme.cancelledPillStroke)
             }
             setPadding(px7, px2, px7, px3)
             isClickable = true
@@ -846,7 +874,7 @@ class BubbleTaskBoardController(
                     title = "Đưa về chưa hoàn thành?",
                     message = "Bạn có muốn đưa nhiệm vụ \"$cleanTitle\" về lại danh sách việc cần làm (chưa hoàn thành) để tiếp tục theo dõi không?",
                     confirmText = "Xác nhận",
-                    confirmColor = Color.WHITE
+                    confirmColor = resolveBubbleThemeColors(context).primary
                 ) {
                     SystemAlarmHelper.uncompleteTask(context, cleanTitle, curAlarmId)
                     val uncompletedAlarm = (curExisting ?: SmartAlarmEntity(
@@ -958,18 +986,21 @@ class BubbleTaskBoardController(
                     lastStyledPillOutside = isOutside
                     val curTask = holder.boundTask ?: task
                     val cleanTitle = SystemAlarmHelper.cleanTaskTitle(curTask.title)
+                    val dragTheme = resolveBubbleThemeColors(context)
                     if (isOutside) {
                         val targetPackage = ChatIntentManager.resolveTargetPackage(curTask.source, cleanTitle, curTask.chatRefId)
                         val appDisplayName = ChatIntentManager.getAppDisplayName(targetPackage)
                         pillIcon?.text = "🚀"
                         pillTv?.text = "Thả để mở $appDisplayName"
-                        dragPillBg?.setColor(COLOR_DRAG_PILL_OUTSIDE_BG)
-                        dragPillBg?.setStroke(px1, COLOR_DRAG_PILL_OUTSIDE_STROKE)
+                        pillTv?.setTextColor(Color.WHITE)
+                        dragPillBg?.setColor(dragTheme.dragPillOutsideBg)
+                        dragPillBg?.setStroke(px1, dragTheme.dragPillOutsideStroke)
                     } else {
                         pillIcon?.text = "⚙️"
                         pillTv?.text = "Thả để đặt báo thức / ghi chú"
-                        dragPillBg?.setColor(COLOR_DRAG_PILL_INSIDE_BG)
-                        dragPillBg?.setStroke(px1, COLOR_DRAG_PILL_INSIDE_STROKE)
+                        pillTv?.setTextColor(dragTheme.textPrimary)
+                        dragPillBg?.setColor(dragTheme.dragPillInsideBg)
+                        dragPillBg?.setStroke(px1, dragTheme.dragPillInsideStroke)
                     }
                     pill.measure(View.MeasureSpec.UNSPECIFIED, View.MeasureSpec.UNSPECIFIED)
                     cachedPillW = pill.measuredWidth
@@ -1152,7 +1183,7 @@ class BubbleTaskBoardController(
                                     title = "Khôi phục nhiệm vụ?",
                                     message = "Bạn có muốn khôi phục lại nhiệm vụ \"$cleanTitle\" về danh sách việc cần làm không?",
                                     confirmText = "Khôi phục",
-                                    confirmColor = Color.parseColor("#10B981")
+                                    confirmColor = resolveBubbleThemeColors(context).emerald
                                 ) {
                                     SystemAlarmHelper.restoreCancelledTask(context, cleanTitle, curAlarmId)
                                     val restoredAlarm = (curExisting ?: SmartAlarmEntity(
@@ -1172,7 +1203,7 @@ class BubbleTaskBoardController(
                                     title = "Đưa về chưa hoàn thành?",
                                     message = "Bạn có muốn đưa nhiệm vụ \"$cleanTitle\" về lại danh sách việc cần làm (chưa hoàn thành) để tiếp tục theo dõi không?",
                                     confirmText = "Xác nhận",
-                                    confirmColor = Color.WHITE
+                                    confirmColor = resolveBubbleThemeColors(context).primary
                                 ) {
                                     SystemAlarmHelper.uncompleteTask(context, cleanTitle, curAlarmId)
                                     val uncompletedAlarm = (curExisting ?: SmartAlarmEntity(
@@ -1300,37 +1331,5 @@ class BubbleTaskBoardController(
             dp.toFloat(),
             context.resources.displayMetrics
         ).toInt()
-    }
-
-    companion object {
-        private const val COLOR_ROW_BG_CANCELLED = 0x1A1E293B
-        private const val COLOR_ROW_BG_NORMAL = 0x261E293B
-        private const val COLOR_STROKE_CANCELLED = 0x59EF4444
-        private const val COLOR_STROKE_PINNED = 0xFFF59E0B.toInt()
-        private const val COLOR_STROKE_PLANNED = 0x59F59E0B
-        private const val COLOR_TEXT_COMPLETED = 0xFF10B981.toInt()
-        private const val COLOR_TEXT_CANCELLED = 0xFFEF4444.toInt()
-        private const val COLOR_TEXT_CIRCLE_DEFAULT = 0xFFE4E4E7.toInt()
-        private const val COLOR_TEXT_MUTED = 0xFF94A3B8.toInt()
-        private const val COLOR_TEXT_CYAN = 0xFF38BDF8.toInt()
-        private const val COLOR_PILL_PIN_BG = 0xFF0C2A4D.toInt()
-        private const val COLOR_DEADLINE_PLANNED_TEXT = 0xFFFDE68A.toInt()
-        private const val COLOR_DEADLINE_URGENT_TEXT = 0xFFFCA5A5.toInt()
-        private const val COLOR_DEADLINE_PLANNED_BG = 0xFF2E2005.toInt()
-        private const val COLOR_DEADLINE_URGENT_BG = 0xFF2D1519.toInt()
-        private const val COLOR_DEADLINE_PLANNED_STROKE = 0xFF78350F.toInt()
-        private const val COLOR_DEADLINE_URGENT_STROKE = 0xFF7F1D1D.toInt()
-        private const val COLOR_PILL_SOURCE_BG = 0xFF0F172A.toInt()
-        private const val COLOR_PILL_SOURCE_STROKE = 0xFF334155.toInt()
-        private const val COLOR_PILL_CANCELLED_BG = 0x26EF4444
-        private const val COLOR_PILL_CANCELLED_STROKE = 0x4DEF4444
-        private const val COLOR_PILL_ALARM_ACTIVE_BG = 0xFF062E24.toInt()
-        private const val COLOR_PILL_ALARM_IDLE_BG = 0xFF082F49.toInt()
-        private const val COLOR_PILL_ALARM_ACTIVE_STROKE = 0xFF059669.toInt()
-        private const val COLOR_PILL_ALARM_IDLE_STROKE = 0xFF0284C7.toInt()
-        private const val COLOR_DRAG_PILL_OUTSIDE_BG = 0xE60284C7.toInt()
-        private const val COLOR_DRAG_PILL_OUTSIDE_STROKE = 0x9938BDF8.toInt()
-        private const val COLOR_DRAG_PILL_INSIDE_BG = 0xE61E293B.toInt()
-        private const val COLOR_DRAG_PILL_INSIDE_STROKE = 0x4DFFFFFF
     }
 }

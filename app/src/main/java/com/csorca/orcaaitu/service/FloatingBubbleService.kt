@@ -110,6 +110,8 @@ import com.csorca.orcaaitu.domain.filter.SummaryParser
 import com.csorca.orcaaitu.domain.filter.TaskItem
 import com.csorca.orcaaitu.domain.filter.TaskStatus
 import com.csorca.orcaaitu.ui.MainActivity
+import com.csorca.orcaaitu.ui.theme.BubbleThemeColors
+import com.csorca.orcaaitu.ui.theme.resolveBubbleThemeColors
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -117,6 +119,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -291,42 +296,48 @@ class FloatingBubbleService : Service() {
         EMPTY
     }
 
-    private val sendBtnBgCallingAi by lazy {
-        GradientDrawable().apply {
-            setColor(Color.parseColor("#2B1E24"))
-            cornerRadius = dpToPx(18).toFloat()
-            setStroke(dpToPx(1), Color.parseColor("#66FB7185"))
-        }
-    }
-    private val sendBtnBgDeferActive by lazy {
-        GradientDrawable().apply {
-            setColor(Color.parseColor("#F59E0B"))
-            cornerRadius = dpToPx(18).toFloat()
-            setStroke(dpToPx(1), Color.parseColor("#FBBF24"))
-        }
-    }
-    private val sendBtnBgDeferIdle by lazy {
-        GradientDrawable().apply {
-            setColor(Color.parseColor("#33220B"))
-            cornerRadius = dpToPx(18).toFloat()
-            setStroke(dpToPx(1), Color.parseColor("#66F59E0B"))
-        }
-    }
-    private val sendBtnBgActive by lazy {
-        GradientDrawable().apply {
-            setColor(Color.parseColor("#38BDF8"))
-            cornerRadius = dpToPx(18).toFloat()
-            setStroke(dpToPx(1), Color.parseColor("#38BDF8"))
-        }
-    }
-    private val sendBtnBgInactive by lazy {
-        GradientDrawable().apply {
-            setColor(Color.parseColor("#27272A"))
-            cornerRadius = dpToPx(18).toFloat()
-            setStroke(dpToPx(1), Color.parseColor("#33FFFFFF"))
-        }
-    }
+    @Volatile
+    private var pendingThemeShellRebuild: Boolean = false
+
+    private var cachedSendDrawableThemeKey: String = ""
+    private lateinit var sendBtnBgCallingAi: GradientDrawable
+    private lateinit var sendBtnBgDeferActive: GradientDrawable
+    private lateinit var sendBtnBgDeferIdle: GradientDrawable
+    private lateinit var sendBtnBgActive: GradientDrawable
+    private lateinit var sendBtnBgInactive: GradientDrawable
     private var currentSendBtnState: SendBtnState? = null
+
+    private fun ensureSendBtnDrawables(theme: BubbleThemeColors) {
+        if (cachedSendDrawableThemeKey == theme.themeKey && ::sendBtnBgActive.isInitialized) return
+        cachedSendDrawableThemeKey = theme.themeKey
+        val radius = dpToPx(18).toFloat()
+        val strokePx = dpToPx(1)
+        sendBtnBgCallingAi = GradientDrawable().apply {
+            setColor(theme.stopBtnBg)
+            cornerRadius = radius
+            setStroke(strokePx, theme.stopBtnStroke)
+        }
+        sendBtnBgDeferActive = GradientDrawable().apply {
+            setColor(theme.amber)
+            cornerRadius = radius
+            setStroke(strokePx, theme.amber)
+        }
+        sendBtnBgDeferIdle = GradientDrawable().apply {
+            setColor(theme.deferActiveBg)
+            cornerRadius = radius
+            setStroke(strokePx, theme.deferActiveStroke)
+        }
+        sendBtnBgActive = GradientDrawable().apply {
+            setColor(theme.primary)
+            cornerRadius = radius
+            setStroke(strokePx, theme.primary)
+        }
+        sendBtnBgInactive = GradientDrawable().apply {
+            setColor(theme.sendIdleBg)
+            cornerRadius = radius
+            setStroke(strokePx, theme.sendIdleStroke)
+        }
+    }
 
     // 3-State Lifecycle for Floating Bubble (Chu trình 3 trạng thái duy nhất chuẩn mực)
     enum class BubbleState {
@@ -607,6 +618,58 @@ class FloatingBubbleService : Service() {
             } catch (e: Exception) {
                 Log.w(TAG, "Lỗi lắng nghe bubbleDisplayMode flow: ${e.message}")
             }
+        }
+
+        // 6. Reactive theme & wallpaper sync: rebuild prewarmed card shell smoothly when settings change
+        serviceScope.launch {
+            try {
+                val prefs = UserPreferences.getInstance(this@FloatingBubbleService)
+                combine(
+                    prefs.selectedThemeFlow,
+                    prefs.useCustomWallpaperFlow,
+                    prefs.wallpaperPathFlow,
+                    prefs.wallpaperModeFlow,
+                    prefs.wallpaperAvgColorFlow
+                ) { preset, useCustom, path, mode, avg ->
+                    "${preset.id}|$useCustom|${path.orEmpty()}|${mode.code}|$avg"
+                }
+                    .distinctUntilChanged()
+                    .drop(1)
+                    .collect {
+                        wallpaperManager.release()
+                        wallpaperManager.preWarmWallpaper { if (isExpanded) currentCardLayoutRef else null }
+                        withContext(Dispatchers.Main) {
+                            if (isDestroyedService) return@withContext
+                            if (isCallingAi || isRecordingVoice) {
+                                pendingThemeShellRebuild = true
+                            } else {
+                                pendingThemeShellRebuild = false
+                                rebuildCardShellForThemeChange()
+                            }
+                        }
+                    }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "Lỗi lắng nghe theme flow: ${e.message}")
+            }
+        }
+    }
+
+    private fun rebuildCardShellForThemeChange() {
+        if (isDestroyedService || isCallingAi || isRecordingVoice) return
+        cleanupEditorHandlesAndToolbar(prewarmedCardShell)
+        val oldCard = prewarmedCardShell?.cardLayout
+        (oldCard?.parent as? ViewGroup)?.removeView(oldCard)
+        prewarmedCardShell = null
+        currentCardLayoutRef = null
+        currentSendBtnState = null
+        if (isExpanded) {
+            (bubbleRootView as? FrameLayout)?.let { root ->
+                expandFloatingCard(root, animate = false)
+            }
+        } else {
+            preWarmCardShell()
         }
     }
 
@@ -1649,8 +1712,9 @@ class FloatingBubbleService : Service() {
         promptToRetry: String,
         onRetry: (String) -> Unit
     ) {
+        val theme = resolveBubbleThemeColors(this)
         adviceTv.text = "⚠️ $title\n$detail"
-        adviceTv.setTextColor(Color.parseColor("#E2E8F0"))
+        adviceTv.setTextColor(theme.textSecondary)
         adviceTv.isClickable = true
         adviceTv.addMicroPressEffect()
         adviceTv.setOnClickListener {
@@ -1661,14 +1725,14 @@ class FloatingBubbleService : Service() {
         notesContainer.removeAllViews()
         val retryBtn = TextView(this).apply {
             text = "🔄 Thử lại"
-            setTextColor(Color.WHITE)
+            setTextColor(theme.onPrimary)
             textSize = 12f
             typeface = Typeface.DEFAULT_BOLD
             gravity = Gravity.CENTER
             background = GradientDrawable().apply {
-                setColor(Color.parseColor("#1E3A5F"))
+                setColor(theme.primary)
                 cornerRadius = dpToPx(8).toFloat()
-                setStroke(dpToPx(1), Color.parseColor("#38BDF8"))
+                setStroke(dpToPx(1), theme.primary)
             }
             setPadding(dpToPx(16), dpToPx(8), dpToPx(16), dpToPx(8))
             layoutParams = LinearLayout.LayoutParams(
@@ -1723,8 +1787,9 @@ class FloatingBubbleService : Service() {
             if (textStr.isBlank()) return@Runnable
             val textWidth = textView.paint.measureText(textStr).coerceAtLeast(textView.width.toFloat()).coerceAtLeast(160f)
             val gradientWidth = (textWidth * 0.45f).coerceAtLeast(100f)
-            val baseColor = Color.parseColor("#94A3B8")
-            val highlightColor = Color.parseColor("#38BDF8")
+            val theme = resolveBubbleThemeColors(this@FloatingBubbleService)
+            val baseColor = theme.textMuted
+            val highlightColor = theme.accent
 
             val gradient = LinearGradient(
                 -gradientWidth, 0f, 0f, 0f,
@@ -1771,7 +1836,7 @@ class FloatingBubbleService : Service() {
         liveStatusShimmerAnimator?.cancel()
         liveStatusShimmerAnimator = null
         targetTv?.paint?.shader = null
-        targetTv?.setTextColor(Color.WHITE)
+        targetTv?.setTextColor(resolveBubbleThemeColors(this).textPrimary)
         targetTv?.invalidate()
     }
 
@@ -1788,6 +1853,7 @@ class FloatingBubbleService : Service() {
         val prefs = UserPreferences.getInstance(this)
         val sessionsList = prefs.loadSessions()
         val currentSessionId = prefs.getSelectedSessionId()
+        val theme = resolveBubbleThemeColors(this)
 
         for (session in sessionsList) {
             val isSelected = session.id == currentSessionId
@@ -1795,16 +1861,16 @@ class FloatingBubbleService : Service() {
                 text = "${session.iconEmoji} ${session.name}"
                 textSize = 12f
                 typeface = if (isSelected) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
-                setTextColor(if (isSelected) Color.WHITE else Color.parseColor("#E4E4E7"))
+                setTextColor(if (isSelected) theme.sessionSelectedText else theme.sessionIdleText)
                 background = GradientDrawable().apply {
                     if (isSelected) {
-                        setColor(Color.parseColor("#2563EB"))
+                        setColor(theme.sessionSelectedBg)
                         cornerRadius = dpToPx(14).toFloat()
-                        setStroke(dpToPx(1), Color.parseColor("#93C5FD"))
+                        setStroke(dpToPx(1), theme.sessionSelectedStroke)
                     } else {
-                        setColor(Color.parseColor("#27272A"))
+                        setColor(theme.sessionIdleBg)
                         cornerRadius = dpToPx(14).toFloat()
-                        setStroke(dpToPx(1), Color.parseColor("#52525B"))
+                        setStroke(dpToPx(1), theme.sessionIdleStroke)
                     }
                 }
                 setPadding(dpToPx(12), dpToPx(5), dpToPx(12), dpToPx(5))
@@ -1876,6 +1942,8 @@ class FloatingBubbleService : Service() {
     }
 
     private fun buildCardShell(cardWidth: Int, cardHeight: Int): CardShellHolder {
+        val theme = resolveBubbleThemeColors(this)
+        ensureSendBtnDrawables(theme)
         val cardLayout = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             layoutParams = FrameLayout.LayoutParams(cardWidth, cardHeight).apply {
@@ -1912,7 +1980,7 @@ class FloatingBubbleService : Service() {
 
         val titleTv = TextView(this).apply {
             text = "AItu"
-            setTextColor(Color.WHITE)
+            setTextColor(theme.textPrimary)
             textSize = 15f
             typeface = Typeface.DEFAULT_BOLD
         }
@@ -1922,7 +1990,7 @@ class FloatingBubbleService : Service() {
 
         val modelTv = TextView(this).apply {
             text = if (latestModelInfo.isNotBlank()) latestModelInfo else (if (isEn) "Smart AI Dispatch Assistant" else "Trợ lý AI điều phối thông minh")
-            setTextColor(Color.parseColor("#38BDF8"))
+            setTextColor(theme.accent)
             textSize = 10.5f
         }
         titleContainer.addView(modelTv)
@@ -1930,13 +1998,13 @@ class FloatingBubbleService : Service() {
 
         val openAppBtn = TextView(this).apply {
             text = if (isEn) "Open app ↗" else "Mở app ↗"
-            setTextColor(Color.WHITE)
+            setTextColor(theme.textPrimary)
             textSize = 11f
             typeface = Typeface.DEFAULT_BOLD
             background = GradientDrawable().apply {
-                setColor(Color.parseColor("#26FFFFFF"))
+                setColor(theme.innerCardBg)
                 cornerRadius = dpToPx(14).toFloat()
-                setStroke(dpToPx(1), Color.parseColor("#66FFFFFF"))
+                setStroke(dpToPx(1), theme.cardStroke)
             }
             setPadding(dpToPx(10), dpToPx(5), dpToPx(10), dpToPx(5))
             addMicroPressEffect()
@@ -1972,11 +2040,11 @@ class FloatingBubbleService : Service() {
             text = "＋"
             textSize = 13f
             typeface = Typeface.DEFAULT_BOLD
-            setTextColor(Color.parseColor("#38BDF8"))
+            setTextColor(theme.accent)
             background = GradientDrawable().apply {
-                setColor(Color.parseColor("#27272A"))
+                setColor(theme.sessionIdleBg)
                 cornerRadius = dpToPx(14).toFloat()
-                setStroke(dpToPx(1), Color.parseColor("#0284C7"))
+                setStroke(dpToPx(1), theme.accent)
             }
             setPadding(dpToPx(10), dpToPx(4), dpToPx(10), dpToPx(4))
             addMicroPressEffect()
@@ -2010,9 +2078,9 @@ class FloatingBubbleService : Service() {
         val sec1Box = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             background = GradientDrawable().apply {
-                setColor(Color.parseColor("#1F18181B"))
+                setColor(theme.innerCardBg)
                 cornerRadius = dpToPx(12).toFloat()
-                setStroke(dpToPx(1), Color.parseColor("#33FFFFFF"))
+                setStroke(dpToPx(1), theme.innerCardStroke)
             }
             setPadding(dpToPx(12), dpToPx(10), dpToPx(12), dpToPx(10))
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
@@ -2042,11 +2110,11 @@ class FloatingBubbleService : Service() {
         }
 
         val adviceTv = TextView(this).apply {
-            setTextColor(Color.WHITE)
+            setTextColor(theme.textPrimary)
             textSize = 12.5f
             setLineSpacing(dpToPx(2).toFloat(), 1.15f)
             setTextIsSelectable(true)
-            highlightColor = Color.parseColor("#4D38BDF8")
+            highlightColor = theme.selectionHighlight
             customSelectionActionModeCallback = suppressActionModeCallback
         }
         sec1Box.addView(adviceTv)
@@ -2143,9 +2211,9 @@ class FloatingBubbleService : Service() {
         val inputCard = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             background = GradientDrawable().apply {
-                setColor(Color.parseColor("#331E293B"))
+                setColor(theme.inputContainerBg)
                 cornerRadius = dpToPx(12).toFloat()
-                setStroke(dpToPx(1), Color.parseColor("#33FFFFFF"))
+                setStroke(dpToPx(1), theme.innerCardStroke)
             }
             setPadding(dpToPx(8), dpToPx(6), dpToPx(8), dpToPx(6))
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
@@ -2159,16 +2227,16 @@ class FloatingBubbleService : Service() {
 
         fun updateThinkingChipStyle(chipView: TextView, isSelected: Boolean) {
             chipView.typeface = if (isSelected) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
-            chipView.setTextColor(if (isSelected) Color.parseColor("#38BDF8") else Color.parseColor("#94A3B8"))
+            chipView.setTextColor(if (isSelected) theme.thinkingSelectedText else theme.thinkingIdleText)
             chipView.background = GradientDrawable().apply {
                 if (isSelected) {
-                    setColor(Color.parseColor("#1E3A5F"))
+                    setColor(theme.thinkingSelectedBg)
                     cornerRadius = dpToPx(12).toFloat()
-                    setStroke(dpToPx(1), Color.parseColor("#38BDF8"))
+                    setStroke(dpToPx(1), theme.thinkingSelectedStroke)
                 } else {
-                    setColor(Color.parseColor("#18181B"))
+                    setColor(theme.thinkingIdleBg)
                     cornerRadius = dpToPx(12).toFloat()
-                    setStroke(dpToPx(1), Color.parseColor("#33FFFFFF"))
+                    setStroke(dpToPx(1), theme.thinkingIdleStroke)
                 }
             }
         }
@@ -2220,16 +2288,16 @@ class FloatingBubbleService : Service() {
 
         fun updateDeferChipStyle(chipView: TextView, active: Boolean) {
             chipView.typeface = if (active) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
-            chipView.setTextColor(if (active) Color.parseColor("#FBBF24") else Color.parseColor("#94A3B8"))
+            chipView.setTextColor(if (active) theme.deferActiveText else theme.thinkingIdleText)
             chipView.background = GradientDrawable().apply {
                 if (active) {
-                    setColor(Color.parseColor("#33220B"))
+                    setColor(theme.deferActiveBg)
                     cornerRadius = dpToPx(12).toFloat()
-                    setStroke(dpToPx(1), Color.parseColor("#F59E0B"))
+                    setStroke(dpToPx(1), theme.deferActiveStroke)
                 } else {
-                    setColor(Color.parseColor("#18181B"))
+                    setColor(theme.thinkingIdleBg)
                     cornerRadius = dpToPx(12).toFloat()
-                    setStroke(dpToPx(1), Color.parseColor("#33FFFFFF"))
+                    setStroke(dpToPx(1), theme.thinkingIdleStroke)
                 }
             }
         }
@@ -2265,9 +2333,9 @@ class FloatingBubbleService : Service() {
             gravity = Gravity.CENTER_VERTICAL
             visibility = View.GONE
             background = GradientDrawable().apply {
-                setColor(Color.parseColor("#261B0A"))
+                setColor(theme.queuedHintBg)
                 cornerRadius = dpToPx(10).toFloat()
-                setStroke(dpToPx(1), Color.parseColor("#66F59E0B"))
+                setStroke(dpToPx(1), theme.queuedHintStroke)
             }
             setPadding(dpToPx(10), dpToPx(4), dpToPx(6), dpToPx(4))
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
@@ -2276,7 +2344,7 @@ class FloatingBubbleService : Service() {
         }
         val queuedHintTv = TextView(this).apply {
             textSize = 11f
-            setTextColor(Color.parseColor("#FBBF24"))
+            setTextColor(theme.deferActiveText)
             maxLines = 1
             ellipsize = android.text.TextUtils.TruncateAt.END
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
@@ -2285,7 +2353,7 @@ class FloatingBubbleService : Service() {
             text = "✕"
             textSize = 12f
             gravity = Gravity.CENTER
-            setTextColor(Color.parseColor("#94A3B8"))
+            setTextColor(theme.textMuted)
             layoutParams = LinearLayout.LayoutParams(dpToPx(26), dpToPx(22))
             isClickable = true
             setOnClickListener {
@@ -2304,7 +2372,7 @@ class FloatingBubbleService : Service() {
                     title = if (isEn) "Queued for Next Shift (${queued.size})" else "Đang đợi ca sau (${queued.size})",
                     message = summaryMsg,
                     confirmText = if (isEn) "Clear All" else "Xoá hết",
-                    confirmColor = Color.parseColor("#FB7185")
+                    confirmColor = theme.rose
                 ) {
                     prefs.clearQueuedPrompts(sid)
                     refreshQueuedHint?.invoke()
@@ -2355,9 +2423,9 @@ class FloatingBubbleService : Service() {
             visibility = View.GONE
             alpha = 0f
             background = GradientDrawable().apply {
-                setColor(Color.parseColor("#E618181B"))
+                setColor(theme.dialogBg)
                 cornerRadius = dpToPx(18).toFloat()
-                setStroke(dpToPx(1), Color.parseColor("#33FFFFFF"))
+                setStroke(dpToPx(1), theme.cardStroke)
             }
             setPadding(dpToPx(10), dpToPx(4), dpToPx(12), dpToPx(4))
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dpToPx(36)).apply {
@@ -2371,7 +2439,7 @@ class FloatingBubbleService : Service() {
 
         val cancelHintTv = TextView(this).apply {
             text = if (isEn) "‹ Slide left to cancel" else "‹ Trượt sang trái để huỷ"
-            setTextColor(Color.parseColor("#94A3B8"))
+            setTextColor(theme.textSecondary)
             textSize = 11f
             gravity = Gravity.CENTER_VERTICAL or Gravity.END
             isSingleLine = true
@@ -2418,13 +2486,13 @@ class FloatingBubbleService : Service() {
 
         val queryEt = SelectionAwareEditText(this).apply {
             hint = if (isCallingAi) (if (isEn) "AI is thinking..." else "AI đang xử lý...") else (if (isEn) "Ask AI or command..." else "Nhập lệnh hoặc câu hỏi...")
-            setHintTextColor(Color.parseColor("#71717A"))
-            setTextColor(Color.WHITE)
+            setHintTextColor(theme.textMuted)
+            setTextColor(theme.textPrimary)
             textSize = 12.5f
             background = GradientDrawable().apply {
-                setColor(Color.parseColor("#18181B"))
+                setColor(theme.inputFieldBg)
                 cornerRadius = dpToPx(18).toFloat()
-                setStroke(dpToPx(1), Color.parseColor("#33FFFFFF"))
+                setStroke(dpToPx(1), theme.inputFieldStroke)
             }
             setPadding(dpToPx(14), dpToPx(8), dpToPx(14), dpToPx(8))
             maxLines = 4
@@ -2435,7 +2503,7 @@ class FloatingBubbleService : Service() {
             gravity = Gravity.CENTER_VERTICAL or Gravity.START
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
             isEnabled = !isCallingAi
-            highlightColor = Color.parseColor("#4D38BDF8")
+            highlightColor = theme.selectionHighlight
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 isForceDarkAllowed = false
             }
@@ -2519,9 +2587,9 @@ class FloatingBubbleService : Service() {
             gravity = Gravity.CENTER_VERTICAL
             minimumHeight = dpToPx(32)
             background = GradientDrawable().apply {
-                setColor(Color.parseColor("#E627272A"))
+                setColor(theme.toolbarBg)
                 cornerRadius = dpToPx(16).toFloat()
-                setStroke(dpToPx(1), Color.parseColor("#33FFFFFF"))
+                setStroke(dpToPx(1), theme.toolbarStroke)
             }
             setPadding(dpToPx(6), 0, dpToPx(6), 0)
             layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
@@ -2531,7 +2599,7 @@ class FloatingBubbleService : Service() {
             return TextView(this).apply {
                 text = "$iconEmoji $title"
                 textSize = 11.5f
-                setTextColor(Color.parseColor("#F4F4F5"))
+                setTextColor(theme.textPrimary)
                 typeface = Typeface.DEFAULT_BOLD
                 gravity = Gravity.CENTER
                 isSingleLine = true
@@ -2549,7 +2617,7 @@ class FloatingBubbleService : Service() {
         fun createPillDivider(): View {
             return View(this).apply {
                 background = GradientDrawable().apply {
-                    setColor(Color.parseColor("#26FFFFFF"))
+                    setColor(theme.toolbarDivider)
                 }
                 layoutParams = LinearLayout.LayoutParams(dpToPx(1), dpToPx(14)).apply {
                     setMargins(dpToPx(2), 0, dpToPx(2), 0)
@@ -2670,6 +2738,7 @@ class FloatingBubbleService : Service() {
         fun updateSendBtnState(hasText: Boolean) {
             val btn = sendBtnRef ?: return
             if (isRecordingVoice) return
+            ensureSendBtnDrawables(theme)
             btn.isClickable = true
             val targetState = when {
                 isCallingAi -> SendBtnState.CALLING_AI
@@ -2686,31 +2755,31 @@ class FloatingBubbleService : Service() {
             when (targetState) {
                 SendBtnState.CALLING_AI -> {
                     btn.text = "■"
-                    btn.setTextColor(Color.parseColor("#FB7185"))
+                    btn.setTextColor(theme.stopBtnText)
                     btn.background = sendBtnBgCallingAi
                     btn.contentDescription = if (isEn) "Stop" else "Dừng"
                 }
                 SendBtnState.DEFER_HAS_TEXT -> {
                     btn.text = "⏳"
-                    btn.setTextColor(Color.parseColor("#0F172A"))
+                    btn.setTextColor(theme.onPrimary)
                     btn.background = sendBtnBgDeferActive
                     btn.contentDescription = if (isEn) "Queue for next shift" else "Gửi đợi ca sau"
                 }
                 SendBtnState.DEFER_EMPTY -> {
                     btn.text = "⏳"
-                    btn.setTextColor(Color.parseColor("#FBBF24"))
+                    btn.setTextColor(theme.deferActiveText)
                     btn.background = sendBtnBgDeferIdle
                     btn.contentDescription = if (isEn) "Queue for next shift" else "Gửi đợi ca sau"
                 }
                 SendBtnState.HAS_TEXT -> {
                     btn.text = if (isEn) "Send" else "Gửi"
-                    btn.setTextColor(Color.parseColor("#0F172A"))
+                    btn.setTextColor(theme.onPrimary)
                     btn.background = sendBtnBgActive
                     btn.contentDescription = btn.text
                 }
                 SendBtnState.EMPTY -> {
                     btn.text = if (isEn) "Send" else "Gửi"
-                    btn.setTextColor(Color.parseColor("#94A3B8"))
+                    btn.setTextColor(theme.sendIdleText)
                     btn.background = sendBtnBgInactive
                     btn.contentDescription = btn.text
                 }
@@ -2735,14 +2804,14 @@ class FloatingBubbleService : Service() {
 
         val sendBtn = TextView(this).apply {
             text = if (isCallingAi) "■" else (if (isEn) "Send" else "Gửi")
-            setTextColor(if (isCallingAi) Color.parseColor("#FB7185") else Color.parseColor("#94A3B8"))
+            setTextColor(if (isCallingAi) theme.stopBtnText else theme.sendIdleText)
             textSize = 12f
             gravity = Gravity.CENTER
             typeface = Typeface.DEFAULT_BOLD
             background = GradientDrawable().apply {
-                setColor(Color.parseColor("#27272A"))
+                setColor(theme.sendIdleBg)
                 cornerRadius = dpToPx(18).toFloat()
-                setStroke(dpToPx(1), Color.parseColor("#33FFFFFF"))
+                setStroke(dpToPx(1), theme.sendIdleStroke)
             }
             layoutParams = LinearLayout.LayoutParams(dpToPx(56), dpToPx(36)).apply {
                 leftMargin = dpToPx(8)
@@ -2779,7 +2848,7 @@ class FloatingBubbleService : Service() {
                 targetSec1Box.visibility = View.VISIBLE
                 targetNotesContainer.removeAllViews()
                 targetAdviceTv.setOnClickListener(null)
-                targetAdviceTv.setTextColor(Color.WHITE)
+                targetAdviceTv.setTextColor(theme.textPrimary)
                 targetAdviceTv.isClickable = false
                 targetAdviceTv.text = if (isEn) "⏳ Connecting to AI..." else "⏳ Đang kết nối AI..."
                 startTextShimmer(targetAdviceTv)
@@ -2947,7 +3016,7 @@ class FloatingBubbleService : Service() {
                                 modelTv.text = latestModelInfo
 
                                 targetAdviceTv.setOnClickListener(null)
-                                targetAdviceTv.setTextColor(Color.WHITE)
+                                targetAdviceTv.setTextColor(theme.textPrimary)
                                 targetAdviceTv.text = if (cleanAdvice.isNotBlank()) cleanAdvice else parsed.conciseAdvice.ifBlank { cleanSummary }
 
                                 dialogRenderer.renderLocalNoteCardsInBubble(targetNotesContainer, shownCards)
@@ -2978,7 +3047,7 @@ class FloatingBubbleService : Service() {
                                 }
                                 targetAdviceTv.setOnClickListener(null)
                                 targetAdviceTv.text = stoppedText
-                                targetAdviceTv.setTextColor(Color.WHITE)
+                                targetAdviceTv.setTextColor(theme.textPrimary)
                                 targetAdviceTv.isClickable = true
                                 activeChatAnswer = stoppedText
                                 hasPendingAiErrorInShell = false
@@ -3011,6 +3080,10 @@ class FloatingBubbleService : Service() {
                         updateSendBtnState(queryEt.text?.isNotBlank() == true)
                         updateThinkingChipsVisibility?.invoke(false)
                         activeStreamingJob = null
+                        if (pendingThemeShellRebuild && !isRecordingVoice) {
+                            pendingThemeShellRebuild = false
+                            rebuildCardShellForThemeChange()
+                        }
                     }
                 }
             }
@@ -3078,6 +3151,10 @@ class FloatingBubbleService : Service() {
             isSlideCancelled = false
             hasCrossedThreshold = false
             isSlopExceeded = false
+            if (pendingThemeShellRebuild && !isCallingAi) {
+                pendingThemeShellRebuild = false
+                rebuildCardShellForThemeChange()
+            }
         }
 
         cancelActiveVoiceSession = {
@@ -3139,7 +3216,7 @@ class FloatingBubbleService : Service() {
                                 title = if (isEn) "Microphone Permission Required" else "Cần quyền Micro",
                                 message = if (isEn) "To recognize voice and auto-fill prompts, AItu requires Microphone permission. Please grant it in Settings." else "Để nhận diện giọng nói tiếng Việt và tự động điền câu lệnh, AItu cần quyền Microphone. Vui lòng cấp quyền trong Cài đặt.",
                                 confirmText = if (isEn) "Open Settings" else "Mở Cài đặt",
-                                confirmColor = Color.parseColor("#38BDF8")
+                                confirmColor = theme.primary
                             ) {
                                 try {
                                     val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
@@ -3172,17 +3249,17 @@ class FloatingBubbleService : Service() {
                         val micDrawable = ContextCompat.getDrawable(this@FloatingBubbleService, R.drawable.ic_mic)?.mutate()?.apply {
                             val size = dpToPx(18)
                             setBounds(0, 0, size, size)
-                            setTint(Color.parseColor("#FFFFFF"))
+                            setTint(theme.onPrimary)
                         }
                         val pad = (sendBtn.width - dpToPx(18)) / 2
                         val horizontalPadding = if (pad > 0) pad else dpToPx(19)
                         sendBtn.setPadding(horizontalPadding, 0, 0, 0)
                         sendBtn.setCompoundDrawables(micDrawable, null, null, null)
-                        sendBtn.setTextColor(Color.WHITE)
+                        sendBtn.setTextColor(theme.onPrimary)
                         sendBtn.background = GradientDrawable().apply {
-                            setColor(Color.parseColor("#1E3A5F"))
+                            setColor(theme.primary)
                             cornerRadius = dpToPx(18).toFloat()
-                            setStroke(dpToPx(1), Color.parseColor("#38BDF8"))
+                            setStroke(dpToPx(1), theme.accent)
                         }
                         sendBtn.animate().scaleX(1.08f).scaleY(1.08f).setDuration(120L).start()
 
@@ -3203,7 +3280,7 @@ class FloatingBubbleService : Service() {
                         soundVisualizerView.startVisualizer()
                         soundVisualizerView.setCancelProgress(0f)
                         cancelHintTv.text = if (isEn) "‹ Slide left to cancel" else "‹ Trượt sang trái để huỷ"
-                        cancelHintTv.setTextColor(Color.parseColor("#94A3B8"))
+                        cancelHintTv.setTextColor(theme.textSecondary)
 
                         try {
                             activeSpeechRecognizer?.cancel()
@@ -3320,13 +3397,13 @@ class FloatingBubbleService : Service() {
                             sendBtn.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
                             voiceVisualizerBubble.animate().scaleX(1.08f).scaleY(1.08f).setDuration(120L).start()
                             cancelHintTv.text = if (isEn) "✕ Release to cancel" else "✕ Thả để hủy"
-                            cancelHintTv.setTextColor(Color.parseColor("#F87171"))
+                            cancelHintTv.setTextColor(theme.rose)
                         } else if (FloatingBubbleVoiceHelper.didRevertFromCancel(hasCrossedThreshold, isExceeded)) {
                             hasCrossedThreshold = false
                             isSlideCancelled = false
                             voiceVisualizerBubble.animate().scaleX(1.0f).scaleY(1.0f).setDuration(120L).start()
                             cancelHintTv.text = if (isEn) "‹ Slide left to cancel" else "‹ Trượt sang trái để huỷ"
-                            cancelHintTv.setTextColor(Color.parseColor("#94A3B8"))
+                            cancelHintTv.setTextColor(theme.textSecondary)
                         }
                     }
                     true
@@ -3706,7 +3783,7 @@ class FloatingBubbleService : Service() {
         title: String,
         message: String,
         confirmText: String,
-        confirmColor: Int = Color.WHITE,
+        confirmColor: Int = resolveBubbleThemeColors(this).primary,
         onConfirm: () -> Unit
     ) {
         dialogRenderer.showFloatingConfirmationDialog(
@@ -3827,6 +3904,8 @@ class FloatingBubbleService : Service() {
         renderSessionChips(shell.sessionsLayout, shell.addSessionBtn, root)
         shell.modelTv.text = if (latestModelInfo.isNotBlank()) latestModelInfo else "Trợ lý AI điều phối thông minh"
 
+        val theme = resolveBubbleThemeColors(this)
+        ensureSendBtnDrawables(theme)
         if (isCallingAi) {
             shell.sec1Box.visibility = View.VISIBLE
             shell.queryEt.isEnabled = false
@@ -3835,7 +3914,7 @@ class FloatingBubbleService : Service() {
             shell.sendBtn.setPadding(0, 0, 0, 0)
             shell.sendBtn.setCompoundDrawables(null, null, null, null)
             shell.sendBtn.text = "■"
-            shell.sendBtn.setTextColor(Color.parseColor("#FB7185"))
+            shell.sendBtn.setTextColor(theme.stopBtnText)
             shell.sendBtn.background = sendBtnBgCallingAi
             shell.sendBtn.isClickable = true
             val curAdvice = shell.adviceTv.text?.toString().orEmpty()
@@ -3867,26 +3946,26 @@ class FloatingBubbleService : Service() {
             when (targetBtnState) {
                 SendBtnState.DEFER_HAS_TEXT -> {
                     shell.sendBtn.text = "⏳"
-                    shell.sendBtn.setTextColor(Color.parseColor("#0F172A"))
+                    shell.sendBtn.setTextColor(theme.onPrimary)
                     shell.sendBtn.background = sendBtnBgDeferActive
                     shell.sendBtn.contentDescription = if (isEn) "Queue for next shift" else "Gửi đợi ca sau"
                 }
                 SendBtnState.DEFER_EMPTY -> {
                     shell.sendBtn.text = "⏳"
-                    shell.sendBtn.setTextColor(Color.parseColor("#FBBF24"))
+                    shell.sendBtn.setTextColor(theme.deferActiveText)
                     shell.sendBtn.background = sendBtnBgDeferIdle
                     shell.sendBtn.contentDescription = if (isEn) "Queue for next shift" else "Gửi đợi ca sau"
                 }
                 SendBtnState.HAS_TEXT -> {
                     shell.sendBtn.text = if (isEn) "Send" else "Gửi"
-                    shell.sendBtn.setTextColor(Color.parseColor("#0F172A"))
+                    shell.sendBtn.setTextColor(theme.onPrimary)
                     shell.sendBtn.background = sendBtnBgActive
                     shell.sendBtn.contentDescription = shell.sendBtn.text
                 }
                 SendBtnState.EMPTY,
                 SendBtnState.CALLING_AI -> {
                     shell.sendBtn.text = if (isEn) "Send" else "Gửi"
-                    shell.sendBtn.setTextColor(Color.parseColor("#94A3B8"))
+                    shell.sendBtn.setTextColor(theme.sendIdleText)
                     shell.sendBtn.background = sendBtnBgInactive
                     shell.sendBtn.contentDescription = shell.sendBtn.text
                 }
@@ -3899,7 +3978,7 @@ class FloatingBubbleService : Service() {
             } else {
                 shell.notesContainer.removeAllViews()
                 shell.adviceTv.setOnClickListener(null)
-                shell.adviceTv.setTextColor(Color.WHITE)
+                shell.adviceTv.setTextColor(theme.textPrimary)
                 val cachedChatAnswer = activeChatAnswer
                 if (!cachedChatAnswer.isNullOrBlank()) {
                     shell.adviceTv.text = cachedChatAnswer

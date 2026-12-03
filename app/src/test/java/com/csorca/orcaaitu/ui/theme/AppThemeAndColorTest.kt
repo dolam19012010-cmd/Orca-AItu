@@ -2,6 +2,7 @@ package com.csorca.orcaaitu.ui.theme
 
 import androidx.compose.ui.graphics.Color
 import com.csorca.orcaaitu.ui.wallpaper.WallpaperColorExtractor
+import com.csorca.orcaaitu.ui.wallpaper.WallpaperMode
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
@@ -20,7 +21,7 @@ class AppThemeAndColorTest {
     }
 
     @Test
-    fun `resolveAituPalette configures distinct visual traits per preset`() {
+    fun `resolveAituPalette configures monochrome white-black swiss preset without crimson or serif`() {
         val obsidian = resolveAituPalette(AppThemePreset.OBSIDIAN, useCustomWallpaper = false)
         assertFalse(obsidian.isLight)
         assertFalse(obsidian.isCustomWallpaper)
@@ -28,11 +29,14 @@ class AppThemeAndColorTest {
         assertTrue(obsidian.iconSharpCorners)
         assertFalse(obsidian.useSerifHeaders)
 
-        val swiss = resolveAituPalette(AppThemePreset.SWISS_PAPER, useCustomWallpaper = false)
-        assertTrue(swiss.isLight)
-        assertFalse(swiss.useSliderSettingsIcon)
-        assertTrue(swiss.useSerifHeaders)
-        assertNotEquals(swiss.dockIconActive, swiss.dockIconMuted)
+        val monoWhite = resolveAituPalette(AppThemePreset.SWISS_PAPER, useCustomWallpaper = false)
+        assertTrue(monoWhite.isLight)
+        assertTrue(monoWhite.useSliderSettingsIcon)
+        assertFalse(monoWhite.useSerifHeaders)
+        assertEquals(Color(0xFF18181B), monoWhite.primary)
+        assertEquals(Color(0xFF18181B), monoWhite.accent)
+        assertNotEquals(Color(0xFFE11D48), monoWhite.primary)
+        assertNotEquals(monoWhite.dockIconActive, monoWhite.dockIconMuted)
 
         val sakura = resolveAituPalette(AppThemePreset.SAKURA_BLUSH, useCustomWallpaper = false)
         assertTrue(sakura.isLight)
@@ -42,12 +46,52 @@ class AppThemeAndColorTest {
     }
 
     @Test
-    fun `resolveAituPalette enables liquid glass dark smoked surfaces when custom wallpaper is active`() {
-        val customFromSakura = resolveAituPalette(AppThemePreset.SAKURA_BLUSH, useCustomWallpaper = true)
-        assertTrue(customFromSakura.isCustomWallpaper)
-        assertFalse(customFromSakura.isLight)
-        assertEquals(AppThemePreset.SAKURA_BLUSH, customFromSakura.preset)
-        assertFalse(customFromSakura.useSliderSettingsIcon)
+    fun `resolveAituPalette restores translucent liquid glass alphas when custom wallpaper is active`() {
+        val custom = resolveAituPalette(AppThemePreset.SAKURA_BLUSH, useCustomWallpaper = true)
+        assertTrue(custom.isCustomWallpaper)
+        assertFalse(custom.isLight)
+        assertEquals(AppThemePreset.SAKURA_BLUSH, custom.preset)
+        assertFalse(custom.useSliderSettingsIcon)
+        assertTrue("Expected translucent glassSurface alpha <= 0.25f", custom.glassSurface.alpha <= 0.25f)
+        assertTrue("Expected translucent glassSurfaceCard alpha <= 0.25f", custom.glassSurfaceCard.alpha <= 0.25f)
+        assertTrue("Expected translucent glassSurfaceInner alpha <= 0.25f", custom.glassSurfaceInner.alpha <= 0.25f)
+        assertTrue("Expected translucent dockBackground alpha <= 0.35f", custom.dockBackground.alpha <= 0.35f)
+    }
+
+    @Test
+    fun `computeAdaptiveScrimAlphas keeps dark photos clear and scales up scrim on bright photos`() {
+        val (darkTop, darkBottom) = WallpaperColorExtractor.computeAdaptiveScrimAlphas(0xFF111827.toInt(), WallpaperMode.CLEAR)
+        val (whiteTop, whiteBottom) = WallpaperColorExtractor.computeAdaptiveScrimAlphas(0xFFFFFFFF.toInt(), WallpaperMode.CLEAR)
+        assertTrue("Dark photo clear scrim should be light ($darkTop)", darkTop <= 0.17f)
+        assertTrue("Dark photo clear bottom scrim should be light ($darkBottom)", darkBottom <= 0.25f)
+        assertTrue("White photo scrim should be stronger than dark photo", whiteTop > darkTop + 0.10f)
+        assertTrue("White photo bottom scrim should stay under 0.50f", whiteBottom < 0.50f)
+
+        val (blurTop, blurBottom) = WallpaperColorExtractor.computeAdaptiveScrimAlphas(0xFF1E293B.toInt(), WallpaperMode.BLURRED)
+        assertTrue(blurTop >= darkTop)
+        assertTrue(blurBottom >= darkBottom)
+    }
+
+    @Test
+    fun `resolveBubbleThemeColors maps high-contrast colors across dark, light, and custom wallpaper modes`() {
+        val obsidian = resolveBubbleThemeColors(AppThemePreset.OBSIDIAN, useCustomWallpaper = false)
+        assertFalse(obsidian.isLight)
+        assertNotEquals(obsidian.textPrimary, obsidian.cardBg)
+
+        val monoWhite = resolveBubbleThemeColors(AppThemePreset.SWISS_PAPER, useCustomWallpaper = false)
+        assertTrue(monoWhite.isLight)
+        assertEquals(0xFFFFFFFF.toInt(), monoWhite.cardBg)
+        assertEquals(0xFF09090B.toInt(), monoWhite.textPrimary)
+        assertEquals(0xFF18181B.toInt(), monoWhite.primary)
+
+        val sakura = resolveBubbleThemeColors(AppThemePreset.SAKURA_BLUSH, useCustomWallpaper = false)
+        assertTrue(sakura.isLight)
+        assertEquals(0xFF27131D.toInt(), sakura.textPrimary)
+
+        val glass = resolveBubbleThemeColors(AppThemePreset.OBSIDIAN, useCustomWallpaper = true, wallpaperAvgColor = 0xFF223344.toInt())
+        assertTrue(glass.isCustomWallpaper)
+        assertFalse(glass.isLight)
+        assertEquals(0xFFFFFFFF.toInt(), glass.textPrimary)
     }
 
     @Test
@@ -64,7 +108,6 @@ class AppThemeAndColorTest {
         val transparentGreen = 0x0500FF00
         val avg = WallpaperColorExtractor.computeAverageArgb(intArrayOf(red, blue, transparentGreen))
 
-        // Mean of (255,0,0) and (0,0,255) = (127, 0, 127)
         assertEquals(0xFF, (avg ushr 24) and 0xFF)
         assertEquals(127, (avg ushr 16) and 0xFF)
         assertEquals(0, (avg ushr 8) and 0xFF)

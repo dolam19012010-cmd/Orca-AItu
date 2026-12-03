@@ -22,6 +22,7 @@ import com.csorca.orcaaitu.data.preferences.UserPreferences
 import com.csorca.orcaaitu.domain.alarm.AlarmCascadeMode
 import com.csorca.orcaaitu.domain.alarm.SystemAlarmHelper
 import com.csorca.orcaaitu.domain.filter.TaskItem
+import com.csorca.orcaaitu.ui.theme.resolveBubbleThemeColors
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
@@ -49,10 +50,11 @@ class BubbleDialogRenderer(
     fun renderLocalNoteCardsInBubble(container: LinearLayout?, notes: List<SharedNoteEntity>) {
         if (container == null || notes.isEmpty()) return
         container.removeAllViews()
+        val theme = resolveBubbleThemeColors(context)
 
         val labelTv = TextView(context).apply {
             text = "📌 Ghi chú trích xuất từ máy:"
-            setTextColor(Color.parseColor("#38BDF8"))
+            setTextColor(theme.accent)
             textSize = 11.5f
             typeface = Typeface.DEFAULT_BOLD
             setPadding(0, dpToPx(8), 0, dpToPx(4))
@@ -65,9 +67,9 @@ class BubbleDialogRenderer(
             val card = LinearLayout(context).apply {
                 orientation = LinearLayout.VERTICAL
                 background = GradientDrawable().apply {
-                    setColor(Color.parseColor("#27272A"))
+                    setColor(theme.innerCardBg)
                     cornerRadius = dpToPx(8).toFloat()
-                    setStroke(dpToPx(1), if (note.isPrivate) Color.parseColor("#38BDF8") else Color.parseColor("#3F3F46"))
+                    setStroke(dpToPx(1), if (note.isPrivate) theme.accent else theme.innerCardStroke)
                 }
                 setPadding(dpToPx(10), dpToPx(8), dpToPx(10), dpToPx(8))
                 layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
@@ -89,7 +91,7 @@ class BubbleDialogRenderer(
 
             val titleTv = TextView(context).apply {
                 text = note.title
-                setTextColor(Color.WHITE)
+                setTextColor(theme.textPrimary)
                 textSize = 12f
                 typeface = Typeface.DEFAULT_BOLD
                 layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
@@ -99,12 +101,12 @@ class BubbleDialogRenderer(
             if (note.isPrivate) {
                 val privateBadge = TextView(context).apply {
                     text = "Riêng tư"
-                    setTextColor(Color.parseColor("#38BDF8"))
+                    setTextColor(theme.accent)
                     textSize = 10f
                     background = GradientDrawable().apply {
-                        setColor(Color.parseColor("#1E293B"))
+                        setColor(theme.alarmIdleBg)
                         cornerRadius = dpToPx(4).toFloat()
-                        setStroke(dpToPx(1), Color.parseColor("#38BDF8"))
+                        setStroke(dpToPx(1), theme.accent)
                     }
                     setPadding(dpToPx(5), dpToPx(1), dpToPx(5), dpToPx(1))
                 }
@@ -117,7 +119,7 @@ class BubbleDialogRenderer(
             if (note.content.isNotBlank()) {
                 val contentTv = TextView(context).apply {
                     text = note.content
-                    setTextColor(Color.parseColor("#E4E4E7"))
+                    setTextColor(theme.textSecondary)
                     textSize = 11.5f
                     setLineSpacing(dpToPx(1).toFloat(), 1.15f)
                     setPadding(0, dpToPx(4), 0, dpToPx(4))
@@ -130,7 +132,7 @@ class BubbleDialogRenderer(
             if (timeStr.isNotBlank()) {
                 val timeTv = TextView(context).apply {
                     text = "Cập nhật: $timeStr"
-                    setTextColor(Color.parseColor("#94A3B8"))
+                    setTextColor(theme.textMuted)
                     textSize = 10f
                 }
                 card.addView(timeTv)
@@ -147,7 +149,7 @@ class BubbleDialogRenderer(
         title: String,
         message: String,
         confirmText: String = "Xác nhận",
-        confirmColor: Int = Color.WHITE,
+        confirmColor: Int? = null,
         cancelText: String = "Hủy bỏ",
         onCancel: (() -> Unit)? = null,
         onConfirm: () -> Unit
@@ -155,13 +157,24 @@ class BubbleDialogRenderer(
         val root = rootViewProvider() ?: return
         if (root.findViewWithTag<View>("CONFIRM_MODAL_SCRIM") != null) return
 
+        val theme = resolveBubbleThemeColors(context)
+        val resolvedConfirmColor = confirmColor ?: theme.primary
+        val confirmLuminance = Color.red(resolvedConfirmColor) * 0.299 +
+            Color.green(resolvedConfirmColor) * 0.587 +
+            Color.blue(resolvedConfirmColor) * 0.114
+        val resolvedConfirmTextColor = when {
+            resolvedConfirmColor == theme.primary -> theme.onPrimary
+            confirmLuminance > 165.0 -> Color.BLACK
+            else -> Color.WHITE
+        }
+
         val dm = context.resources.displayMetrics
         val dialogWidth = (dm.widthPixels * 0.86f).toInt().coerceAtMost(dpToPx(380))
 
         val modalScrim = FrameLayout(context).apply {
             tag = "CONFIRM_MODAL_SCRIM"
             layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
-            setBackgroundColor(Color.parseColor("#80000000"))
+            setBackgroundColor(theme.dialogBackdrop)
             elevation = dpToPx(100).toFloat()
             translationZ = dpToPx(100).toFloat()
             isClickable = true
@@ -176,16 +189,16 @@ class BubbleDialogRenderer(
             elevation = dpToPx(110).toFloat()
             translationZ = dpToPx(110).toFloat()
             background = GradientDrawable().apply {
-                setColor(Color.parseColor("#F5141418"))
+                setColor(theme.dialogBg)
                 cornerRadius = dpToPx(16).toFloat()
-                setStroke(dpToPx(1), Color.parseColor("#33FFFFFF"))
+                setStroke(dpToPx(1), theme.dialogStroke)
             }
             setPadding(dpToPx(18), dpToPx(18), dpToPx(18), dpToPx(18))
         }
 
         val titleTv = TextView(context).apply {
             text = title
-            setTextColor(Color.WHITE)
+            setTextColor(theme.textPrimary)
             textSize = 15f
             typeface = Typeface.DEFAULT_BOLD
         }
@@ -193,7 +206,7 @@ class BubbleDialogRenderer(
 
         val msgTv = TextView(context).apply {
             text = message
-            setTextColor(Color.parseColor("#94A3B8"))
+            setTextColor(theme.textSecondary)
             textSize = 12.5f
             setLineSpacing(dpToPx(2).toFloat(), 1.15f)
             setPadding(0, dpToPx(8), 0, dpToPx(16))
@@ -207,7 +220,7 @@ class BubbleDialogRenderer(
 
         val cancelBtn = TextView(context).apply {
             text = cancelText
-            setTextColor(Color.parseColor("#94A3B8"))
+            setTextColor(theme.textSecondary)
             textSize = 13f
             setPadding(dpToPx(14), dpToPx(8), dpToPx(14), dpToPx(8))
             isClickable = true
@@ -220,11 +233,11 @@ class BubbleDialogRenderer(
 
         val confirmBtn = TextView(context).apply {
             text = confirmText
-            setTextColor(if (confirmColor == Color.WHITE) Color.BLACK else Color.WHITE)
+            setTextColor(resolvedConfirmTextColor)
             textSize = 13f
             typeface = Typeface.DEFAULT_BOLD
             background = GradientDrawable().apply {
-                setColor(confirmColor)
+                setColor(resolvedConfirmColor)
                 cornerRadius = dpToPx(8).toFloat()
             }
             setPadding(dpToPx(16), dpToPx(8), dpToPx(16), dpToPx(8))
@@ -286,10 +299,12 @@ class BubbleDialogRenderer(
         var cascadeIntervalMinutes = existingAlarm?.intervalMinutes?.coerceIn(5, 60) ?: 15
         var isAlarmEnabled = existingAlarm?.status == SmartAlarmStatus.ACTIVE
 
+        val theme = resolveBubbleThemeColors(context)
+
         val modalScrim = FrameLayout(context).apply {
             tag = "TASK_CONFIG_SCRIM"
             layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
-            setBackgroundColor(Color.parseColor("#99000000"))
+            setBackgroundColor(theme.dialogBackdrop)
             elevation = dpToPx(100).toFloat()
             translationZ = dpToPx(100).toFloat()
             isClickable = true
@@ -304,9 +319,9 @@ class BubbleDialogRenderer(
             elevation = dpToPx(110).toFloat()
             translationZ = dpToPx(110).toFloat()
             background = GradientDrawable().apply {
-                setColor(Color.parseColor("#F5141418"))
+                setColor(theme.dialogBg)
                 cornerRadius = dpToPx(20).toFloat()
-                setStroke(dpToPx(1), Color.parseColor("#33FFFFFF"))
+                setStroke(dpToPx(1), theme.dialogStroke)
             }
             setPadding(dpToPx(16), dpToPx(16), dpToPx(16), dpToPx(16))
             isClickable = true
@@ -329,13 +344,13 @@ class BubbleDialogRenderer(
         }
         val headerTitle = TextView(context).apply {
             text = "Cấu Hình Nhiệm Vụ"
-            setTextColor(Color.WHITE)
+            setTextColor(theme.textPrimary)
             textSize = 14f
             typeface = Typeface.DEFAULT_BOLD
         }
         val headerSub = TextView(context).apply {
             text = cleanTitle
-            setTextColor(Color.parseColor("#94A3B8"))
+            setTextColor(theme.textSecondary)
             textSize = 11.5f
             maxLines = 1
             ellipsize = android.text.TextUtils.TruncateAt.END
@@ -366,9 +381,9 @@ class BubbleDialogRenderer(
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             background = GradientDrawable().apply {
-                setColor(if (isPinned) Color.parseColor("#1AF59E0B") else Color.parseColor("#1A1E293B"))
+                setColor(if (isPinned) theme.pinPillBg else theme.innerCardBg)
                 cornerRadius = dpToPx(8).toFloat()
-                setStroke(dpToPx(1), if (isPinned) Color.parseColor("#33F59E0B") else Color.parseColor("#334155"))
+                setStroke(dpToPx(1), if (isPinned) theme.taskRowStrokePinned else theme.innerCardStroke)
             }
             setPadding(dpToPx(10), dpToPx(8), dpToPx(10), dpToPx(8))
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
@@ -388,18 +403,18 @@ class BubbleDialogRenderer(
         }
         val pinLabelMain = TextView(context).apply {
             text = "Ghim lên đầu danh sách"
-            setTextColor(Color.WHITE)
+            setTextColor(theme.textPrimary)
             textSize = 12.5f
             typeface = Typeface.DEFAULT_BOLD
         }
         val pinLabelSub = TextView(context).apply {
             text = if (isPinned) "Luôn hiển thị ở vị trí ưu tiên trên bảng nhiệm vụ" else "Không ghim ưu tiên"
-            setTextColor(Color.parseColor("#94A3B8"))
+            setTextColor(theme.textSecondary)
             textSize = 10.5f
         }
         val pinCheckTv = TextView(context).apply {
             text = if (isPinned) "☑" else "☐"
-            setTextColor(if (isPinned) Color.parseColor("#F59E0B") else Color.parseColor("#94A3B8"))
+            setTextColor(if (isPinned) theme.pinPillText else theme.textMuted)
             textSize = 18f
         }
         pinLabelCol.addView(pinLabelMain)
@@ -412,11 +427,11 @@ class BubbleDialogRenderer(
             isPinned = !isPinned
             pinIconTv.text = if (isPinned) "📌" else "📍"
             pinCheckTv.text = if (isPinned) "☑" else "☐"
-            pinCheckTv.setTextColor(if (isPinned) Color.parseColor("#F59E0B") else Color.parseColor("#94A3B8"))
+            pinCheckTv.setTextColor(if (isPinned) theme.pinPillText else theme.textMuted)
             pinLabelSub.text = if (isPinned) "Luôn hiển thị ở vị trí ưu tiên trên bảng nhiệm vụ" else "Không ghim ưu tiên"
             (togglePinRow.background as? GradientDrawable)?.apply {
-                setColor(if (isPinned) Color.parseColor("#1AF59E0B") else Color.parseColor("#1A1E293B"))
-                setStroke(dpToPx(1), if (isPinned) Color.parseColor("#33F59E0B") else Color.parseColor("#334155"))
+                setColor(if (isPinned) theme.pinPillBg else theme.innerCardBg)
+                setStroke(dpToPx(1), if (isPinned) theme.taskRowStrokePinned else theme.innerCardStroke)
             }
         }
         bodyLayout.addView(togglePinRow)
@@ -426,9 +441,9 @@ class BubbleDialogRenderer(
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             background = GradientDrawable().apply {
-                setColor(Color.parseColor("#1A38BDF8"))
+                setColor(theme.alarmIdleBg)
                 cornerRadius = dpToPx(8).toFloat()
-                setStroke(dpToPx(1), Color.parseColor("#3338BDF8"))
+                setStroke(dpToPx(1), theme.alarmIdleStroke)
             }
             setPadding(dpToPx(10), dpToPx(8), dpToPx(10), dpToPx(8))
             isClickable = true
@@ -436,7 +451,7 @@ class BubbleDialogRenderer(
 
         val checkTv = TextView(context).apply {
             text = if (isAlarmEnabled) "☑" else "☐"
-            setTextColor(if (isAlarmEnabled) Color.parseColor("#38BDF8") else Color.parseColor("#94A3B8"))
+            setTextColor(if (isAlarmEnabled) theme.accent else theme.textMuted)
             textSize = 18f
             setPadding(0, 0, dpToPx(8), 0)
         }
@@ -446,13 +461,13 @@ class BubbleDialogRenderer(
         }
         val labelMain = TextView(context).apply {
             text = "Đặt báo thức nhắc nhở"
-            setTextColor(Color.WHITE)
+            setTextColor(theme.textPrimary)
             textSize = 12.5f
             typeface = Typeface.DEFAULT_BOLD
         }
         val labelSub = TextView(context).apply {
             text = if (isAlarmEnabled) "Bật chuông báo hệ thống khi đến hạn" else "Không đặt chuông báo cho việc này"
-            setTextColor(Color.parseColor("#94A3B8"))
+            setTextColor(theme.textSecondary)
             textSize = 10.5f
         }
         labelCol.addView(labelMain)
@@ -473,8 +488,9 @@ class BubbleDialogRenderer(
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
             background = GradientDrawable().apply {
-                setColor(Color.parseColor("#1F1E293B"))
+                setColor(theme.innerCardBg)
                 cornerRadius = dpToPx(10).toFloat()
+                setStroke(dpToPx(1), theme.innerCardStroke)
             }
             setPadding(0, dpToPx(8), 0, dpToPx(8))
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
@@ -483,13 +499,13 @@ class BubbleDialogRenderer(
         }
         val timeTv = TextView(context).apply {
             text = String.format(Locale.getDefault(), "%02d:%02d", hour, minute)
-            setTextColor(Color.parseColor("#38BDF8"))
+            setTextColor(theme.accent)
             textSize = 28f
             typeface = Typeface.DEFAULT_BOLD
         }
         val dateSubTv = TextView(context).apply {
             text = "📅 ${parsedDateTime?.dateLabel ?: "Hôm nay"} • ${if (task.deadline.isNotBlank()) task.deadline else "Gợi ý tự động"}"
-            setTextColor(Color.parseColor("#94A3B8"))
+            setTextColor(theme.textSecondary)
             textSize = 10f
         }
         timeDisplayBox.addView(timeTv)
@@ -514,14 +530,14 @@ class BubbleDialogRenderer(
         listOf(-15, -5, 5, 15).forEach { delta ->
             val deltaBtn = TextView(context).apply {
                 text = if (delta > 0) "+${delta}p" else "${delta}p"
-                setTextColor(Color.WHITE)
+                setTextColor(theme.textPrimary)
                 textSize = 11f
                 typeface = Typeface.DEFAULT_BOLD
                 gravity = Gravity.CENTER
                 background = GradientDrawable().apply {
-                    setColor(Color.parseColor("#26334155"))
+                    setColor(theme.innerCardBg)
                     cornerRadius = dpToPx(6).toFloat()
-                    setStroke(dpToPx(1), Color.parseColor("#475569"))
+                    setStroke(dpToPx(1), theme.innerCardStroke)
                 }
                 setPadding(0, dpToPx(6), 0, dpToPx(6))
                 layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
@@ -542,7 +558,7 @@ class BubbleDialogRenderer(
         // Cascade mode selector
         val cascadeLabel = TextView(context).apply {
             text = "CHẾ ĐỘ CHUÔNG BÁO LIÊN TIẾP:"
-            setTextColor(Color.parseColor("#10B981"))
+            setTextColor(theme.emerald)
             textSize = 10f
             typeface = Typeface.DEFAULT_BOLD
             setPadding(0, 0, 0, dpToPx(4))
@@ -560,14 +576,14 @@ class BubbleDialogRenderer(
         AlarmCascadeMode.entries.forEach { mode ->
             val modeBtn = TextView(context).apply {
                 text = mode.code
-                setTextColor(if (mode == cascadeMode) Color.parseColor("#38BDF8") else Color.parseColor("#94A3B8"))
+                setTextColor(if (mode == cascadeMode) theme.thinkingSelectedText else theme.thinkingIdleText)
                 textSize = 12f
                 typeface = Typeface.DEFAULT_BOLD
                 gravity = Gravity.CENTER
                 background = GradientDrawable().apply {
-                    setColor(if (mode == cascadeMode) Color.parseColor("#260284C7") else Color.parseColor("#1A1E293B"))
+                    setColor(if (mode == cascadeMode) theme.thinkingSelectedBg else theme.thinkingIdleBg)
                     cornerRadius = dpToPx(6).toFloat()
-                    setStroke(dpToPx(1), if (mode == cascadeMode) Color.parseColor("#38BDF8") else Color.parseColor("#334155"))
+                    setStroke(dpToPx(1), if (mode == cascadeMode) theme.thinkingSelectedStroke else theme.thinkingIdleStroke)
                 }
                 setPadding(dpToPx(4), dpToPx(8), dpToPx(4), dpToPx(8))
                 layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
@@ -579,10 +595,10 @@ class BubbleDialogRenderer(
                     cascadeViews.forEachIndexed { idx, v ->
                         val m = AlarmCascadeMode.entries[idx]
                         val sel = m == cascadeMode
-                        v.setTextColor(if (sel) Color.parseColor("#38BDF8") else Color.parseColor("#94A3B8"))
+                        v.setTextColor(if (sel) theme.thinkingSelectedText else theme.thinkingIdleText)
                         (v.background as? GradientDrawable)?.apply {
-                            setColor(if (sel) Color.parseColor("#260284C7") else Color.parseColor("#1A1E293B"))
-                            setStroke(dpToPx(1), if (sel) Color.parseColor("#38BDF8") else Color.parseColor("#334155"))
+                            setColor(if (sel) theme.thinkingSelectedBg else theme.thinkingIdleBg)
+                            setStroke(dpToPx(1), if (sel) theme.thinkingSelectedStroke else theme.thinkingIdleStroke)
                         }
                     }
                 }
@@ -595,7 +611,7 @@ class BubbleDialogRenderer(
         // Smart Alarm customizable interval selection: Options (5m, 10m, 15m default, 30m)
         val intervalLabel = TextView(context).apply {
             text = "KHOẢNG CÁCH GIỮA CÁC LẦN CHUÔNG:"
-            setTextColor(Color.parseColor("#38BDF8"))
+            setTextColor(theme.accent)
             textSize = 10f
             typeface = Typeface.DEFAULT_BOLD
             setPadding(0, dpToPx(4), 0, dpToPx(4))
@@ -614,14 +630,14 @@ class BubbleDialogRenderer(
         intervalOptions.forEach { minutes ->
             val intervalBtn = TextView(context).apply {
                 text = "${minutes}p"
-                setTextColor(if (minutes == cascadeIntervalMinutes) Color.parseColor("#38BDF8") else Color.parseColor("#94A3B8"))
+                setTextColor(if (minutes == cascadeIntervalMinutes) theme.thinkingSelectedText else theme.thinkingIdleText)
                 textSize = 9.5f
                 typeface = Typeface.DEFAULT_BOLD
                 gravity = Gravity.CENTER
                 background = GradientDrawable().apply {
-                    setColor(if (minutes == cascadeIntervalMinutes) Color.parseColor("#260284C7") else Color.parseColor("#1A1E293B"))
+                    setColor(if (minutes == cascadeIntervalMinutes) theme.thinkingSelectedBg else theme.thinkingIdleBg)
                     cornerRadius = dpToPx(6).toFloat()
-                    setStroke(dpToPx(1), if (minutes == cascadeIntervalMinutes) Color.parseColor("#38BDF8") else Color.parseColor("#334155"))
+                    setStroke(dpToPx(1), if (minutes == cascadeIntervalMinutes) theme.thinkingSelectedStroke else theme.thinkingIdleStroke)
                 }
                 setPadding(dpToPx(4), dpToPx(6), dpToPx(4), dpToPx(6))
                 layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
@@ -633,10 +649,10 @@ class BubbleDialogRenderer(
                     intervalViews.forEachIndexed { idx, v ->
                         val m = intervalOptions[idx]
                         val sel = m == cascadeIntervalMinutes
-                        v.setTextColor(if (sel) Color.parseColor("#38BDF8") else Color.parseColor("#94A3B8"))
+                        v.setTextColor(if (sel) theme.thinkingSelectedText else theme.thinkingIdleText)
                         (v.background as? GradientDrawable)?.apply {
-                            setColor(if (sel) Color.parseColor("#260284C7") else Color.parseColor("#1A1E293B"))
-                            setStroke(dpToPx(1), if (sel) Color.parseColor("#38BDF8") else Color.parseColor("#334155"))
+                            setColor(if (sel) theme.thinkingSelectedBg else theme.thinkingIdleBg)
+                            setStroke(dpToPx(1), if (sel) theme.thinkingSelectedStroke else theme.thinkingIdleStroke)
                         }
                     }
                 }
@@ -650,14 +666,14 @@ class BubbleDialogRenderer(
         if (existingAlarm?.status == SmartAlarmStatus.ACTIVE) {
             val cancelAlarmBtn = TextView(context).apply {
                 text = "🗑 Hủy bỏ chuông báo này ngay lập tức"
-                setTextColor(Color.parseColor("#EF4444"))
+                setTextColor(theme.rose)
                 textSize = 11f
                 typeface = Typeface.DEFAULT_BOLD
                 gravity = Gravity.CENTER
                 background = GradientDrawable().apply {
-                    setColor(Color.parseColor("#1AEF4444"))
+                    setColor(theme.cancelledPillBg)
                     cornerRadius = dpToPx(6).toFloat()
-                    setStroke(dpToPx(1), Color.parseColor("#4DEF4444"))
+                    setStroke(dpToPx(1), theme.cancelledPillStroke)
                 }
                 setPadding(0, dpToPx(6), 0, dpToPx(6))
                 layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
@@ -686,7 +702,7 @@ class BubbleDialogRenderer(
                     SystemAlarmHelper.markTaskProposed(context, cleanTitle, activeAlarmId, generatedAlarmId)
                     isAlarmEnabled = false
                     checkTv.text = "☐"
-                    checkTv.setTextColor(Color.parseColor("#94A3B8"))
+                    checkTv.setTextColor(theme.textMuted)
                     labelSub.text = "Không đặt chuông báo cho việc này"
                     alarmConfigContainer.visibility = View.GONE
                     Toast.makeText(context, "Đã tắt chuông báo cho: ${cleanTitle.take(20)}...", Toast.LENGTH_SHORT).show()
@@ -698,7 +714,7 @@ class BubbleDialogRenderer(
         toggleAlarmRow.setOnClickListener {
             isAlarmEnabled = !isAlarmEnabled
             checkTv.text = if (isAlarmEnabled) "☑" else "☐"
-            checkTv.setTextColor(if (isAlarmEnabled) Color.parseColor("#38BDF8") else Color.parseColor("#94A3B8"))
+            checkTv.setTextColor(if (isAlarmEnabled) theme.accent else theme.textMuted)
             labelSub.text = if (isAlarmEnabled) "Bật chuông báo hệ thống khi đến hạn" else "Không đặt chuông báo cho việc này"
             alarmConfigContainer.visibility = if (isAlarmEnabled) View.VISIBLE else View.GONE
         }
@@ -716,7 +732,7 @@ class BubbleDialogRenderer(
 
         val closeBtn = TextView(context).apply {
             text = "Đóng"
-            setTextColor(Color.parseColor("#94A3B8"))
+            setTextColor(theme.textSecondary)
             textSize = 12.5f
             setPadding(dpToPx(14), dpToPx(8), dpToPx(14), dpToPx(8))
             isClickable = true
@@ -728,11 +744,11 @@ class BubbleDialogRenderer(
 
         val saveBtn = TextView(context).apply {
             text = "Lưu thiết lập"
-            setTextColor(Color.BLACK)
+            setTextColor(theme.onPrimary)
             textSize = 12.5f
             typeface = Typeface.DEFAULT_BOLD
             background = GradientDrawable().apply {
-                setColor(Color.WHITE)
+                setColor(theme.primary)
                 cornerRadius = dpToPx(8).toFloat()
             }
             setPadding(dpToPx(16), dpToPx(8), dpToPx(16), dpToPx(8))

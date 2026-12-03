@@ -35,6 +35,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.csorca.orcaaitu.ui.theme.LocalAituColors
+import com.csorca.orcaaitu.ui.wallpaper.WallpaperColorExtractor
 import com.csorca.orcaaitu.ui.wallpaper.WallpaperMode
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.isActive
@@ -48,6 +49,7 @@ fun AppWallpaperBackground(
     wallpaperPath: String?,
     mode: WallpaperMode,
     useCustomWallpaper: Boolean = true,
+    wallpaperAvgColor: Int = 0,
     modifier: Modifier = Modifier,
     content: @Composable () -> Unit
 ) {
@@ -95,6 +97,9 @@ fun AppWallpaperBackground(
     ) {
         if (loadedBitmap != null) {
             val imageBitmap = remember(loadedBitmap) { loadedBitmap!!.asImageBitmap() }
+            val (topScrimAlpha, bottomScrimAlpha) = remember(wallpaperAvgColor, mode) {
+                WallpaperColorExtractor.computeAdaptiveScrimAlphas(wallpaperAvgColor, mode)
+            }
 
             // Render Wallpaper according to selected Mode
             when (mode) {
@@ -105,15 +110,15 @@ fun AppWallpaperBackground(
                         contentScale = ContentScale.Crop,
                         modifier = Modifier.fillMaxSize()
                     )
-                    // High-legibility translucent dark scrim (Liquid Glass friendly)
+                    // Adaptive translucent scrim (Liquid Glass clear on normal photos, legible on bright ones)
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
                             .background(
                                 Brush.verticalGradient(
                                     listOf(
-                                        Color.Black.copy(alpha = 0.35f),
-                                        Color(0xFF0F172A).copy(alpha = 0.48f)
+                                        Color.Black.copy(alpha = topScrimAlpha),
+                                        Color(0xFF09090B).copy(alpha = bottomScrimAlpha)
                                     )
                                 )
                             )
@@ -134,17 +139,28 @@ fun AppWallpaperBackground(
                             .fillMaxSize()
                             .then(blurModifier)
                     )
-                    // Frosted glass dark overlay
+                    // Frosted glass adaptive overlay
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
-                            .background(Color(0xFF0F172A).copy(alpha = 0.50f))
+                            .background(
+                                Brush.verticalGradient(
+                                    listOf(
+                                        Color.Black.copy(alpha = topScrimAlpha),
+                                        Color(0xFF09090B).copy(alpha = bottomScrimAlpha)
+                                    )
+                                )
+                            )
                     )
                 }
 
                 WallpaperMode.DYNAMIC -> {
                     // Isolated in separate sub-composable: only dynamic wallpaper redraws, child content() never recomposes
-                    DynamicWallpaperLayer(imageBitmap = imageBitmap)
+                    DynamicWallpaperLayer(
+                        imageBitmap = imageBitmap,
+                        topScrimAlpha = topScrimAlpha,
+                        bottomScrimAlpha = bottomScrimAlpha
+                    )
                 }
             }
         }
@@ -155,7 +171,11 @@ fun AppWallpaperBackground(
 }
 
 @Composable
-private fun DynamicWallpaperLayer(imageBitmap: ImageBitmap) {
+private fun DynamicWallpaperLayer(
+    imageBitmap: ImageBitmap,
+    topScrimAlpha: Float,
+    bottomScrimAlpha: Float
+) {
     val (tiltXState, tiltYState) = rememberGyroscopeTiltStates(enabled = true)
 
     Image(
@@ -183,15 +203,15 @@ private fun DynamicWallpaperLayer(imageBitmap: ImageBitmap) {
                 cameraDistance = 16f * density
             }
     )
-    // Translucent dark gradient scrim
+    // Adaptive translucent gradient scrim
     Box(
         modifier = Modifier
             .fillMaxSize()
             .background(
                 Brush.verticalGradient(
                     listOf(
-                        Color.Black.copy(alpha = 0.30f),
-                        Color(0xFF0F172A).copy(alpha = 0.42f)
+                        Color.Black.copy(alpha = topScrimAlpha),
+                        Color(0xFF09090B).copy(alpha = bottomScrimAlpha)
                     )
                 )
             )

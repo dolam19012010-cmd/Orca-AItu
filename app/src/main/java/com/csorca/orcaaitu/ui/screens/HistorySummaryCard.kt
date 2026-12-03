@@ -87,6 +87,23 @@ internal fun formatSummaryCardHeader(rawTimeSlot: String): String {
         .ifBlank { rawTimeSlot.trim() }
 }
 
+private val SUMMARY_TIME_HOUR_REGEX = Regex("\\b([01]?\\d|2[0-3]):[0-5]\\d\\b")
+
+internal fun resolveSummaryHour(
+    targetTimeSlot: String,
+    timestampMs: Long,
+    zoneId: java.time.ZoneId = java.time.ZoneId.systemDefault()
+): Int {
+    val match = SUMMARY_TIME_HOUR_REGEX.find(targetTimeSlot)
+    if (match != null) {
+        val parsedHour = match.groupValues[1].toIntOrNull()
+        if (parsedHour != null && parsedHour in 0..23) return parsedHour
+    }
+    return java.time.Instant.ofEpochMilli(timestampMs).atZone(zoneId).hour
+}
+
+internal fun isDaytimeSummaryHour(hour: Int): Boolean = hour in 6..17
+
 private data class ResolvedTaskAlarmInfo(
     val alarmId: String,
     val alarmEntity: SmartAlarmEntity?,
@@ -242,18 +259,37 @@ fun TwoPartSummaryCard(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically
             ) {
+                val userZone = remember(prefs.getUserTimezone()) {
+                    try {
+                        java.time.ZoneId.of(prefs.getUserTimezone())
+                    } catch (_: Throwable) {
+                        java.time.ZoneId.systemDefault()
+                    }
+                }
+                val isDaytimeCard = remember(item.targetTimeSlot, item.timestamp, userZone) {
+                    isDaytimeSummaryHour(resolveSummaryHour(item.targetTimeSlot, item.timestamp, userZone))
+                }
+                val isMonochromeWhite = !palette.isCustomWallpaper &&
+                    palette.preset == com.csorca.orcaaitu.ui.theme.AppThemePreset.SWISS_PAPER
                 Box(
                     modifier = Modifier
                         .size(34.dp)
-                        .background(palette.primary.copy(alpha = 0.14f), RoundedCornerShape(9.dp))
-                        .border(1.dp, palette.primary.copy(alpha = 0.25f), RoundedCornerShape(9.dp)),
+                        .background(
+                            if (isMonochromeWhite) palette.glassSurfaceInner else palette.primary.copy(alpha = 0.14f),
+                            RoundedCornerShape(9.dp)
+                        )
+                        .border(
+                            1.dp,
+                            if (isMonochromeWhite) palette.glassBorderSubtle else palette.primary.copy(alpha = 0.25f),
+                            RoundedCornerShape(9.dp)
+                        ),
                     contentAlignment = Alignment.Center
                 ) {
                     AituVectorIcon(
-                        kind = AituIconKind.ADVICE_SPARK,
+                        kind = if (isDaytimeCard) AituIconKind.SUN_CLOUD else AituIconKind.MOON_CLOUD,
                         tint = palette.primary,
                         active = true,
-                        size = 17.dp
+                        size = 18.dp
                     )
                 }
                 Spacer(modifier = Modifier.width(10.dp))

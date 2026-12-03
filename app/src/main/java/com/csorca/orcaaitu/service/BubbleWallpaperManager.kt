@@ -19,6 +19,8 @@ import android.util.Log
 import android.util.TypedValue
 import android.view.View
 import com.csorca.orcaaitu.data.preferences.UserPreferences
+import com.csorca.orcaaitu.ui.theme.resolveBubbleThemeColors
+import com.csorca.orcaaitu.ui.wallpaper.WallpaperColorExtractor
 import com.csorca.orcaaitu.ui.wallpaper.WallpaperMode
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -58,7 +60,7 @@ class BubbleWallpaperManager(
                 val cardWidth = (dm.widthPixels * 0.94f).toInt().coerceAtMost(dpToPx(500))
                 val cardHeight = (dm.heightPixels * 0.74f).toInt().coerceAtMost(dpToPx(620))
                 val bmp = loadWallpaperBitmapOptimized(cardWidth, cardHeight)
-                if (bmp != null && targetCardProvider != null) {
+                if (targetCardProvider != null) {
                     withContext(Dispatchers.Main) {
                         targetCardProvider()?.let { card ->
                             applyCardBackground(card, bmp)
@@ -122,24 +124,23 @@ class BubbleWallpaperManager(
     fun applyCardBackground(card: View, wallpaperBmp: Bitmap? = cachedWallpaperBmp) {
         val prefs = UserPreferences.getInstance(appContext)
         val wpMode = prefs.getWallpaperMode()
-        if (wallpaperBmp != null) {
-            val scrimColor = when (wpMode) {
-                WallpaperMode.CLEAR -> Color.parseColor("#7309090B")
-                WallpaperMode.DYNAMIC -> Color.parseColor("#8009090B")
-                WallpaperMode.BLURRED -> Color.parseColor("#8C09090B")
-            }
+        val theme = resolveBubbleThemeColors(appContext)
+        if (theme.isCustomWallpaper && wallpaperBmp != null) {
+            val (topA, botA) = WallpaperColorExtractor.computeAdaptiveScrimAlphas(theme.wallpaperAvgColor, wpMode)
+            val scrimAlpha = ((topA + botA) * 0.5f * 255f).toInt().coerceIn(28, 128)
+            val scrimColor = Color.argb(scrimAlpha, 9, 9, 11)
             card.background = FrostedWallpaperDrawable(
                 bitmap = wallpaperBmp,
                 cornerRadius = dpToPx(24).toFloat(),
                 scrimColor = scrimColor,
-                strokeColor = Color.parseColor("#4DFFFFFF"),
+                strokeColor = theme.cardStroke,
                 strokeWidth = dpToPx(1).toFloat()
             )
         } else {
             card.background = GradientDrawable().apply {
-                setColor(Color.parseColor("#F509090B"))
+                setColor(theme.cardBg)
                 cornerRadius = dpToPx(24).toFloat()
-                setStroke(dpToPx(1), Color.parseColor("#33FFFFFF"))
+                setStroke(dpToPx(1), theme.cardStroke)
             }
         }
     }

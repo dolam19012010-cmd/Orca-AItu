@@ -1120,31 +1120,8 @@ private fun HistoryAiPromptCard(
 
                 Spacer(modifier = Modifier.width(6.dp))
 
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Surface(
-                        onClick = { isDeferMode = !isDeferMode },
-                        shape = RoundedCornerShape(12.dp),
-                        color = if (isDeferMode) palette.amber.copy(alpha = 0.20f) else palette.glassSurfaceInner,
-                        border = BorderStroke(1.dp, if (isDeferMode) palette.amber else palette.glassBorderSubtle),
-                        modifier = Modifier.height(26.dp)
-                    ) {
-                        Box(
-                            contentAlignment = Alignment.Center,
-                            modifier = Modifier.padding(horizontal = 8.dp)
-                        ) {
-                            AituVectorIcon(
-                                kind = AituIconKind.HOURGLASS,
-                                tint = if (isDeferMode) palette.amber else palette.textSecondary,
-                                size = 13.dp
-                            )
-                        }
-                    }
-
-                    Surface(
-                        onClick = {
+                Surface(
+                    onClick = {
                             if (!FloatingBubbleService.isOverlayPermissionGranted(context)) {
                                 Toast.makeText(
                                     context,
@@ -1189,7 +1166,6 @@ private fun HistoryAiPromptCard(
                             )
                         }
                     }
-                }
             }
 
             if (queuedPrompts.isNotEmpty()) {
@@ -1323,7 +1299,30 @@ private fun HistoryAiPromptCard(
                     )
                 )
 
-                Spacer(modifier = Modifier.width(8.dp))
+                if (!isRecordingVoice && !isRunning) {
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Surface(
+                        onClick = { isDeferMode = !isDeferMode },
+                        shape = CircleShape,
+                        color = if (isDeferMode) palette.amber.copy(alpha = 0.20f) else palette.glassSurfaceInner,
+                        border = BorderStroke(
+                            1.dp,
+                            if (isDeferMode) palette.amber else palette.glassBorderSubtle
+                        ),
+                        modifier = Modifier.size(36.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            AituVectorIcon(
+                                kind = AituIconKind.HOURGLASS,
+                                tint = if (isDeferMode) palette.amber else palette.textSecondary,
+                                size = 16.dp
+                            )
+                        }
+                    }
+                    Spacer(modifier = Modifier.width(6.dp))
+                } else {
+                    Spacer(modifier = Modifier.width(8.dp))
+                }
 
                 val buttonScale = when {
                     isRecordingVoice -> 1.15f

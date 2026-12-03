@@ -61,4 +61,32 @@ object WallpaperColorExtractor {
             FALLBACK_DOMINANT_COLOR
         }
     }
+
+    /**
+     * Computes top/bottom scrim alpha values scaled to the wallpaper's average luminance
+     * so Liquid Glass stays clear on dark/medium images without losing legibility on bright ones.
+     */
+    fun computeAdaptiveScrimAlphas(avgColorArgb: Int, mode: WallpaperMode): Pair<Float, Float> {
+        val lum = if (avgColorArgb == 0) {
+            0.35f
+        } else {
+            val r = (avgColorArgb ushr 16) and 0xFF
+            val g = (avgColorArgb ushr 8) and 0xFF
+            val b = avgColorArgb and 0xFF
+            ((0.299f * r + 0.587f * g + 0.114f * b) / 255f).coerceIn(0f, 1f)
+        }
+        if (lum <= 0.45f) {
+            return when (mode) {
+                WallpaperMode.CLEAR -> 0.16f to 0.24f
+                WallpaperMode.DYNAMIC -> 0.15f to 0.22f
+                WallpaperMode.BLURRED -> 0.28f to 0.34f
+            }
+        }
+        val brightFactor = ((lum - 0.45f) / 0.55f).coerceIn(0f, 1f)
+        return when (mode) {
+            WallpaperMode.CLEAR -> (0.16f + brightFactor * 0.18f) to (0.24f + brightFactor * 0.20f)
+            WallpaperMode.DYNAMIC -> (0.15f + brightFactor * 0.19f) to (0.22f + brightFactor * 0.22f)
+            WallpaperMode.BLURRED -> (0.28f + brightFactor * 0.12f) to (0.34f + brightFactor * 0.14f)
+        }
+    }
 }

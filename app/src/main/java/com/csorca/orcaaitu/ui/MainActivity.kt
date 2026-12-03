@@ -259,7 +259,8 @@ fun MainAppNavHost(
                 AppWallpaperBackground(
                     wallpaperPath = wallpaperPath,
                     mode = wallpaperMode,
-                    useCustomWallpaper = useCustomWallpaper
+                    useCustomWallpaper = useCustomWallpaper,
+                    wallpaperAvgColor = wallpaperAvgColor
                 ) {
                     val isDraggingPager = pagerState.isScrollInProgress && activeTabScrollJob?.isActive != true
                     val fractionalPagerPos = (pagerState.currentPage + pagerState.currentPageOffsetFraction).coerceIn(0f, 2f)

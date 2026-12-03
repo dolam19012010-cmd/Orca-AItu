@@ -54,7 +54,9 @@ enum class AituIconKind {
     MODE_CLEAR,
     MODE_BLUR,
     MODE_DYNAMIC,
-    CLOSE
+    CLOSE,
+    SUN_CLOUD,
+    MOON_CLOUD
 }
 
 private val Gear6Path: Path by lazy {
@@ -441,5 +443,50 @@ private fun DrawScope.drawGlyph(
             drawLine(tint, Offset(6.5f, 6.5f), Offset(17.5f, 17.5f), strokeWidth = stroke.width, cap = stroke.cap)
             drawLine(tint, Offset(17.5f, 6.5f), Offset(6.5f, 17.5f), strokeWidth = stroke.width, cap = stroke.cap)
         }
+
+        AituIconKind.SUN_CLOUD -> {
+            // Delicate peeking sun arc & minimalist rays at upper-right
+            path.addArc(Rect(13.3f, 5.4f, 19.1f, 11.2f), startAngleDegrees = -135f, sweepAngleDegrees = 210f)
+            drawPath(path, color = tint, style = stroke)
+            drawLine(tint, Offset(16.2f, 3.1f), Offset(16.2f, 4.1f), strokeWidth = stroke.width, cap = stroke.cap)
+            drawLine(tint, Offset(20.1f, 4.6f), Offset(19.3f, 5.4f), strokeWidth = stroke.width, cap = stroke.cap)
+            drawLine(tint, Offset(21.4f, 8.3f), Offset(20.3f, 8.3f), strokeWidth = stroke.width, cap = stroke.cap)
+            drawLine(tint, Offset(12.3f, 4.6f), Offset(13.1f, 5.4f), strokeWidth = stroke.width, cap = stroke.cap)
+            drawCloudSilhouette(path = path, tint = tint, softFill = softFill, active = active, stroke = stroke)
+        }
+
+        AituIconKind.MOON_CLOUD -> {
+            // Minimalist crescent moon peeking at upper-right above cloud
+            path.moveTo(15.9f, 4.3f)
+            path.cubicTo(13.8f, 5.0f, 13.1f, 7.5f, 14.4f, 9.2f)
+            path.cubicTo(15.6f, 10.7f, 17.8f, 10.9f, 19.5f, 9.6f)
+            path.cubicTo(17.9f, 9.8f, 16.4f, 8.9f, 16.1f, 7.3f)
+            path.cubicTo(15.8f, 6.1f, 16.0f, 5.0f, 15.9f, 4.3f)
+            path.close()
+            if (active) drawPath(path, color = softFill)
+            drawPath(path, color = tint, style = stroke)
+            drawCloudSilhouette(path = path, tint = tint, softFill = softFill, active = active, stroke = stroke)
+        }
     }
+}
+
+private fun DrawScope.drawCloudSilhouette(
+    path: Path,
+    tint: Color,
+    softFill: Color,
+    active: Boolean,
+    stroke: Stroke
+) {
+    path.reset()
+    path.moveTo(6.8f, 18.6f)
+    path.lineTo(15.2f, 18.6f)
+    path.cubicTo(17.2f, 18.6f, 18.5f, 17.2f, 18.5f, 15.4f)
+    path.cubicTo(18.5f, 13.8f, 17.3f, 12.5f, 15.7f, 12.3f)
+    path.cubicTo(15.0f, 10.3f, 12.9f, 9.3f, 10.7f, 9.9f)
+    path.cubicTo(9.1f, 10.3f, 8.1f, 11.5f, 7.8f, 12.7f)
+    path.cubicTo(5.6f, 12.7f, 4.0f, 14.1f, 4.0f, 15.8f)
+    path.cubicTo(4.0f, 17.4f, 5.2f, 18.6f, 6.8f, 18.6f)
+    path.close()
+    if (active) drawPath(path, color = softFill)
+    drawPath(path, color = tint, style = stroke)
 }
