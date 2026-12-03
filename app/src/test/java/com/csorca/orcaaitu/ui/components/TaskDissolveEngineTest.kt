@@ -1,6 +1,9 @@
 package com.csorca.orcaaitu.ui.components
 
+import androidx.compose.ui.geometry.Rect
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -49,5 +52,46 @@ class TaskDissolveEngineTest {
                 sampled.alpha <= 0.01f || sampled.yNorm > base.ny
             }
         )
+    }
+
+    @Test
+    fun `isCompleteKind treats DUST_COMPLETE and PIXEL_SMOKE as completion`() {
+        assertTrue(TaskDissolveKind.DUST_COMPLETE.isCompleteKind)
+        assertTrue(TaskDissolveKind.PIXEL_SMOKE.isCompleteKind)
+        assertFalse(TaskDissolveKind.DUST_CANCEL.isCompleteKind)
+        assertFalse(TaskDissolveKind.PIXEL_BURN.isCompleteKind)
+    }
+
+    @Test
+    fun `PixelVfxParticleEngine varies formations uniquely per seed and exits screen edges completely`() {
+        val seedA = PixelVfxParticleEngine.uniqueRuntimeSeed(123, 1_000_000L)
+        val seedB = PixelVfxParticleEngine.uniqueRuntimeSeed(123, 2_000_000L)
+        assertNotEquals(seedA, seedB)
+
+        val smokeA = PixelVfxParticleEngine.generateBurstPlan(TaskDissolveKind.PIXEL_SMOKE, seedA)
+        val smokeB = PixelVfxParticleEngine.generateBurstPlan(TaskDissolveKind.PIXEL_SMOKE, seedB)
+        assertTrue(smokeA.smokePuffs.size >= 15)
+        assertNotEquals(smokeA.smokePuffs, smokeB.smokePuffs)
+
+        val screenH = 2400f
+        val density = 3f
+        val cardMidScreen = Rect(40f, 1100f, 1040f, 1320f)
+        val activeSmoke = ActivePixelVfxBurst(cardMidScreen, smokeA)
+        activeSmoke.elapsedSec = 0.45f
+        assertFalse("Smoke clouds must keep floating upward past top of screen", activeSmoke.isFinished(screenH, density))
+        activeSmoke.elapsedSec = 3.2f
+        assertTrue("Smoke clouds must finish after clearing top screen edge", activeSmoke.isFinished(screenH, density))
+
+        val burnA = PixelVfxParticleEngine.generateBurstPlan(TaskDissolveKind.PIXEL_BURN, seedA)
+        val burnB = PixelVfxParticleEngine.generateBurstPlan(TaskDissolveKind.PIXEL_BURN, seedB)
+        assertTrue(burnA.burnPockets.size in 4..6)
+        assertTrue(burnA.burnAshFlakes.size >= 56)
+        assertNotEquals(burnA.burnAshFlakes, burnB.burnAshFlakes)
+
+        val activeBurn = ActivePixelVfxBurst(cardMidScreen, burnA)
+        activeBurn.elapsedSec = 0.65f
+        assertFalse("Burn ash flakes must continue falling past bottom edge", activeBurn.isFinished(screenH, density))
+        activeBurn.elapsedSec = 3.5f
+        assertTrue("Burn ash flakes must finish after clearing bottom screen edge", activeBurn.isFinished(screenH, density))
     }
 }

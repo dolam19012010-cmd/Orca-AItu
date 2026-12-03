@@ -54,7 +54,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -72,10 +75,15 @@ import com.csorca.orcaaitu.domain.filter.TaskItem
 import com.csorca.orcaaitu.domain.filter.TaskStatus
 import com.csorca.orcaaitu.ui.components.AituIconKind
 import com.csorca.orcaaitu.ui.components.AituVectorIcon
+import com.csorca.orcaaitu.ui.components.LocalPixelVfxController
+import com.csorca.orcaaitu.ui.components.PixelTaskVisualState
 import com.csorca.orcaaitu.ui.components.TaskDissolveContainer
 import com.csorca.orcaaitu.ui.components.TaskDissolveKind
+import com.csorca.orcaaitu.ui.components.pixelTaskCardFrame
+import com.csorca.orcaaitu.ui.components.resolvePixelTaskVisualState
 import com.csorca.orcaaitu.ui.locale.AppLanguage
 import com.csorca.orcaaitu.ui.locale.LocalAppStrings
+import com.csorca.orcaaitu.ui.theme.AppThemePreset
 import com.csorca.orcaaitu.ui.theme.LocalAituColors
 import java.util.Calendar
 import java.util.Locale
@@ -156,6 +164,9 @@ fun TwoPartSummaryCard(
     val strings = LocalAppStrings.current
     val isEn = strings.language == AppLanguage.ENGLISH
     val palette = LocalAituColors.current
+    val isPixelNature = !palette.isCustomWallpaper && palette.preset == AppThemePreset.PIXEL_NATURE
+    val completeDissolveKind = if (isPixelNature) TaskDissolveKind.PIXEL_SMOKE else TaskDissolveKind.DUST_COMPLETE
+    val cancelDissolveKind = if (isPixelNature) TaskDissolveKind.PIXEL_BURN else TaskDissolveKind.DUST_CANCEL
 
     val overridesSnapshot = localStatusOverrides.toMap()
     val resolvedTaskInfoMap = remember(parsed, allAlarmMap, normalizedAlarmMap, overridesSnapshot) {
@@ -491,10 +502,11 @@ fun TwoPartSummaryCard(
                                         badgeColor = palette.rose,
                                         alarmEntity = alarmEntity,
                                         preParsedDeadline = resolved.parsedDeadline,
+                                        isToDoSection = true,
                                         isPinned = isTaskPinned,
                                         dissolveKind = activeDissolveKind,
                                         onDissolveFinished = {
-                                            localStatusOverrides[task.title] = if (activeDissolveKind == TaskDissolveKind.DUST_COMPLETE) {
+                                            localStatusOverrides[task.title] = if (activeDissolveKind?.isCompleteKind == true) {
                                                 SmartAlarmStatus.COMPLETED
                                             } else {
                                                 SmartAlarmStatus.CANCELLED
@@ -507,7 +519,7 @@ fun TwoPartSummaryCard(
                                             if (dissolvingTasks.containsKey(task.title)) return@SwipeableTaskItemRow
                                             prefs.setTaskPinned(task.title, false)
                                             SystemAlarmHelper.markTaskCompleted(context, task.title, alarmId)
-                                            dissolvingTasks[task.title] = DissolvingTaskState(TaskDissolveKind.DUST_COMPLETE, fromDoneList = false)
+                                            dissolvingTasks[task.title] = DissolvingTaskState(completeDissolveKind, fromDoneList = false)
                                             Toast.makeText(context, "✓ Đã hoàn thành: ${task.title.take(20)}...", Toast.LENGTH_SHORT).show()
                                         },
                                         onRequestCancel = {
@@ -536,10 +548,11 @@ fun TwoPartSummaryCard(
                                         badgeColor = palette.amber,
                                         alarmEntity = alarmEntity,
                                         preParsedDeadline = resolved.parsedDeadline,
+                                        isToDoSection = false,
                                         isPinned = isTaskPinned,
                                         dissolveKind = activeDissolveKind,
                                         onDissolveFinished = {
-                                            localStatusOverrides[task.title] = if (activeDissolveKind == TaskDissolveKind.DUST_COMPLETE) {
+                                            localStatusOverrides[task.title] = if (activeDissolveKind?.isCompleteKind == true) {
                                                 SmartAlarmStatus.COMPLETED
                                             } else {
                                                 SmartAlarmStatus.CANCELLED
@@ -552,7 +565,7 @@ fun TwoPartSummaryCard(
                                             if (dissolvingTasks.containsKey(task.title)) return@SwipeableTaskItemRow
                                             prefs.setTaskPinned(task.title, false)
                                             SystemAlarmHelper.markTaskCompleted(context, task.title, alarmId)
-                                            dissolvingTasks[task.title] = DissolvingTaskState(TaskDissolveKind.DUST_COMPLETE, fromDoneList = false)
+                                            dissolvingTasks[task.title] = DissolvingTaskState(completeDissolveKind, fromDoneList = false)
                                             Toast.makeText(context, "✓ Đã hoàn thành: ${task.title.take(20)}...", Toast.LENGTH_SHORT).show()
                                         },
                                         onRequestCancel = {
@@ -693,7 +706,7 @@ fun TwoPartSummaryCard(
                         SystemAlarmHelper.markTaskCancelled(context, cancellingTask.title, cancellingAlarmId)
                         if (!dissolvingTasks.containsKey(cancellingTask.title)) {
                             dissolvingTasks[cancellingTask.title] = DissolvingTaskState(
-                                kind = TaskDissolveKind.DUST_CANCEL,
+                                kind = cancelDissolveKind,
                                 fromDoneList = fromDoneList
                             )
                         }
@@ -797,6 +810,7 @@ private fun SwipeableTaskItemRow(
     badgeColor: Color,
     alarmEntity: SmartAlarmEntity?,
     preParsedDeadline: com.csorca.orcaaitu.domain.alarm.ParsedDateTime? = null,
+    isToDoSection: Boolean = true,
     isPinned: Boolean = false,
     dissolveKind: TaskDissolveKind? = null,
     onDissolveFinished: () -> Unit = {},
@@ -808,6 +822,8 @@ private fun SwipeableTaskItemRow(
     onRequestUncomplete: () -> Unit = {}
 ) {
     val palette = LocalAituColors.current
+    val isPixelNature = !palette.isCustomWallpaper && palette.preset == AppThemePreset.PIXEL_NATURE
+    val pixelVfxController = LocalPixelVfxController.current
     val isCompleted = alarmEntity?.status == SmartAlarmStatus.COMPLETED || task.status == TaskStatus.DONE
     val isCancelled = alarmEntity?.status == SmartAlarmStatus.CANCELLED
     val isAlarmActive = alarmEntity?.status == SmartAlarmStatus.ACTIVE
@@ -817,6 +833,24 @@ private fun SwipeableTaskItemRow(
 
     val parsedDt = preParsedDeadline ?: remember(task.deadline) { SystemAlarmHelper.parseDateTimeFromText(task.deadline) }
     val proposedTimeLabel = parsedDt?.timeLabel ?: (if (isEn) "Alarm" else "Hẹn giờ")
+    var cardRootBounds by remember(task.title) { mutableStateOf<Rect?>(null) }
+    val isExternalPixelVfx = pixelVfxController != null &&
+        cardRootBounds != null &&
+        (dissolveKind == TaskDissolveKind.PIXEL_SMOKE || dissolveKind == TaskDissolveKind.PIXEL_BURN)
+
+    LaunchedEffect(dissolveKind, task.title) {
+        if ((dissolveKind == TaskDissolveKind.PIXEL_SMOKE || dissolveKind == TaskDissolveKind.PIXEL_BURN) &&
+            pixelVfxController != null
+        ) {
+            cardRootBounds?.let { bounds ->
+                pixelVfxController.launch(
+                    kind = dissolveKind,
+                    boundsInRoot = bounds,
+                    seedBase = task.title.hashCode()
+                )
+            }
+        }
+    }
 
     val haptic = LocalHapticFeedback.current
     val dismissState = rememberSwipeToDismissBoxState(
@@ -903,18 +937,49 @@ private fun SwipeableTaskItemRow(
             dissolveKind = dissolveKind,
             seedKey = task.title,
             baseColor = palette.textSecondary,
-            accentColor = if (dissolveKind == TaskDissolveKind.DUST_COMPLETE) palette.emerald else palette.rose,
-            onDissolveFinished = onDissolveFinished
+            accentColor = if (dissolveKind?.isCompleteKind == true) palette.emerald else palette.rose,
+            onDissolveFinished = onDissolveFinished,
+            useExternalHost = isExternalPixelVfx
         ) {
-            Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .background(palette.glassSurfaceCard, RoundedCornerShape(10.dp))
-                .border(
+            val pixelVisualState = remember(isCompleted, isCancelled, isToDoSection, isPinned, parsedDt) {
+                resolvePixelTaskVisualState(
+                    isCompleted = isCompleted,
+                    isCancelled = isCancelled,
+                    isToDoSection = isToDoSection,
+                    isPinned = isPinned,
+                    parsedDeadline = parsedDt
+                )
+            }
+            val cardBgColor = if (isPixelNature) {
+                when (pixelVisualState) {
+                    PixelTaskVisualState.CANCELLED -> Color(0x8AE2E8F0)
+                    PixelTaskVisualState.COMPLETED -> Color(0x88E4EDE8)
+                    else -> palette.glassSurfaceCard
+                }
+            } else {
+                palette.glassSurfaceCard
+            }
+            val borderMod = if (isPixelNature) {
+                Modifier.pixelTaskCardFrame(
+                    state = pixelVisualState,
+                    seed = task.title.hashCode(),
+                    cornerRadiusDp = 10.dp
+                )
+            } else {
+                Modifier.border(
                     1.dp,
                     if (isCompleted) palette.emerald.copy(alpha = 0.5f) else if (isCancelled) palette.rose.copy(alpha = 0.35f) else badgeColor.copy(alpha = 0.45f),
                     RoundedCornerShape(10.dp)
                 )
+            }
+            Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .onGloballyPositioned { coords ->
+                    cardRootBounds = coords.boundsInRoot()
+                }
+                .background(cardBgColor, RoundedCornerShape(10.dp))
+                .then(borderMod)
                 .combinedClickable(
                     onClick = {
                         if (!isCompleted && !isCancelled) {

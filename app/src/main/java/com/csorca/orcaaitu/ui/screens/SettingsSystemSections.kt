@@ -658,16 +658,43 @@ internal fun WallpaperSection(
                                 )
                                 .clickable { onSelectPresetTheme(preset) }
                         ) {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .background(preset.swatchColor, RoundedCornerShape(if (isSelected) 2.5.dp else 4.dp))
-                                    .border(
-                                        0.8.dp,
-                                        if (preset.isLight) Color(0xFFD4D4D8) else palette.glassBorderSubtle,
-                                        RoundedCornerShape(if (isSelected) 2.5.dp else 4.dp)
+                            if (preset == AppThemePreset.PIXEL_NATURE) {
+                                val innerShape = RoundedCornerShape(if (isSelected) 2.5.dp else 4.dp)
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .clip(innerShape)
+                                        .border(
+                                            0.8.dp,
+                                            Color(0xFF7DD3FC),
+                                            innerShape
+                                        )
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .weight(1f)
+                                            .background(Color(0xFF7CC4F8))
                                     )
-                            )
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .weight(1f)
+                                            .background(Color(0xFF56B870))
+                                    )
+                                }
+                            } else {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .background(preset.swatchColor, RoundedCornerShape(if (isSelected) 2.5.dp else 4.dp))
+                                        .border(
+                                            0.8.dp,
+                                            if (preset.isLight) Color(0xFFD4D4D8) else palette.glassBorderSubtle,
+                                            RoundedCornerShape(if (isSelected) 2.5.dp else 4.dp)
+                                        )
+                                )
+                            }
                         }
                     }
                 }

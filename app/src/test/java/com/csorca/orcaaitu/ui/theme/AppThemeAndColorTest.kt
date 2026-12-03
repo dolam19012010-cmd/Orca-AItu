@@ -16,6 +16,7 @@ class AppThemeAndColorTest {
         assertEquals(AppThemePreset.OBSIDIAN, AppThemePreset.fromId("obsidian"))
         assertEquals(AppThemePreset.SWISS_PAPER, AppThemePreset.fromId("SWISS_PAPER"))
         assertEquals(AppThemePreset.SAKURA_BLUSH, AppThemePreset.fromId("sakura_blush"))
+        assertEquals(AppThemePreset.PIXEL_NATURE, AppThemePreset.fromId("pixel_nature"))
         assertEquals(AppThemePreset.OBSIDIAN, AppThemePreset.fromId("unknown_theme"))
         assertEquals(AppThemePreset.OBSIDIAN, AppThemePreset.fromId(null))
     }
@@ -43,6 +44,15 @@ class AppThemeAndColorTest {
         assertTrue(sakura.useSliderSettingsIcon)
         assertFalse(sakura.useSerifHeaders)
         assertEquals(Color(0xFFFDF2F6), sakura.background)
+
+        val pixel = resolveAituPalette(AppThemePreset.PIXEL_NATURE, useCustomWallpaper = false)
+        assertTrue(pixel.isLight)
+        assertFalse(pixel.isCustomWallpaper)
+        assertTrue(pixel.iconSharpCorners)
+        assertTrue(pixel.glassSurfaceCard.alpha in 0.40f..0.55f)
+        assertEquals(Color(0xFF0284C7), pixel.primary)
+        assertEquals(Color(0xFF0F172A), pixel.textPrimary)
+        assertEquals(Color.Transparent, pixel.dockBackground)
     }
 
     @Test
@@ -90,8 +100,16 @@ class AppThemeAndColorTest {
 
         val glass = resolveBubbleThemeColors(AppThemePreset.OBSIDIAN, useCustomWallpaper = true, wallpaperAvgColor = 0xFF223344.toInt())
         assertTrue(glass.isCustomWallpaper)
+        assertFalse(glass.isPixelNature)
         assertFalse(glass.isLight)
         assertEquals(0xFFFFFFFF.toInt(), glass.textPrimary)
+
+        val pixelBubble = resolveBubbleThemeColors(AppThemePreset.PIXEL_NATURE, useCustomWallpaper = false)
+        assertTrue(pixelBubble.isPixelNature)
+        assertFalse(pixelBubble.isCustomWallpaper)
+        assertTrue(pixelBubble.isLight)
+        assertEquals(0xFF0F172A.toInt(), pixelBubble.textPrimary)
+        assertEquals(0xFF0284C7.toInt(), pixelBubble.primary)
     }
 
     @Test

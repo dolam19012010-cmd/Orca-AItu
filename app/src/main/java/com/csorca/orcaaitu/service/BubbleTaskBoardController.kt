@@ -33,6 +33,7 @@ import com.csorca.orcaaitu.domain.filter.ParsedSummary
 import com.csorca.orcaaitu.domain.filter.SummaryParser
 import com.csorca.orcaaitu.domain.filter.TaskItem
 import com.csorca.orcaaitu.domain.filter.TaskStatus
+import com.csorca.orcaaitu.ui.components.PixelVfxParticleEngine
 import com.csorca.orcaaitu.ui.components.TaskDissolveEngine
 import com.csorca.orcaaitu.ui.components.TaskDissolveKind
 import com.csorca.orcaaitu.ui.components.TaskDissolveOverlayView
@@ -548,16 +549,20 @@ class BubbleTaskBoardController(
             }
 
             val theme = resolveBubbleThemeColors(context)
+            container.clipChildren = false
+            container.clipToPadding = false
+            currentTasksBoardLayout?.clipChildren = false
+            val runtimeSeed = PixelVfxParticleEngine.uniqueRuntimeSeed(seedTitle.hashCode(), System.nanoTime())
             val overlay = TaskDissolveOverlayView(context).apply {
                 layoutParams = FrameLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT,
                     ViewGroup.LayoutParams.MATCH_PARENT
                 )
                 configure(
-                    seed = seedTitle.hashCode(),
+                    seed = runtimeSeed,
                     kind = kind,
                     baseColor = theme.textSecondary,
-                    accentColor = if (kind == TaskDissolveKind.DUST_COMPLETE) theme.emerald else theme.rose
+                    accentColor = if (kind.isCompleteKind) theme.emerald else theme.rose
                 )
             }
             container.addView(overlay)
@@ -565,7 +570,7 @@ class BubbleTaskBoardController(
             rowHolder?.dissolveOverlay = overlay
 
             val dissolveAnim = ValueAnimator.ofFloat(0f, 1f).apply {
-                duration = 380L
+                duration = if (kind == TaskDissolveKind.PIXEL_SMOKE || kind == TaskDissolveKind.PIXEL_BURN) 420L else 380L
                 interpolator = android.view.animation.LinearInterpolator()
                 addUpdateListener { va ->
                     val p = va.animatedValue as Float
@@ -984,7 +989,12 @@ class BubbleTaskBoardController(
                 alarmDbMap = alarmDbMap + (curAlarmId to completedAlarm) + (generatedAlarmId to completedAlarm)
                 alarmNormalizedTitleMap = alarmNormalizedTitleMap + (SystemAlarmHelper.normalizeTitle(cleanTitle) to completedAlarm)
                 Toast.makeText(context, "✓ Đã hoàn thành: ${cleanTitle.take(24)}...", Toast.LENGTH_SHORT).show()
-                playDustDissolveAndRemove(TaskDissolveKind.DUST_COMPLETE, cleanTitle)
+                val completeKind = if (resolveBubbleThemeColors(context).isPixelNature) {
+                    TaskDissolveKind.PIXEL_SMOKE
+                } else {
+                    TaskDissolveKind.DUST_COMPLETE
+                }
+                playDustDissolveAndRemove(completeKind, cleanTitle)
             }
         }
 
@@ -1307,7 +1317,12 @@ class BubbleTaskBoardController(
                             alarmDbMap = alarmDbMap + (curAlarmId to completedAlarm) + (generatedAlarmId to completedAlarm)
                             alarmNormalizedTitleMap = alarmNormalizedTitleMap + (SystemAlarmHelper.normalizeTitle(cleanTitle) to completedAlarm)
                             Toast.makeText(context, "✓ Đã hoàn thành: ${cleanTitle.take(24)}...", Toast.LENGTH_SHORT).show()
-                            playDustDissolveAndRemove(TaskDissolveKind.DUST_COMPLETE, cleanTitle)
+                            val completeKind = if (resolveBubbleThemeColors(context).isPixelNature) {
+                                TaskDissolveKind.PIXEL_SMOKE
+                            } else {
+                                TaskDissolveKind.DUST_COMPLETE
+                            }
+                            playDustDissolveAndRemove(completeKind, cleanTitle)
                         } else if (dx < -swipeThreshold && !isCancelled) {
                             isSwipeAnimating = true
                             dismissedTaskTitles.add(cleanTitle)
@@ -1323,7 +1338,12 @@ class BubbleTaskBoardController(
                             alarmDbMap = alarmDbMap + (curAlarmId to cancelledAlarm) + (generatedAlarmId to cancelledAlarm)
                             alarmNormalizedTitleMap = alarmNormalizedTitleMap + (SystemAlarmHelper.normalizeTitle(cleanTitle) to cancelledAlarm)
                             Toast.makeText(context, "✕ Đã hủy: ${cleanTitle.take(24)}...", Toast.LENGTH_SHORT).show()
-                            playDustDissolveAndRemove(TaskDissolveKind.DUST_CANCEL, cleanTitle)
+                            val cancelKind = if (resolveBubbleThemeColors(context).isPixelNature) {
+                                TaskDissolveKind.PIXEL_BURN
+                            } else {
+                                TaskDissolveKind.DUST_CANCEL
+                            }
+                            playDustDissolveAndRemove(cancelKind, cleanTitle)
                         } else {
                             wasSwipeArmed = false
                             v.animate().translationX(0f).setDuration(180).withEndAction {

@@ -36,6 +36,7 @@ import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathOperation
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.onClick
@@ -43,12 +44,14 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import com.csorca.orcaaitu.ui.theme.AppThemePreset
 import com.csorca.orcaaitu.ui.theme.LocalAituColors
 import kotlinx.coroutines.flow.collectLatest
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.pow
+import kotlin.math.roundToInt
 
 internal const val FLUID_DOCK_DRAG_ENGAGE_THRESHOLD = 0.12f
 
@@ -161,6 +164,7 @@ fun FluidBottomDock(
     modifier: Modifier = Modifier
 ) {
     val palette = LocalAituColors.current
+    val isPixelNature = !palette.isCustomWallpaper && palette.preset == AppThemePreset.PIXEL_NATURE
     val clampedSelected = selectedTabIndex.coerceIn(0, 2)
     val clampedPagerPos = pagerPosition.coerceIn(0f, 2f)
     val dragLatch = remember { FluidDockDragLatch() }
@@ -178,7 +182,8 @@ fun FluidBottomDock(
     val blobPath = remember { Path() }
     val auxPath = remember { Path() }
 
-    LaunchedEffect(Unit) {
+    LaunchedEffect(isPixelNature) {
+        if (isPixelNature) return@LaunchedEffect
         snapshotFlow {
             FluidDockLoopKey(
                 selected = currentSelected,
@@ -274,13 +279,17 @@ fun FluidBottomDock(
             .fillMaxWidth()
             .background(palette.dockBackground)
             .navigationBarsPadding()
+            .graphicsLayer { clip = false }
     ) {
-        HorizontalDivider(thickness = 0.8.dp, color = palette.dockTopLine)
+        if (!isPixelNature) {
+            HorizontalDivider(thickness = 0.8.dp, color = palette.dockTopLine)
+        }
 
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(54.dp)
+                .graphicsLayer { clip = false }
                 .pointerInput(Unit) {
                     val slopPx = viewConfiguration.touchSlop
                     val verticalCancelMargin = 28.dp.toPx()
@@ -322,7 +331,22 @@ fun FluidBottomDock(
                     }
                 }
         ) {
-            Canvas(modifier = Modifier.fillMaxSize()) {
+            if (isPixelNature) {
+                val activeDragPos = when {
+                    touchState.isScrubbing -> touchState.touchTabPos
+                    effectiveDragging -> clampedPagerPos
+                    else -> null
+                }
+                val focusTab = activeDragPos?.roundToInt()?.coerceIn(0, 2) ?: clampedSelected
+                PixelNatureDockView(
+                    selectedTabIndex = clampedSelected,
+                    focusTab = focusTab,
+                    dragTabPos = activeDragPos,
+                    showSettingsBadge = showSettingsBadge,
+                    onTabSelected = currentOnTabSelected
+                )
+            } else {
+                Canvas(modifier = Modifier.fillMaxSize()) {
                 // Read animTick to bind frame invalidations without recomposing parent composables
                 @Suppress("UNUSED_VARIABLE")
                 val tick = spring.animTick
@@ -493,6 +517,7 @@ fun FluidBottomDock(
                         }
                     }
                 }
+            }
             }
         }
     }

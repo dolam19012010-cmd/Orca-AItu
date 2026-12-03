@@ -30,6 +30,7 @@ import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.Shader
 import android.graphics.Typeface
+import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
 import android.hardware.SensorManager
@@ -110,6 +111,7 @@ import com.csorca.orcaaitu.domain.filter.SummaryParser
 import com.csorca.orcaaitu.domain.filter.TaskItem
 import com.csorca.orcaaitu.domain.filter.TaskStatus
 import com.csorca.orcaaitu.ui.MainActivity
+import com.csorca.orcaaitu.ui.components.createOrcaC1PixelBitmap
 import com.csorca.orcaaitu.ui.theme.BubbleThemeColors
 import com.csorca.orcaaitu.ui.theme.resolveBubbleThemeColors
 import java.util.concurrent.ConcurrentHashMap
@@ -203,6 +205,7 @@ class FloatingBubbleService : Service() {
         }
     }
     private var unreadDotView: View? = null
+    private var pixelOrcaOrbBitmap: Bitmap? = null
     private var lastKnownSummaryId: Long? = null
     private var prewarmedCardShell: CardShellHolder? = null
     private var lastWindowInsets: WindowInsetsCompat? = null
@@ -670,6 +673,7 @@ class FloatingBubbleService : Service() {
             }
         } else {
             preWarmCardShell()
+            bubbleRootView?.let { renderCollapsedBubble(it) }
         }
     }
 
@@ -1103,6 +1107,7 @@ class FloatingBubbleService : Service() {
             } catch (e: Exception) {}
         }
 
+        val isPixelNatureOrb = resolveBubbleThemeColors(this).isPixelNature
         // Bubble Container: 44dp compact circle
         val bubble = FrameLayout(this).apply {
             alpha = currentAlpha
@@ -1113,7 +1118,11 @@ class FloatingBubbleService : Service() {
             }
             background = GradientDrawable().apply {
                 shape = GradientDrawable.OVAL
-                colors = intArrayOf(Color.parseColor("#27272A"), Color.parseColor("#09090B"))
+                colors = if (isPixelNatureOrb) {
+                    intArrayOf(Color.parseColor("#38BDF8"), Color.parseColor("#0284C7"))
+                } else {
+                    intArrayOf(Color.parseColor("#27272A"), Color.parseColor("#09090B"))
+                }
                 gradientType = GradientDrawable.RADIAL_GRADIENT
                 gradientRadius = bubbleSize.toFloat()
                 setStroke(dpToPx(1), Color.parseColor("#FFFFFF"))
@@ -1122,12 +1131,29 @@ class FloatingBubbleService : Service() {
         }
         activeBubbleView = bubble
 
-        // Inner Icon (28dp) - Sleek Vector Orca Logo
+        // Inner Icon (28dp) - Crisp Pixel Model C1 Orca in Pixel Nature, Vector Logo otherwise
         val icon = ImageView(this).apply {
-            setImageResource(R.drawable.ic_aitu_logo)
-            val iconSize = dpToPx(28)
-            layoutParams = FrameLayout.LayoutParams(iconSize, iconSize).apply {
-                gravity = Gravity.CENTER
+            if (isPixelNatureOrb) {
+                val orcaBmp = pixelOrcaOrbBitmap ?: createOrcaC1PixelBitmap(scale = 2).also {
+                    pixelOrcaOrbBitmap = it
+                }
+                setImageDrawable(
+                    BitmapDrawable(resources, orcaBmp).apply {
+                        isFilterBitmap = false
+                    }
+                )
+                scaleType = ImageView.ScaleType.FIT_CENTER
+                val iconW = dpToPx(32)
+                val iconH = dpToPx(18)
+                layoutParams = FrameLayout.LayoutParams(iconW, iconH).apply {
+                    gravity = Gravity.CENTER
+                }
+            } else {
+                setImageResource(R.drawable.ic_aitu_logo)
+                val iconSize = dpToPx(28)
+                layoutParams = FrameLayout.LayoutParams(iconSize, iconSize).apply {
+                    gravity = Gravity.CENTER
+                }
             }
         }
         bubble.addView(icon)
@@ -4078,6 +4104,7 @@ class FloatingBubbleService : Service() {
         currentAnimator = null
         sessionSummaryCache.clear()
         wallpaperManager.release()
+        pixelOrcaOrbBitmap = null
         dialogRenderer.dismissActiveDialogs()
         taskBoardController.clearSessionTransientState()
         hideDismissTarget(immediate = true)

@@ -27,6 +27,12 @@ enum class AppThemePreset(
         isLight = true,
         swatchColor = Color(0xFFF472B6),
         selectionRingColor = Color(0xFFEC4899)
+    ),
+    PIXEL_NATURE(
+        id = "pixel_nature",
+        isLight = true,
+        swatchColor = Color(0xFF56B870),
+        selectionRingColor = Color(0xFF0284C7)
     );
 
     companion object {
@@ -185,6 +191,43 @@ private val SakuraBlushPalette = AituPalette(
     useSerifHeaders = false
 )
 
+private val PixelNaturePalette = AituPalette(
+    preset = AppThemePreset.PIXEL_NATURE,
+    isLight = true,
+    isCustomWallpaper = false,
+    primary = Color(0xFF0284C7),
+    onPrimary = Color(0xFFFFFFFF),
+    accent = Color(0xFF0369A1),
+    emerald = Color(0xFF059669),
+    rose = Color(0xFFDC2626),
+    amber = Color(0xFFD97706),
+    background = Color(0xFF8CCCF6),
+    surface = Color(0xEEF4FAFF),
+    surfaceVariant = Color(0xCFE6F4EC),
+    glassSurface = Color(0x74FFFFFF),
+    glassSurfaceCard = Color(0x78FFFFFF),
+    glassSurfaceInner = Color(0x66FFFFFF),
+    glassBorder = Color(0xB8FFFFFF),
+    glassBorderSubtle = Color(0x88DCEEE2),
+    glassBorderHighlight = Color(0xE0BAE6FD),
+    cardBorder = Color(0x90CBD5E1),
+    textPrimary = Color(0xFF0F172A),
+    textSecondary = Color(0xFF334155),
+    textMuted = Color(0xFF64748B),
+    activePillBg = Color(0xFF2CB5E8),
+    activePillText = Color(0xFFFFFFFF),
+    dockBackground = Color.Transparent,
+    dockTopLine = Color.Transparent,
+    dockFluidColor = Color(0xFF2CB5E8),
+    dockIconActive = Color(0xFF0284C7),
+    dockIconMuted = Color(0xFF5C3A21),
+    dockIconFillHint = Color(0x2E0284C7),
+    iconStrokeWidth = 1.75f,
+    iconSharpCorners = true,
+    useSliderSettingsIcon = true,
+    useSerifHeaders = false
+)
+
 private fun liquidGlassPhotoPalette(basePreset: AppThemePreset) = AituPalette(
     preset = basePreset,
     isLight = false,
@@ -228,6 +271,7 @@ fun resolveAituPalette(preset: AppThemePreset, useCustomWallpaper: Boolean): Ait
         AppThemePreset.OBSIDIAN -> ObsidianPalette
         AppThemePreset.SWISS_PAPER -> SwissPaperPalette
         AppThemePreset.SAKURA_BLUSH -> SakuraBlushPalette
+        AppThemePreset.PIXEL_NATURE -> PixelNaturePalette
     }
 }
 

@@ -18,7 +18,9 @@ import android.graphics.drawable.GradientDrawable
 import android.util.Log
 import android.util.TypedValue
 import android.view.View
+import com.csorca.orcaaitu.R
 import com.csorca.orcaaitu.data.preferences.UserPreferences
+import com.csorca.orcaaitu.ui.theme.AppThemePreset
 import com.csorca.orcaaitu.ui.theme.resolveBubbleThemeColors
 import com.csorca.orcaaitu.ui.wallpaper.WallpaperColorExtractor
 import com.csorca.orcaaitu.ui.wallpaper.WallpaperMode
@@ -75,7 +77,47 @@ class BubbleWallpaperManager(
 
     fun loadWallpaperBitmapOptimized(maxWidth: Int, maxHeight: Int): Bitmap? {
         val prefs = UserPreferences.getInstance(appContext)
-        val path = if (prefs.isUsingCustomWallpaper()) prefs.getWallpaperPath() else null
+        val useCustom = prefs.isUsingCustomWallpaper()
+        val isPixelNature = !useCustom && prefs.getSelectedTheme() == AppThemePreset.PIXEL_NATURE
+        if (!useCustom && !isPixelNature) {
+            cachedWallpaperBmp = null
+            lastWallpaperPath = null
+            return null
+        }
+
+        if (isPixelNature) {
+            val presetKey = "preset://pixel_nature"
+            if (cachedWallpaperBmp != null && lastWallpaperPath == presetKey) {
+                return cachedWallpaperBmp
+            }
+            return try {
+                val boundsOpts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                BitmapFactory.decodeResource(appContext.resources, R.drawable.bg_pixel_nature_meadow, boundsOpts)
+                var sample = 1
+                if (maxWidth > 0 && maxHeight > 0 && (boundsOpts.outHeight > maxHeight || boundsOpts.outWidth > maxWidth)) {
+                    val halfHeight = boundsOpts.outHeight / 2
+                    val halfWidth = boundsOpts.outWidth / 2
+                    while (halfHeight / sample >= maxHeight && halfWidth / sample >= maxWidth) {
+                        sample *= 2
+                    }
+                }
+                val decodeOpts = BitmapFactory.Options().apply {
+                    inSampleSize = sample
+                    inPreferredConfig = Bitmap.Config.RGB_565
+                }
+                val bmp = BitmapFactory.decodeResource(appContext.resources, R.drawable.bg_pixel_nature_meadow, decodeOpts)
+                cachedWallpaperBmp = bmp
+                lastWallpaperPath = presetKey
+                lastWallpaperModified = 0L
+                bmp
+            } catch (t: Throwable) {
+                Log.e(TAG, "Lỗi tải nền Pixel Nature: ${t.message}")
+                cachedWallpaperBmp = null
+                null
+            }
+        }
+
+        val path = prefs.getWallpaperPath()
         if (path.isNullOrBlank()) {
             cachedWallpaperBmp = null
             lastWallpaperPath = null
@@ -136,6 +178,15 @@ class BubbleWallpaperManager(
                 strokeColor = theme.cardStroke,
                 strokeWidth = dpToPx(1).toFloat()
             )
+        } else if (theme.isPixelNature && wallpaperBmp != null) {
+            card.background = FrostedWallpaperDrawable(
+                bitmap = wallpaperBmp,
+                cornerRadius = dpToPx(24).toFloat(),
+                scrimColor = Color.argb(156, 245, 251, 255),
+                strokeColor = theme.cardStroke,
+                strokeWidth = dpToPx(1).toFloat(),
+                filterBitmap = false
+            )
         } else {
             card.background = GradientDrawable().apply {
                 setColor(theme.cardBg)
@@ -173,9 +224,12 @@ internal class FrostedWallpaperDrawable(
     private val cornerRadius: Float,
     private val scrimColor: Int,
     private val strokeColor: Int,
-    private val strokeWidth: Float
+    private val strokeWidth: Float,
+    filterBitmap: Boolean = true
 ) : Drawable() {
-    private val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        isFilterBitmap = filterBitmap
+    }
     private val scrimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = scrimColor }
     private val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = strokeColor

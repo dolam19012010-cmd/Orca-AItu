@@ -34,6 +34,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import com.csorca.orcaaitu.ui.theme.AppThemePreset
 import com.csorca.orcaaitu.ui.theme.LocalAituColors
 import com.csorca.orcaaitu.ui.wallpaper.WallpaperColorExtractor
 import com.csorca.orcaaitu.ui.wallpaper.WallpaperMode
@@ -95,7 +96,9 @@ fun AppWallpaperBackground(
             .fillMaxSize()
             .background(palette.background)
     ) {
-        if (loadedBitmap != null) {
+        if (!useCustomWallpaper && palette.preset == AppThemePreset.PIXEL_NATURE) {
+            PixelNatureBackdrop()
+        } else if (loadedBitmap != null) {
             val imageBitmap = remember(loadedBitmap) { loadedBitmap!!.asImageBitmap() }
             val (topScrimAlpha, bottomScrimAlpha) = remember(wallpaperAvgColor, mode) {
                 WallpaperColorExtractor.computeAdaptiveScrimAlphas(wallpaperAvgColor, mode)

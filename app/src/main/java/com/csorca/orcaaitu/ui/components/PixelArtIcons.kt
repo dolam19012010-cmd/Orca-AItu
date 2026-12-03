@@ -1,0 +1,529 @@
+package com.csorca.orcaaitu.ui.components
+
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import kotlin.math.ceil
+
+private val GRID_SUN_CLOUD = arrayOf(
+    "....Y...Y.....",
+    ".Y..Y...Y..Y..",
+    "..Y..OOO..Y...",
+    "...OOYYYOO....",
+    ".YYOYYYYYCC...",
+    "...OYYCWWWWC..",
+    "..OOYCWWWWWWC.",
+    "..CCCWWWWWWWWC",
+    ".CWWWWWWWWWWWC",
+    ".CBBBBBBBBBBBC",
+    "..CCCCCCCCCCC.",
+    ".............."
+)
+
+private val GRID_MOON_CLOUD = arrayOf(
+    ".......OOO....",
+    "......OYYO....",
+    ".....OYYO.....",
+    ".....OYYO..P..",
+    ".....OYYCC....",
+    "....CCWWWWC...",
+    "..CCWWWWWWWWC.",
+    ".CWWWWWWWWWWWC",
+    ".CBBBBBBBBBBBC",
+    "..CCCCCCCCCCC.",
+    "..............",
+    ".............."
+)
+
+private val GRID_FAST = arrayOf(
+    "......OOO.....",
+    ".....OYYO.....",
+    "....OYYO......",
+    "...OYYYO......",
+    "..OYYYYYYYYO..",
+    "..OOOOOYYYO...",
+    ".....OYYYO....",
+    "....OYYO......",
+    "...OYYO.......",
+    "..OYOO........",
+    "..OO..........",
+    ".............."
+)
+
+private val GRID_BALANCED = arrayOf(
+    "......TT......",
+    "..TTTTTTTTTT..",
+    "..T...TT...T..",
+    ".T.T..TT..T.T.",
+    "T...T.TT.T...T",
+    "TTTTT.TT.TTTTT",
+    ".BBB..TT..BBB.",
+    "......TT......",
+    "......TT......",
+    "..TTTTTTTTTT..",
+    "..............",
+    ".............."
+)
+
+private val GRID_DEEP = arrayOf(
+    "....OOOOOO....",
+    "...OWWWWWWO...",
+    "..OWWOOOOWWO..",
+    "..OWOOTTOOWO..",
+    "..OWWOOOOWWO..",
+    "...OOOOOOOO...",
+    "....OOOOOO....",
+    ".....TTTT.....",
+    ".....TTTT.....",
+    "......TT......",
+    "..............",
+    ".............."
+)
+
+private val GRID_HOURGLASS = arrayOf(
+    "..TTTTTTTTTT..",
+    "...TFFFFFFT...",
+    "...TFWWWWFT...",
+    "....TFYYFT....",
+    ".....TFFT.....",
+    ".....TFFT.....",
+    "....TFYYFT....",
+    "...TFWYYWFT...",
+    "...TYYYYYYT...",
+    "..TTTTTTTTTT..",
+    "..............",
+    ".............."
+)
+
+private val GRID_HISTORY = arrayOf(
+    "....TTTTTT....",
+    "..TTFFFFFFTT..",
+    ".TT........TT.",
+    "TT....TT....TT",
+    "T.....TT.....T",
+    "T.....TTTT...T",
+    "T......TT....T",
+    "TT..........TT",
+    ".TT........TT.",
+    "..TT......TT..",
+    "....TTTTTT....",
+    ".............."
+)
+
+private val GRID_NOTES = arrayOf(
+    "..TTTTTTTTTT..",
+    ".TTFFFFFFFFTT.",
+    ".TFTTTTTTTTFT.",
+    ".TFFFFFFFFFFT.",
+    ".TFTTTTTTTTFT.",
+    ".TFFFFFFFFFFT.",
+    ".TFTTTTTTFFFT.",
+    ".TFFFFFFFFFFT.",
+    ".TFFFFFFFFFFT.",
+    ".TTFFFFFFFFTT.",
+    "..TTTTTTTTTT..",
+    ".............."
+)
+
+private val GRID_SETTINGS = arrayOf(
+    "..............",
+    "....TT........",
+    "TTTTBBTTTTTTTT",
+    "....TT........",
+    "..............",
+    "........TT....",
+    "TTTTTTTTBBTTTT",
+    "........TT....",
+    "..............",
+    "...TT.........",
+    "TTTBBTTTTTTTTT",
+    "...TT........."
+)
+
+private val GRID_CHAT_BUBBLE = arrayOf(
+    "..TTTTTTTTTT..",
+    ".TTFFFFFFFFTT.",
+    ".TFTTFFFFTTFT.",
+    ".TFFFFFFFFFFT.",
+    ".TFTTTTTTFFFT.",
+    ".TFFFFFFFFFFT.",
+    "..TTTTTTTTTT..",
+    "....TTT.......",
+    "...TT.........",
+    "..T...........",
+    "..............",
+    ".............."
+)
+
+private val GRID_SEND_ARROW = arrayOf(
+    "..............",
+    ".......TT.....",
+    ".......TTT....",
+    ".TTTTTTTTTT...",
+    ".TTTTTTTTTTT..",
+    ".TTTTTTTTTT...",
+    ".......TTT....",
+    ".......TT.....",
+    "..............",
+    ".............."
+)
+
+private val GRID_STOP_SQUARE = arrayOf(
+    "............",
+    "............",
+    "..TTTTTTTT..",
+    "..TTTTTTTT..",
+    "..TTTTTTTT..",
+    "..TTTTTTTT..",
+    "..TTTTTTTT..",
+    "..TTTTTTTT..",
+    "..TTTTTTTT..",
+    "..TTTTTTTT..",
+    "............",
+    "............"
+)
+
+private val GRID_MIC = arrayOf(
+    "....TTTT....",
+    "...TTWWTT...",
+    "...TTTTTT...",
+    "...TTTTTT...",
+    "...TTTTTT...",
+    ".T..TTTT..T.",
+    ".TT......TT.",
+    "..TTTTTTTT..",
+    ".....TT.....",
+    ".....TT.....",
+    "...TTTTTT...",
+    "............"
+)
+
+private val GRID_ADVICE_SPARK = arrayOf(
+    "......TT......",
+    "......TT......",
+    ".....TYYT.....",
+    "....TYYYYT....",
+    "..TTYYWWYYTT..",
+    "TTTTYWWWWYTTTT",
+    "..TTYYWWYYTT..",
+    "....TYYYYT....",
+    ".....TYYT.....",
+    "......TT......",
+    "......TT......",
+    ".............."
+)
+
+private val GRID_TASKS_CHECK = arrayOf(
+    "..TTTTTTTTTT..",
+    ".TTFFFFFFFFTT.",
+    ".TFFFFFFFFGGT.",
+    ".TFFFFFFFGGGT.",
+    ".TFFFFFFGGGFT.",
+    ".TFGGFFGGGFFT.",
+    ".TFGGGGGGFFFT.",
+    ".TFFGGGGFFFFT.",
+    ".TFFFGGFFFFFT.",
+    ".TTFFFFFFFFTT.",
+    "..TTTTTTTTTT..",
+    ".............."
+)
+
+private val GRID_ALARM_CLOCK = arrayOf(
+    ".TT......TT.",
+    "T..TTTTTT..T",
+    "..TTFFFFTT..",
+    ".TFWWTWWFFT.",
+    ".TFWWTWWFFT.",
+    ".TFWWTTTFFT.",
+    ".TFWWWWWWFT.",
+    ".TTTTTTTTTT.",
+    "..T......T..",
+    "............"
+)
+
+private val GRID_PIN = arrayOf(
+    "...TTTTTT...",
+    "....TTTT....",
+    "....TTTT....",
+    "...TFFFFT...",
+    "..TTTTTTTT..",
+    ".....TT.....",
+    ".....TT.....",
+    ".....TT.....",
+    ".....TT.....",
+    "............"
+)
+
+private val GRID_LOCK = arrayOf(
+    "....TTTT....",
+    "...TT..TT...",
+    "...T....T...",
+    "..TTTTTTTT..",
+    ".TTFFFFFFTT.",
+    ".TFFFTTFFFT.",
+    ".TFFFTTFFFT.",
+    ".TFFFFFFFFT.",
+    ".TTFFFFFFTT.",
+    "..TTTTTTTT..",
+    "............",
+    "............"
+)
+
+private val GRID_BOOKMARK = arrayOf(
+    "...TTTTTT...",
+    "...TFFFFT...",
+    "...TFFFFT...",
+    "...TFFFFT...",
+    "...TFFFFT...",
+    "...TFFFFT...",
+    "...TFFFFT...",
+    "...TFFFFT...",
+    "...TT..TT...",
+    "...T....T...",
+    "............",
+    "............"
+)
+
+private val GRID_SEARCH = arrayOf(
+    "....TTTT....",
+    "..TTFFFFTT..",
+    ".TT......TT.",
+    ".T........T.",
+    ".T........T.",
+    ".TT......TT.",
+    "..TTFFFFTT..",
+    "....TTTT.TT.",
+    "..........TT",
+    "...........T",
+    "............",
+    "............"
+)
+
+private val GRID_TRASH = arrayOf(
+    "....TTTT....",
+    "..TTTTTTTT..",
+    ".TT......TT.",
+    "..TTTTTTTT..",
+    "...T.TT.T...",
+    "...T.TT.T...",
+    "...T.TT.T...",
+    "...T.TT.T...",
+    "...T.TT.T...",
+    "...TTTTTT...",
+    "............",
+    "............"
+)
+
+private val GRID_RESTORE = arrayOf(
+    "....TTTTTT..",
+    "..TT......TT",
+    ".TT........T",
+    "TTTT.......T",
+    "TTT........T",
+    ".T.........T",
+    "..........TT",
+    "..TT....TTT.",
+    "....TTTTT...",
+    "............",
+    "............",
+    "............"
+)
+
+private val GRID_COPY = arrayOf(
+    ".TTTTTT.....",
+    ".T....T.....",
+    ".T..TTTTTTT.",
+    ".T..TFFFFFT.",
+    ".TTTTFFFFFT.",
+    "....TFFFFFT.",
+    "....TFFFFFT.",
+    "....TFFFFFT.",
+    "....TTTTTTT.",
+    "............",
+    "............",
+    "............"
+)
+
+private val GRID_PLUS = arrayOf(
+    ".....TT.....",
+    ".....TT.....",
+    ".....TT.....",
+    ".....TT.....",
+    ".TTTTTTTTTT.",
+    ".TTTTTTTTTT.",
+    ".....TT.....",
+    ".....TT.....",
+    ".....TT.....",
+    ".....TT.....",
+    "............",
+    "............"
+)
+
+private val GRID_CHECK = arrayOf(
+    "............",
+    ".........TT.",
+    "........TTT.",
+    ".......TTT..",
+    ".TT...TTT...",
+    ".TTT.TTT....",
+    "..TTTTT.....",
+    "...TTT......",
+    "....T.......",
+    "............"
+)
+
+private val GRID_PALETTE = arrayOf(
+    "...TTTTTT...",
+    "..TTFFFFTT..",
+    ".TFYYFFRFFT.",
+    "TFYFFFFFFBFT",
+    "TFFFFFFFFFFT",
+    "TFFFFGFFFFFT",
+    ".TFFFFFFFFT.",
+    "..TTFFFFTT..",
+    "...TTTTTT...",
+    "............"
+)
+
+private val GRID_PHOTO = arrayOf(
+    ".TTTTTTTTTT.",
+    ".TFFFFFFFFT.",
+    ".TFYYFFGGGT.",
+    ".TFFFFGGGGT.",
+    ".TFFGGGGGGT.",
+    ".TFGGGGGGGT.",
+    ".TGGGGGGGGT.",
+    ".TTTTTTTTTT.",
+    "............",
+    "............"
+)
+
+private val GRID_MODE_CLEAR = arrayOf(
+    "..TTTTTTTT..",
+    ".TTFFFFFFTT.",
+    ".TFFFFFFFFT.",
+    ".TFFFTTFFFT.",
+    ".TFFFTTFFFT.",
+    ".TFFFFFFFFT.",
+    ".TTFFFFFFTT.",
+    "..TTTTTTTT..",
+    "............",
+    "............"
+)
+
+private val GRID_MODE_BLUR = arrayOf(
+    ".....TT.....",
+    "....TFFT....",
+    "...TFFFFT...",
+    "..TFWWFFFT..",
+    "..TFWFFFFT..",
+    "..TFFFFFFT..",
+    "...TFFFFT...",
+    "....TTTT....",
+    "............",
+    "............"
+)
+
+private val GRID_MODE_DYNAMIC = arrayOf(
+    "............",
+    "...TTTTTT...",
+    ".TTTFFFFTTT.",
+    "TTFFTTTTFFTT",
+    ".TTTFFFFTTT.",
+    "...TTTTTT...",
+    "............",
+    "............"
+)
+
+private val GRID_CLOSE = arrayOf(
+    "............",
+    "..TT....TT..",
+    "..TTT..TTT..",
+    "...TTTTTT...",
+    "....TTTT....",
+    "...TTTTTT...",
+    "..TTT..TTT..",
+    "..TT....TT..",
+    "............",
+    "............"
+)
+
+/**
+ * Renders crisp integer-aligned 16-bit pixel art matrices for all [AituIconKind] entries.
+ * Zero per-draw heap allocations.
+ */
+internal fun DrawScope.drawPixelArtIcon(
+    kind: AituIconKind,
+    tint: Color,
+    active: Boolean,
+    softFill: Color
+) {
+    val grid = when (kind) {
+        AituIconKind.HISTORY -> GRID_HISTORY
+        AituIconKind.NOTES -> GRID_NOTES
+        AituIconKind.SETTINGS -> GRID_SETTINGS
+        AituIconKind.FAST -> GRID_FAST
+        AituIconKind.BALANCED -> GRID_BALANCED
+        AituIconKind.DEEP -> GRID_DEEP
+        AituIconKind.HOURGLASS -> GRID_HOURGLASS
+        AituIconKind.CHAT_BUBBLE -> GRID_CHAT_BUBBLE
+        AituIconKind.SEND_ARROW -> GRID_SEND_ARROW
+        AituIconKind.STOP_SQUARE -> GRID_STOP_SQUARE
+        AituIconKind.MIC -> GRID_MIC
+        AituIconKind.ADVICE_SPARK -> GRID_ADVICE_SPARK
+        AituIconKind.TASKS_CHECK -> GRID_TASKS_CHECK
+        AituIconKind.ALARM_CLOCK -> GRID_ALARM_CLOCK
+        AituIconKind.PIN -> GRID_PIN
+        AituIconKind.LOCK -> GRID_LOCK
+        AituIconKind.BOOKMARK -> GRID_BOOKMARK
+        AituIconKind.SEARCH -> GRID_SEARCH
+        AituIconKind.TRASH -> GRID_TRASH
+        AituIconKind.RESTORE -> GRID_RESTORE
+        AituIconKind.COPY -> GRID_COPY
+        AituIconKind.PLUS -> GRID_PLUS
+        AituIconKind.CHECK -> GRID_CHECK
+        AituIconKind.PALETTE -> GRID_PALETTE
+        AituIconKind.PHOTO -> GRID_PHOTO
+        AituIconKind.MODE_CLEAR -> GRID_MODE_CLEAR
+        AituIconKind.MODE_BLUR -> GRID_MODE_BLUR
+        AituIconKind.MODE_DYNAMIC -> GRID_MODE_DYNAMIC
+        AituIconKind.CLOSE -> GRID_CLOSE
+        AituIconKind.SUN_CLOUD -> GRID_SUN_CLOUD
+        AituIconKind.MOON_CLOUD -> GRID_MOON_CLOUD
+    }
+
+    val rows = grid.size
+    val cols = grid[0].length
+    val cellW = size.width / cols.toFloat()
+    val cellH = size.height / rows.toFloat()
+    val fillTint = if (active && softFill.alpha > 0.05f) softFill else tint.copy(alpha = 0.22f)
+
+    for (r in 0 until rows) {
+        val row = grid[r]
+        for (c in 0 until row.length) {
+            val ch = row[c]
+            if (ch == '.') continue
+            val col = when (ch) {
+                'T' -> tint
+                'F' -> fillTint
+                'Y' -> Color(0xFFFACC15)
+                'O' -> Color(0xFFF59E0B)
+                'W' -> Color(0xFFFFFFFF)
+                'B' -> Color(0xFFBAE6FD)
+                'C' -> Color(0xFF0EA5E9)
+                'G' -> Color(0xFF10B981)
+                'R' -> Color(0xFFF43F5E)
+                'P' -> Color(0xFFFDE68A)
+                else -> tint
+            }
+            val left = c * cellW
+            val top = r * cellH
+            drawRect(
+                color = col,
+                topLeft = Offset(left, top),
+                size = Size(ceil(cellW + 0.35f), ceil(cellH + 0.35f))
+            )
+        }
+    }
+}

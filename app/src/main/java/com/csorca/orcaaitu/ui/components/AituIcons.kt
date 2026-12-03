@@ -19,6 +19,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.csorca.orcaaitu.ui.theme.AppThemePreset
 import com.csorca.orcaaitu.ui.theme.LocalAituColors
 import kotlin.math.PI
 import kotlin.math.cos
@@ -98,6 +99,7 @@ fun AituVectorIcon(
     innerDotFill: Color? = null
 ) {
     val palette = LocalAituColors.current
+    val isPixelNature = !palette.isCustomWallpaper && palette.preset == AppThemePreset.PIXEL_NATURE
     val cap = if (palette.iconSharpCorners) StrokeCap.Square else StrokeCap.Round
     val join = if (palette.iconSharpCorners) StrokeJoin.Miter else StrokeJoin.Round
     val strokeW = palette.iconStrokeWidth
@@ -108,6 +110,15 @@ fun AituVectorIcon(
     val reusePath = remember { Path() }
 
     Canvas(modifier = modifier.size(size)) {
+        if (isPixelNature) {
+            drawPixelArtIcon(
+                kind = kind,
+                tint = tint,
+                active = active,
+                softFill = softFill
+            )
+            return@Canvas
+        }
         val scaleX = this.size.width / 24f
         val scaleY = this.size.height / 24f
         val stroke = Stroke(width = strokeW, cap = cap, join = join)

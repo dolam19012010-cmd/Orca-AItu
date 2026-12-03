@@ -45,7 +45,10 @@ import com.csorca.orcaaitu.service.NotificationMonitorService
 import com.csorca.orcaaitu.service.OemSurvivalHelper
 import com.csorca.orcaaitu.ui.components.AppWallpaperBackground
 import com.csorca.orcaaitu.ui.components.FluidBottomDock
+import com.csorca.orcaaitu.ui.components.LocalPixelVfxController
 import com.csorca.orcaaitu.ui.components.OnboardingGuideDialog
+import com.csorca.orcaaitu.ui.components.PixelVfxController
+import com.csorca.orcaaitu.ui.components.PixelVfxOverlayHost
 import com.csorca.orcaaitu.ui.locale.AppStringsProvider
 import com.csorca.orcaaitu.ui.locale.LocalAppStrings
 import com.csorca.orcaaitu.ui.navigation.Screen
@@ -253,6 +256,8 @@ fun MainAppNavHost(
         }
     }
 
+    val pixelVfxController = remember { PixelVfxController() }
+
     AituTheme(
         preset = selectedTheme,
         useCustomWallpaper = useCustomWallpaper
@@ -261,7 +266,10 @@ fun MainAppNavHost(
             modifier = Modifier.fillMaxSize(),
             color = MaterialTheme.colorScheme.background
         ) {
-            CompositionLocalProvider(LocalAppStrings provides strings) {
+            CompositionLocalProvider(
+                LocalAppStrings provides strings,
+                LocalPixelVfxController provides pixelVfxController
+            ) {
                 AppWallpaperBackground(
                     wallpaperPath = wallpaperPath,
                     mode = wallpaperMode,
@@ -319,6 +327,9 @@ fun MainAppNavHost(
                             }
                         )
                     }
+
+                    // Full-screen unclipped, touch-transparent VFX overlay for Pixel Nature smoke & burn
+                    PixelVfxOverlayHost(controller = pixelVfxController)
                 }
             }
         }

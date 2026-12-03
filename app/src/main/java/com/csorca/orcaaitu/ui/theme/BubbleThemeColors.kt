@@ -22,6 +22,7 @@ data class BubbleThemeColors(
     val themeKey: String,
     val isLight: Boolean,
     val isCustomWallpaper: Boolean,
+    val isPixelNature: Boolean = false,
     val wallpaperAvgColor: Int,
     val cardBg: Int,
     val cardStroke: Int,
@@ -108,9 +109,11 @@ fun resolveBubbleThemeColors(
     val palette = resolveAituPalette(preset, useCustomWallpaper)
     val isLight = palette.isLight
     val isPhoto = palette.isCustomWallpaper
+    val isPixelNature = !isPhoto && preset == AppThemePreset.PIXEL_NATURE
 
     val cardBg = when {
         isPhoto -> 0xDD09090B.toInt()
+        isPixelNature -> 0xEBF4FAFF.toInt()
         else -> palette.glassSurface.toPureArgb()
     }
     val innerBg = when {
@@ -119,11 +122,13 @@ fun resolveBubbleThemeColors(
     }
     val inputContainerBg = when {
         isPhoto -> 0x4509090B
+        isPixelNature -> 0xD8F2F9FC.toInt()
         isLight -> palette.dockBackground.toPureArgb()
         else -> 0xFF0B0C10.toInt()
     }
     val inputFieldBg = when {
         isPhoto -> 0x3018181B
+        isPixelNature -> 0xA8FFFFFF.toInt()
         else -> palette.glassSurfaceInner.toPureArgb()
     }
     val amberInt = palette.amber.toPureArgb()
@@ -136,6 +141,7 @@ fun resolveBubbleThemeColors(
         themeKey = "${preset.id}|$useCustomWallpaper|$wallpaperAvgColor",
         isLight = isLight,
         isCustomWallpaper = isPhoto,
+        isPixelNature = isPixelNature,
         wallpaperAvgColor = wallpaperAvgColor,
         cardBg = cardBg,
         cardStroke = palette.glassBorder.toPureArgb(),
@@ -185,6 +191,7 @@ fun resolveBubbleThemeColors(
         queuedHintStroke = withAlphaInt(palette.amber, 0.45f),
         taskRowBg = when {
             isPhoto -> 0x2918181B
+            isPixelNature -> 0x82FFFFFF.toInt()
             isLight -> palette.glassSurfaceInner.toPureArgb()
             else -> palette.glassSurfaceInner.toPureArgb()
         },
