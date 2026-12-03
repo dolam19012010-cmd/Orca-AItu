@@ -57,11 +57,12 @@ import com.csorca.orcaaitu.domain.filter.TaskItem
 import com.csorca.orcaaitu.ui.locale.AppLanguage
 import java.util.Calendar
 import java.util.Locale
+import com.csorca.orcaaitu.ui.theme.AccentAmber
 import com.csorca.orcaaitu.ui.theme.AccentCyan
 import com.csorca.orcaaitu.ui.theme.AccentEmerald
 import com.csorca.orcaaitu.ui.theme.AccentRose
-import com.csorca.orcaaitu.ui.theme.BackgroundDark
 import com.csorca.orcaaitu.ui.theme.CardBorder
+import com.csorca.orcaaitu.ui.theme.LocalAituColors
 import com.csorca.orcaaitu.ui.theme.PrimaryIndigo
 import com.csorca.orcaaitu.ui.theme.SurfaceDark
 import com.csorca.orcaaitu.ui.theme.SurfaceVariantDark
@@ -177,12 +178,12 @@ fun TaskAlarmConfigDialog(
                     modifier = Modifier
                         .fillMaxWidth()
                         .background(
-                            if (isPinned) Color(0xFFF59E0B).copy(alpha = 0.15f) else SurfaceVariantDark.copy(alpha = 0.4f),
+                            if (isPinned) AccentAmber.copy(alpha = 0.15f) else SurfaceVariantDark.copy(alpha = 0.4f),
                             RoundedCornerShape(8.dp)
                         )
                         .border(
                             width = 1.dp,
-                            color = if (isPinned) Color(0xFFF59E0B).copy(alpha = 0.5f) else CardBorder,
+                            color = if (isPinned) AccentAmber.copy(alpha = 0.5f) else CardBorder,
                             shape = RoundedCornerShape(8.dp)
                         )
                         .clickable { isPinned = !isPinned }
@@ -192,14 +193,14 @@ fun TaskAlarmConfigDialog(
                     Checkbox(
                         checked = isPinned,
                         onCheckedChange = { isPinned = it },
-                        colors = CheckboxDefaults.colors(checkedColor = Color(0xFFF59E0B))
+                        colors = CheckboxDefaults.colors(checkedColor = AccentAmber)
                     )
                     Spacer(modifier = Modifier.width(6.dp))
                     Column {
                         Text(
                             text = "📌 Ghim nhiệm vụ lên đầu",
                             fontWeight = FontWeight.Bold,
-                            color = if (isPinned) Color(0xFFFBBF24) else TextSecondaryDark,
+                            color = if (isPinned) AccentAmber else TextSecondaryDark,
                             fontSize = 13.sp
                         )
                         Text(
@@ -262,7 +263,7 @@ fun TaskAlarmConfigDialog(
                                 Text(
                                     text = "📅 ${parsedDateTime?.dateLabel ?: "Hôm nay"} • ${if (task.deadline.isNotBlank()) task.deadline else "Gợi ý tự động"}",
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = if (parsedDateTime?.isFarFuture == true) Color(0xFFF59E0B) else TextMutedDark,
+                                    color = if (parsedDateTime?.isFarFuture == true) AccentAmber else TextMutedDark,
                                     fontWeight = if (parsedDateTime?.isFarFuture == true) FontWeight.Bold else FontWeight.Normal
                                 )
                             }
@@ -273,14 +274,14 @@ fun TaskAlarmConfigDialog(
                             Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .background(Color(0xFF451A03).copy(alpha = 0.5f), RoundedCornerShape(8.dp))
-                                    .border(1.dp, Color(0xFFB45309), RoundedCornerShape(8.dp))
+                                    .background(AccentAmber.copy(alpha = 0.14f), RoundedCornerShape(8.dp))
+                                    .border(1.dp, AccentAmber.copy(alpha = 0.5f), RoundedCornerShape(8.dp))
                                     .padding(8.dp)
                             ) {
                                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                     Text(
                                         text = "💡 Lịch hẹn tương lai (> 24 giờ):",
-                                        color = Color(0xFFFBBF24),
+                                        color = AccentAmber,
                                         fontWeight = FontWeight.Bold,
                                         fontSize = 11.sp
                                     )
@@ -406,7 +407,7 @@ fun TaskAlarmConfigDialog(
                                                         shape = RoundedCornerShape(8.dp)
                                                     )
                                                     .background(
-                                                        color = if (isSelected) PrimaryIndigo.copy(alpha = 0.35f) else SurfaceVariantDark.copy(alpha = 0.4f),
+                                                        color = if (isSelected) PrimaryIndigo.copy(alpha = 0.18f) else SurfaceVariantDark.copy(alpha = 0.4f),
                                                         shape = RoundedCornerShape(8.dp)
                                                     )
                                                     .clickable { cascadeIntervalMinutes = interval }
@@ -415,7 +416,7 @@ fun TaskAlarmConfigDialog(
                                             ) {
                                                 Text(
                                                     text = "${interval}p",
-                                                    color = if (isSelected) Color.White else TextPrimaryDark,
+                                                    color = if (isSelected) AccentCyan else TextPrimaryDark,
                                                     fontSize = 11.sp,
                                                     fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal
                                                 )
@@ -430,7 +431,7 @@ fun TaskAlarmConfigDialog(
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .background(Color.Black.copy(alpha = 0.2f), RoundedCornerShape(8.dp))
+                                .background(SurfaceVariantDark.copy(alpha = 0.45f), RoundedCornerShape(8.dp))
                                 .padding(8.dp),
                             verticalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
@@ -534,7 +535,7 @@ fun TaskAlarmConfigDialog(
                 },
                 colors = ButtonDefaults.buttonColors(
                     containerColor = PrimaryIndigo,
-                    contentColor = BackgroundDark
+                    contentColor = LocalAituColors.current.onPrimary
                 ),
                 shape = RoundedCornerShape(8.dp)
             ) {
@@ -542,13 +543,13 @@ fun TaskAlarmConfigDialog(
                     imageVector = Icons.Default.Check,
                     contentDescription = null,
                     modifier = Modifier.size(16.dp),
-                    tint = BackgroundDark
+                    tint = LocalAituColors.current.onPrimary
                 )
                 Spacer(modifier = Modifier.width(6.dp))
                 Text(
                     text = "Lưu thiết lập",
                     fontWeight = FontWeight.Bold,
-                    color = BackgroundDark
+                    color = LocalAituColors.current.onPrimary
                 )
             }
         },

@@ -79,11 +79,11 @@ import com.csorca.orcaaitu.domain.prompt.PromptPersona
 import com.csorca.orcaaitu.ui.theme.AccentCyan
 import com.csorca.orcaaitu.ui.theme.AccentEmerald
 import com.csorca.orcaaitu.ui.theme.AccentRose
-import com.csorca.orcaaitu.ui.theme.BackgroundDark
 import com.csorca.orcaaitu.ui.theme.CardBorder
 import com.csorca.orcaaitu.ui.theme.GlassBorder
 import com.csorca.orcaaitu.ui.theme.GlassBorderSubtle
 import com.csorca.orcaaitu.ui.theme.GlassSurfaceDark
+import com.csorca.orcaaitu.ui.theme.LocalAituColors
 import com.csorca.orcaaitu.ui.theme.PrimaryIndigo
 import com.csorca.orcaaitu.ui.theme.SurfaceDark
 import com.csorca.orcaaitu.ui.theme.SurfaceVariantDark
@@ -293,17 +293,17 @@ private fun ManagedCodeKeyPanel(
                 shape = RoundedCornerShape(10.dp),
                 colors = ButtonDefaults.buttonColors(
                     containerColor = PrimaryIndigo,
-                    contentColor = BackgroundDark
+                    contentColor = LocalAituColors.current.onPrimary
                 )
             ) {
                 if (isCheckingCode) {
-                    CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = BackgroundDark)
+                    CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = LocalAituColors.current.onPrimary)
                 } else {
-                    Icon(imageVector = Icons.Default.Check, contentDescription = null, tint = BackgroundDark, modifier = Modifier.size(18.dp))
+                    Icon(imageVector = Icons.Default.Check, contentDescription = null, tint = LocalAituColors.current.onPrimary, modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(
                         text = if (isEnUi) "Verify & Activate" else "Kích hoạt & Kiểm tra",
-                        color = BackgroundDark,
+                        color = LocalAituColors.current.onPrimary,
                         fontWeight = FontWeight.Bold
                     )
                 }
@@ -534,13 +534,13 @@ internal fun MultiKeyPoolSection(
                     modifier = Modifier.weight(1f),
                     colors = ButtonDefaults.buttonColors(
                         containerColor = PrimaryIndigo,
-                        contentColor = BackgroundDark
+                        contentColor = LocalAituColors.current.onPrimary
                     ),
                     shape = RoundedCornerShape(10.dp)
                 ) {
-                    Icon(imageVector = Icons.Default.Add, contentDescription = null, tint = BackgroundDark)
+                    Icon(imageVector = Icons.Default.Add, contentDescription = null, tint = LocalAituColors.current.onPrimary)
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text("Th\u00EAm Key", color = BackgroundDark, fontWeight = FontWeight.Bold)
+                    Text("Th\u00EAm Key", color = LocalAituColors.current.onPrimary, fontWeight = FontWeight.Bold)
                 }
 
                 OutlinedButton(
@@ -655,7 +655,7 @@ internal fun PersonaStyleSection(
                                     Icon(
                                         imageVector = Icons.Default.Check,
                                         contentDescription = null,
-                                        tint = Color.White,
+                                        tint = LocalAituColors.current.onPrimary,
                                         modifier = Modifier.size(14.dp)
                                     )
                                 }
@@ -741,13 +741,13 @@ internal fun FixedContextSection(
                 modifier = Modifier.align(Alignment.End),
                 colors = ButtonDefaults.buttonColors(
                     containerColor = PrimaryIndigo,
-                    contentColor = BackgroundDark
+                    contentColor = LocalAituColors.current.onPrimary
                 ),
                 shape = RoundedCornerShape(8.dp)
             ) {
-                Icon(imageVector = Icons.Default.Check, contentDescription = null, modifier = Modifier.size(16.dp), tint = BackgroundDark)
+                Icon(imageVector = Icons.Default.Check, contentDescription = null, modifier = Modifier.size(16.dp), tint = LocalAituColors.current.onPrimary)
                 Spacer(modifier = Modifier.width(6.dp))
-                Text("Lưu Bối Cảnh", fontSize = 13.sp, color = BackgroundDark, fontWeight = FontWeight.Bold)
+                Text("Lưu Bối Cảnh", fontSize = 13.sp, color = LocalAituColors.current.onPrimary, fontWeight = FontWeight.Bold)
             }
         }
     }
@@ -1006,7 +1006,7 @@ private fun KeyItemRow(
                 ) {
                     Text(
                         text = "$index",
-                        color = BackgroundDark,
+                        color = LocalAituColors.current.onPrimary,
                         style = MaterialTheme.typography.labelSmall,
                         fontWeight = FontWeight.Bold,
                         fontSize = 10.sp
@@ -1033,7 +1033,7 @@ private fun KeyItemRow(
                 checked = config.isEnabled,
                 onCheckedChange = onToggle,
                 colors = SwitchDefaults.colors(
-                    checkedThumbColor = BackgroundDark,
+                    checkedThumbColor = LocalAituColors.current.onPrimary,
                     checkedTrackColor = PrimaryIndigo
                 )
             )

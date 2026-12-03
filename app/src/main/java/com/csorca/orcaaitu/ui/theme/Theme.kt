@@ -1,59 +1,86 @@
 package com.csorca.orcaaitu.ui.theme
 
 import android.app.Activity
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowCompat
 
-private val DarkColorScheme = darkColorScheme(
-    primary = PrimaryIndigo,
-    onPrimary = BackgroundDark,
-    primaryContainer = PrimaryIndigoDark,
-    onPrimaryContainer = TextPrimaryDark,
-    secondary = AccentCyan,
-    onSecondary = BackgroundDark,
-    tertiary = AccentEmerald,
-    background = BackgroundDark,
-    surface = SurfaceDark,
-    surfaceVariant = SurfaceVariantDark,
-    onBackground = TextPrimaryDark,
-    onSurface = TextPrimaryDark,
-    onSurfaceVariant = TextSecondaryDark,
-    outline = GlassBorder,
-    outlineVariant = GlassBorderSubtle,
-    error = AccentRose
-)
-
 @Composable
 fun AituTheme(
-    darkTheme: Boolean = true, // Default to sleek modern dark theme
+    preset: AppThemePreset = AppThemePreset.OBSIDIAN,
+    useCustomWallpaper: Boolean = false,
     content: @Composable () -> Unit
 ) {
-    val colorScheme = DarkColorScheme
+    val palette = resolveAituPalette(preset = preset, useCustomWallpaper = useCustomWallpaper)
+    val colorScheme = if (palette.isLight) {
+        lightColorScheme(
+            primary = palette.primary,
+            onPrimary = palette.onPrimary,
+            primaryContainer = palette.surfaceVariant,
+            onPrimaryContainer = palette.textPrimary,
+            secondary = palette.accent,
+            onSecondary = palette.onPrimary,
+            tertiary = palette.emerald,
+            background = palette.background,
+            surface = palette.surface,
+            surfaceVariant = palette.surfaceVariant,
+            onBackground = palette.textPrimary,
+            onSurface = palette.textPrimary,
+            onSurfaceVariant = palette.textSecondary,
+            outline = palette.glassBorder,
+            outlineVariant = palette.glassBorderSubtle,
+            error = palette.rose
+        )
+    } else {
+        darkColorScheme(
+            primary = palette.primary,
+            onPrimary = palette.onPrimary,
+            primaryContainer = palette.surfaceVariant,
+            onPrimaryContainer = palette.textPrimary,
+            secondary = palette.accent,
+            onSecondary = palette.onPrimary,
+            tertiary = palette.emerald,
+            background = palette.background,
+            surface = palette.surface,
+            surfaceVariant = palette.surfaceVariant,
+            onBackground = palette.textPrimary,
+            onSurface = palette.textPrimary,
+            onSurfaceVariant = palette.textSecondary,
+            outline = palette.glassBorder,
+            outlineVariant = palette.glassBorderSubtle,
+            error = palette.rose
+        )
+    }
+
     val view = LocalView.current
     if (!view.isInEditMode) {
         SideEffect {
             try {
                 val window = (view.context as? Activity)?.window
                 if (window != null) {
-                    window.statusBarColor = BackgroundDark.toArgb()
-                    window.navigationBarColor = BackgroundDark.toArgb()
-                    WindowCompat.getInsetsController(window, view).isAppearanceLightStatusBars = false
+                    window.statusBarColor = palette.background.toArgb()
+                    window.navigationBarColor = palette.dockBackground.toArgb()
+                    val controller = WindowCompat.getInsetsController(window, view)
+                    controller.isAppearanceLightStatusBars = palette.isLight
+                    controller.isAppearanceLightNavigationBars = palette.isLight
                 }
-            } catch (e: Throwable) {
+            } catch (_: Throwable) {
                 // Ignore window insets styling exceptions on custom ROMs
             }
         }
     }
 
-    MaterialTheme(
-        colorScheme = colorScheme,
-        typography = Typography,
-        content = content
-    )
+    CompositionLocalProvider(LocalAituColors provides palette) {
+        MaterialTheme(
+            colorScheme = colorScheme,
+            typography = Typography,
+            content = content
+        )
+    }
 }

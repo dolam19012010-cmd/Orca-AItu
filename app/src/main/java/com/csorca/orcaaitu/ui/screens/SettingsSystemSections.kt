@@ -5,6 +5,11 @@ import android.net.Uri
 import android.os.Build
 import android.provider.Settings
 import android.widget.Toast
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -19,6 +24,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -36,6 +42,10 @@ import com.csorca.orcaaitu.ui.locale.LocalAppStrings
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Security
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.foundation.BorderStroke
 import com.csorca.orcaaitu.data.preferences.AppFilterRule
 import com.csorca.orcaaitu.data.preferences.ChatFilterMode
@@ -81,15 +91,18 @@ import com.csorca.orcaaitu.data.remote.ManagedProxyClient
 import com.csorca.orcaaitu.service.FloatingBubbleService
 import com.csorca.orcaaitu.service.OemSurvivalHelper
 import kotlinx.coroutines.launch
+import com.csorca.orcaaitu.ui.components.AituIconKind
+import com.csorca.orcaaitu.ui.components.AituVectorIcon
 import com.csorca.orcaaitu.ui.theme.AccentCyan
 import com.csorca.orcaaitu.ui.theme.AccentEmerald
 import com.csorca.orcaaitu.ui.theme.AccentRose
 import com.csorca.orcaaitu.ui.theme.AccentAmber
-import com.csorca.orcaaitu.ui.theme.BackgroundDark
+import com.csorca.orcaaitu.ui.theme.AppThemePreset
 import com.csorca.orcaaitu.ui.theme.CardBorder
 import com.csorca.orcaaitu.ui.theme.GlassBorder
 import com.csorca.orcaaitu.ui.theme.GlassBorderSubtle
 import com.csorca.orcaaitu.ui.theme.GlassSurfaceDark
+import com.csorca.orcaaitu.ui.theme.LocalAituColors
 import com.csorca.orcaaitu.ui.theme.PrimaryIndigo
 import com.csorca.orcaaitu.ui.theme.PrimaryIndigoLight
 import com.csorca.orcaaitu.ui.theme.SurfaceDark
@@ -304,7 +317,7 @@ private fun AppToggleRow(
             checked = isChecked,
             onCheckedChange = onCheckedChange,
             colors = SwitchDefaults.colors(
-                checkedThumbColor = BackgroundDark,
+                checkedThumbColor = LocalAituColors.current.onPrimary,
                 checkedTrackColor = PrimaryIndigo,
                 uncheckedTrackColor = SurfaceDark,
                 uncheckedBorderColor = CardBorder
@@ -431,7 +444,7 @@ internal fun RecommendedPermissionsBanner(
             if (!isOverlayGranted) {
                 PermissionActionRow(
                     icon = Icons.Default.Security,
-                    iconTint = Color(0xFFE4E4E7),
+                    iconTint = PrimaryIndigo,
                     title = "Quyền bong bóng chat nổi",
                     desc = "Hiển thị bong bóng tóm tắt trên màn hình",
                     buttonText = "Cấp quyền",
@@ -544,10 +557,10 @@ private fun PermissionActionRow(
             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
             colors = ButtonDefaults.buttonColors(
                 containerColor = PrimaryIndigo,
-                contentColor = BackgroundDark
+                contentColor = LocalAituColors.current.onPrimary
             )
         ) {
-            Text(buttonText, fontSize = 11.sp, color = BackgroundDark, fontWeight = FontWeight.Bold)
+            Text(buttonText, fontSize = 11.sp, color = LocalAituColors.current.onPrimary, fontWeight = FontWeight.Bold)
         }
     }
 }
@@ -556,102 +569,186 @@ private fun PermissionActionRow(
 internal fun WallpaperSection(
     wallpaperPath: String?,
     wallpaperMode: WallpaperMode,
+    selectedTheme: AppThemePreset,
+    useCustomWallpaper: Boolean,
+    wallpaperAvgColor: Int,
     onRequestImportWallpaper: () -> Unit,
+    onSelectCustomWallpaper: () -> Unit,
+    onSelectPresetTheme: (AppThemePreset) -> Unit,
     onClearWallpaper: () -> Unit,
     onRequestSwitchMode: (WallpaperMode) -> Unit
 ) {
+    val palette = LocalAituColors.current
+    val hasCustomPhoto = !wallpaperPath.isNullOrBlank()
+    val swatchShape = RoundedCornerShape(4.dp)
+
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(SurfaceVariantDark.copy(alpha = 0.5f), RoundedCornerShape(10.dp))
+                .background(SurfaceVariantDark.copy(alpha = 0.4f), RoundedCornerShape(10.dp))
                 .border(1.dp, CardBorder, RoundedCornerShape(10.dp))
                 .padding(12.dp)
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                    horizontalArrangement = Arrangement.spacedBy(3.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(
-                        text = if (wallpaperPath != null) wallpaperMode.title else "Mặc định",
-                        style = MaterialTheme.typography.bodySmall,
-                        fontWeight = FontWeight.Bold,
-                        color = if (wallpaperPath != null) AccentEmerald else TextPrimaryDark,
-                        modifier = Modifier.weight(1f)
-                    )
-
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Button(
-                            onClick = onRequestImportWallpaper,
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = PrimaryIndigo,
-                                contentColor = BackgroundDark
-                            ),
-                            shape = RoundedCornerShape(8.dp),
-                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                            modifier = Modifier.height(32.dp)
-                        ) {
-                            Text(
-                                text = if (wallpaperPath != null) "Đổi Ảnh" else "Chọn Ảnh",
-                                fontSize = 11.5.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = BackgroundDark
-                            )
-                        }
-
-                        if (wallpaperPath != null) {
-                            OutlinedButton(
-                                onClick = onClearWallpaper,
-                                shape = RoundedCornerShape(8.dp),
-                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
-                                modifier = Modifier.height(32.dp),
-                                colors = ButtonDefaults.outlinedButtonColors(contentColor = AccentRose),
-                                border = BorderStroke(1.dp, AccentRose.copy(alpha = 0.6f))
-                            ) {
-                                Text("G\u1EE1 B\u1ECF", fontSize = 11.5.sp, color = AccentRose, fontWeight = FontWeight.Bold)
+                    val dashColor = palette.textMuted.copy(alpha = 0.72f)
+                    Box(
+                        modifier = Modifier
+                            .size(28.dp)
+                            .clip(swatchShape)
+                            .drawBehind {
+                                drawRoundRect(
+                                    color = dashColor,
+                                    cornerRadius = CornerRadius(4.dp.toPx(), 4.dp.toPx()),
+                                    style = Stroke(
+                                        width = 1.2.dp.toPx(),
+                                        pathEffect = PathEffect.dashPathEffect(floatArrayOf(6f, 5f), 0f)
+                                    )
+                                )
                             }
+                            .clickable(onClick = onRequestImportWallpaper),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        AituVectorIcon(
+                            kind = AituIconKind.PLUS,
+                            size = 13.dp,
+                            tint = palette.textSecondary
+                        )
+                    }
+
+                    if (hasCustomPhoto) {
+                        val avgColor = if (wallpaperAvgColor != 0) Color(wallpaperAvgColor) else Color(0xFF64748B)
+                        val isPhotoSelected = useCustomWallpaper
+                        Box(
+                            modifier = Modifier
+                                .size(28.dp)
+                                .clip(swatchShape)
+                                .then(
+                                    if (isPhotoSelected) {
+                                        Modifier
+                                            .border(1.8.dp, palette.primary, swatchShape)
+                                            .padding(2.dp)
+                                    } else {
+                                        Modifier.border(0.8.dp, palette.glassBorder, swatchShape)
+                                    }
+                                )
+                                .background(avgColor, RoundedCornerShape(if (isPhotoSelected) 2.5.dp else 4.dp))
+                                .clickable(onClick = onSelectCustomWallpaper)
+                        )
+                    }
+
+                    AppThemePreset.entries.forEach { preset ->
+                        val isSelected = !useCustomWallpaper && selectedTheme == preset
+                        Box(
+                            modifier = Modifier
+                                .size(28.dp)
+                                .clip(swatchShape)
+                                .then(
+                                    if (isSelected) {
+                                        Modifier
+                                            .border(1.8.dp, preset.selectionRingColor, swatchShape)
+                                            .padding(2.dp)
+                                    } else {
+                                        Modifier
+                                    }
+                                )
+                                .clickable { onSelectPresetTheme(preset) }
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .background(preset.swatchColor, RoundedCornerShape(if (isSelected) 2.5.dp else 4.dp))
+                                    .border(
+                                        0.7.dp,
+                                        palette.glassBorderSubtle,
+                                        RoundedCornerShape(if (isSelected) 2.5.dp else 4.dp)
+                                    )
+                            )
                         }
                     }
                 }
 
-                if (wallpaperPath != null) {
-                    Text(
-                        text = "CHẾ ĐỘ HIỂN THỊ HÌNH NỀN:",
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = AccentCyan,
-                        fontSize = 10.5.sp
-                    )
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        WallpaperMode.entries.forEach { m ->
-                            val isSelected = (wallpaperMode == m)
-                            Box(
+                AnimatedVisibility(
+                    visible = useCustomWallpaper && hasCustomPhoto,
+                    enter = fadeIn() + expandVertically(),
+                    exit = fadeOut() + shrinkVertically()
+                ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        HorizontalDivider(
+                            color = palette.glassBorderSubtle,
+                            thickness = 0.8.dp,
+                            modifier = Modifier.padding(top = 2.dp)
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "HIỂN THỊ ẢNH NỀN:",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = AccentCyan,
+                                fontSize = 10.5.sp
+                            )
+                            Text(
+                                text = "Gỡ ảnh",
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = AccentRose,
                                 modifier = Modifier
-                                    .weight(1f)
-                                    .border(
-                                        width = if (isSelected) 1.5.dp else 1.dp,
-                                        color = if (isSelected) AccentCyan else CardBorder,
-                                        shape = RoundedCornerShape(8.dp)
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .clickable(onClick = onClearWallpaper)
+                                    .padding(horizontal = 6.dp, vertical = 2.dp)
+                            )
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            WallpaperMode.entries.forEach { m ->
+                                val isSelected = (wallpaperMode == m)
+                                val modeIcon = when (m) {
+                                    WallpaperMode.CLEAR -> AituIconKind.MODE_CLEAR
+                                    WallpaperMode.BLURRED -> AituIconKind.MODE_BLUR
+                                    WallpaperMode.DYNAMIC -> AituIconKind.MODE_DYNAMIC
+                                }
+                                Row(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .border(
+                                            width = if (isSelected) 1.5.dp else 1.dp,
+                                            color = if (isSelected) AccentCyan else CardBorder,
+                                            shape = RoundedCornerShape(8.dp)
+                                        )
+                                        .background(
+                                            color = if (isSelected) PrimaryIndigo.copy(alpha = 0.16f) else SurfaceVariantDark.copy(alpha = 0.45f),
+                                            shape = RoundedCornerShape(8.dp)
+                                        )
+                                        .clickable { onRequestSwitchMode(m) }
+                                        .padding(vertical = 8.dp, horizontal = 4.dp),
+                                    horizontalArrangement = Arrangement.Center,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    AituVectorIcon(
+                                        kind = modeIcon,
+                                        tint = if (isSelected) AccentCyan else TextSecondaryDark,
+                                        size = 13.dp
                                     )
-                                    .background(
-                                        color = if (isSelected) PrimaryIndigo.copy(alpha = 0.35f) else SurfaceVariantDark.copy(alpha = 0.4f),
-                                        shape = RoundedCornerShape(8.dp)
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text(
+                                        text = m.title,
+                                        color = if (isSelected) AccentCyan else TextPrimaryDark,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 11.sp,
+                                        maxLines = 1
                                     )
-                                    .clickable { onRequestSwitchMode(m) }
-                                    .padding(vertical = 8.dp, horizontal = 4.dp),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(
-                                    text = m.title,
-                                    color = if (isSelected) AccentCyan else TextPrimaryDark,
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 11.sp
-                                )
+                                }
                             }
                         }
                     }
@@ -894,7 +991,7 @@ internal fun TimezoneSection(
                     Text(
                         text = label,
                         fontSize = 11.sp,
-                        color = if (isSelected) BackgroundDark else TextPrimaryDark,
+                        color = if (isSelected) LocalAituColors.current.onPrimary else TextPrimaryDark,
                         fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal
                     )
                 }
@@ -941,10 +1038,10 @@ internal fun TimezoneSection(
                     },
                     colors = ButtonDefaults.buttonColors(
                         containerColor = PrimaryIndigo,
-                        contentColor = BackgroundDark
+                        contentColor = LocalAituColors.current.onPrimary
                     )
                 ) {
-                    Text("Áp Dụng", color = BackgroundDark, fontWeight = FontWeight.Bold)
+                    Text("Áp Dụng", color = LocalAituColors.current.onPrimary, fontWeight = FontWeight.Bold)
                 }
             },
             dismissButton = {
@@ -980,15 +1077,24 @@ internal fun BackupRestoreSection(
                 modifier = Modifier.weight(1f),
                 colors = ButtonDefaults.buttonColors(
                     containerColor = PrimaryIndigo,
-                    contentColor = BackgroundDark
+                    contentColor = LocalAituColors.current.onPrimary
                 ),
                 shape = RoundedCornerShape(10.dp),
                 enabled = !isBackingUp
             ) {
                 if (isBackingUp) {
-                    CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = BackgroundDark)
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(16.dp),
+                        strokeWidth = 2.dp,
+                        color = LocalAituColors.current.onPrimary
+                    )
                 } else {
-                    Text("Sao lưu", fontSize = 12.sp, color = BackgroundDark, fontWeight = FontWeight.Bold)
+                    Text(
+                        "Sao lưu",
+                        fontSize = 12.sp,
+                        color = LocalAituColors.current.onPrimary,
+                        fontWeight = FontWeight.Bold
+                    )
                 }
             }
 
@@ -1039,7 +1145,7 @@ internal fun BubbleConfigSection(
                     prefs.setShakeToWakeEnabled(it)
                 },
                 colors = SwitchDefaults.colors(
-                    checkedThumbColor = BackgroundDark,
+                    checkedThumbColor = LocalAituColors.current.onPrimary,
                     checkedTrackColor = PrimaryIndigo,
                     uncheckedTrackColor = SurfaceDark,
                     uncheckedBorderColor = CardBorder
@@ -1096,10 +1202,10 @@ internal fun AppInfoSection(
                     modifier = Modifier
                         .size(44.dp)
                         .background(
-                            Brush.linearGradient(listOf(Color(0xFF27272A), Color(0xFF09090B))),
-                            RoundedCornerShape(12.dp)
+                            color = Color(0xFF181A20),
+                            shape = RoundedCornerShape(12.dp)
                         )
-                        .border(1.dp, Color(0x33FFFFFF), RoundedCornerShape(12.dp)),
+                        .border(1.dp, LocalAituColors.current.glassBorder, RoundedCornerShape(12.dp)),
                     contentAlignment = Alignment.Center
                 ) {
                     Image(
@@ -1288,10 +1394,10 @@ internal fun AppInfoSection(
                                     shape = RoundedCornerShape(8.dp),
                                     colors = ButtonDefaults.buttonColors(
                                         containerColor = PrimaryIndigo,
-                                        contentColor = BackgroundDark
+                                        contentColor = LocalAituColors.current.onPrimary
                                     )
                                 ) {
-                                    Text("Tải bản mới", fontSize = 11.5.sp, fontWeight = FontWeight.Bold, color = BackgroundDark)
+                                    Text("Tải bản mới", fontSize = 11.5.sp, fontWeight = FontWeight.Bold, color = LocalAituColors.current.onPrimary)
                                 }
                             }
                         }

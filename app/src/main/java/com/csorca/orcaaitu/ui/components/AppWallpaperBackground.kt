@@ -34,7 +34,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
-import com.csorca.orcaaitu.ui.theme.BackgroundDark
+import com.csorca.orcaaitu.ui.theme.LocalAituColors
 import com.csorca.orcaaitu.ui.wallpaper.WallpaperMode
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.isActive
@@ -47,14 +47,16 @@ import kotlin.math.exp
 fun AppWallpaperBackground(
     wallpaperPath: String?,
     mode: WallpaperMode,
+    useCustomWallpaper: Boolean = true,
     modifier: Modifier = Modifier,
     content: @Composable () -> Unit
 ) {
     val context = LocalContext.current
-    var loadedBitmap by remember(wallpaperPath) { mutableStateOf<Bitmap?>(null) }
+    val palette = LocalAituColors.current
+    var loadedBitmap by remember(wallpaperPath, useCustomWallpaper) { mutableStateOf<Bitmap?>(null) }
 
-    LaunchedEffect(wallpaperPath) {
-        if (!wallpaperPath.isNullOrBlank()) {
+    LaunchedEffect(wallpaperPath, useCustomWallpaper) {
+        if (useCustomWallpaper && !wallpaperPath.isNullOrBlank()) {
             val file = File(wallpaperPath)
             if (file.exists()) {
                 withContext(Dispatchers.IO) {
@@ -89,20 +91,7 @@ fun AppWallpaperBackground(
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(
-                if (loadedBitmap == null) {
-                    Brush.verticalGradient(
-                        listOf(
-                            Color(0xFF0F172A),
-                            Color(0xFF161F38),
-                            Color(0xFF1E1B4B),
-                            Color(0xFF0F172A)
-                        )
-                    )
-                } else {
-                    Brush.linearGradient(listOf(BackgroundDark, BackgroundDark))
-                }
-            )
+            .background(palette.background)
     ) {
         if (loadedBitmap != null) {
             val imageBitmap = remember(loadedBitmap) { loadedBitmap!!.asImageBitmap() }

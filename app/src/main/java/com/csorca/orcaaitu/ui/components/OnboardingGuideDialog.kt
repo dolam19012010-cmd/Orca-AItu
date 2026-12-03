@@ -64,9 +64,9 @@ import com.csorca.orcaaitu.R
 import com.csorca.orcaaitu.ui.theme.AccentCyan
 import com.csorca.orcaaitu.ui.theme.AccentEmerald
 import com.csorca.orcaaitu.ui.theme.AccentRose
-import com.csorca.orcaaitu.ui.theme.BackgroundDark
 import com.csorca.orcaaitu.ui.theme.CardBorder
 import com.csorca.orcaaitu.ui.theme.GlassBorderSubtle
+import com.csorca.orcaaitu.ui.theme.LocalAituColors
 import com.csorca.orcaaitu.ui.theme.PrimaryIndigo
 import com.csorca.orcaaitu.ui.theme.SurfaceDark
 import com.csorca.orcaaitu.ui.theme.SurfaceVariantDark
@@ -100,13 +100,8 @@ fun OnboardingGuideDialog(
                 Box(
                     modifier = Modifier
                         .size(36.dp)
-                        .background(
-                            androidx.compose.ui.graphics.Brush.linearGradient(
-                                listOf(Color(0xFF27272A), Color(0xFF09090B))
-                            ),
-                            CircleShape
-                        )
-                        .border(1.dp, Color(0x33FFFFFF), CircleShape),
+                        .background(Color(0xFF181A20), CircleShape)
+                        .border(1.dp, LocalAituColors.current.glassBorder, CircleShape),
                     contentAlignment = Alignment.Center
                 ) {
                     Image(
@@ -292,7 +287,7 @@ fun OnboardingGuideDialog(
                         isExpanded = expandedSectionIndex == 4,
                         onToggle = { expandedSectionIndex = if (expandedSectionIndex == 4) null else 4 },
                         icon = Icons.Default.ChatBubbleOutline,
-                        iconBgColor = Color(0xFF27272A),
+                        iconBgColor = Color(0xFF475569),
                         title = "Bong bóng chat & Lệnh trực tiếp",
                         subtitle = "Thanh nhập lệnh sát cạnh dưới, hỏi đáp AI tức thì"
                     ) {
@@ -377,7 +372,7 @@ fun OnboardingGuideDialog(
                         onCheckedChange = { dontShowAgain = it },
                         colors = CheckboxDefaults.colors(
                             checkedColor = PrimaryIndigo,
-                            checkmarkColor = BackgroundDark,
+                            checkmarkColor = LocalAituColors.current.onPrimary,
                             uncheckedColor = TextMutedDark
                         )
                     )
@@ -420,7 +415,7 @@ fun OnboardingGuideDialog(
                         onClick = { onDismiss(dontShowAgain) },
                         colors = ButtonDefaults.buttonColors(
                             containerColor = PrimaryIndigo,
-                            contentColor = BackgroundDark
+                            contentColor = LocalAituColors.current.onPrimary
                         ),
                         shape = RoundedCornerShape(10.dp),
                         contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
@@ -430,7 +425,7 @@ fun OnboardingGuideDialog(
                             "Đã Hiểu & Đóng",
                             fontSize = 12.5.sp,
                             fontWeight = FontWeight.Bold,
-                            color = BackgroundDark,
+                            color = LocalAituColors.current.onPrimary,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -441,12 +436,12 @@ fun OnboardingGuideDialog(
                     onClick = { onDismiss(dontShowAgain) },
                     colors = ButtonDefaults.buttonColors(
                         containerColor = PrimaryIndigo,
-                        contentColor = BackgroundDark
+                        contentColor = LocalAituColors.current.onPrimary
                     ),
                     shape = RoundedCornerShape(10.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Text("Đã Hiểu & Đóng", fontWeight = FontWeight.Bold, color = BackgroundDark)
+                    Text("Đã Hiểu & Đóng", fontWeight = FontWeight.Bold, color = LocalAituColors.current.onPrimary)
                 }
             }
         }

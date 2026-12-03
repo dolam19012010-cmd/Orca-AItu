@@ -67,7 +67,10 @@ import com.csorca.orcaaitu.ui.theme.CardBorder
 import com.csorca.orcaaitu.ui.theme.GlassBorderSubtle
 import com.csorca.orcaaitu.ui.theme.GlassSurfaceDark
 import com.csorca.orcaaitu.ui.theme.GlassSurfaceInner
+import com.csorca.orcaaitu.ui.theme.LocalAituColors
+import com.csorca.orcaaitu.ui.theme.PrimaryIndigo
 import com.csorca.orcaaitu.ui.theme.SurfaceDark
+import com.csorca.orcaaitu.ui.theme.SurfaceVariantDark
 import com.csorca.orcaaitu.ui.theme.TextMutedDark
 import com.csorca.orcaaitu.ui.theme.TextPrimaryDark
 import com.csorca.orcaaitu.ui.theme.TextSecondaryDark
@@ -104,7 +107,7 @@ fun MultiSessionManagementSection(
                 Text(
                     text = "M\u1EB7c \u0111\u1ECBnh \u1EE9ng d\u1EE5ng ch\u1EA1y 'Phi\u00EAn ch\u00EDnh'. B\u1EA1n c\u00F3 th\u1EC3 t\u1EA1o th\u00EAm phi\u00EAn ri\u00EAng (D\u1EF1 \u00E1n, S\u1EBFp, Gia \u0111\u00ECnh...) v\u1EDBi Whitelist ri\u00EAng v\u00E0 th\u1EE9 t\u1EF1 \u01B0u ti\u00EAn Key ri\u00EAng. H\u1EC7 th\u1ED1ng g\u1ECDi AI tu\u1EA7n t\u1EF1, phi\u00EAn n\u00E0o y\u00EAu c\u1EA7u tr\u01B0\u1EDBc ch\u1EA1y tr\u01B0\u1EDBc, tuy\u1EC7t \u0111\u1ED1i kh\u00F4ng ch\u1EA1y \u0111\u00E8 l\u00EAn nhau.",
                     style = MaterialTheme.typography.bodySmall,
-                    color = Color(0xFFCBD5E1),
+                    color = TextSecondaryDark,
                     lineHeight = 18.sp
                 )
             }
@@ -136,18 +139,18 @@ fun MultiSessionManagementSection(
                                 text = session.name,
                                 style = MaterialTheme.typography.bodyMedium,
                                 fontWeight = FontWeight.Bold,
-                                color = Color.White
+                                color = TextPrimaryDark
                             )
                             if (session.isMain) {
                                 Spacer(modifier = Modifier.width(6.dp))
                                 Surface(
-                                    color = Color(0xFF2563EB).copy(alpha = 0.25f),
+                                    color = PrimaryIndigo.copy(alpha = 0.16f),
                                     shape = RoundedCornerShape(6.dp),
-                                    border = BorderStroke(0.8.dp, Color(0xFF3B82F6))
+                                    border = BorderStroke(0.8.dp, PrimaryIndigo.copy(alpha = 0.55f))
                                 ) {
                                     Text(
                                         text = "Ch\u00EDnh",
-                                        color = Color(0xFF93C5FD),
+                                        color = PrimaryIndigo,
                                         fontSize = 10.sp,
                                         fontWeight = FontWeight.Bold,
                                         modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
@@ -177,7 +180,7 @@ fun MultiSessionManagementSection(
                         Text(
                             text = "\u2022 $whitelistDesc\n\u2022 $keyPriorityDesc$instructionDesc$scheduledDesc",
                             style = MaterialTheme.typography.bodySmall,
-                            color = Color(0xFFA1A1AA),
+                            color = TextSecondaryDark,
                             fontSize = 11.sp,
                             lineHeight = 16.sp
                         )
@@ -284,7 +287,7 @@ fun SessionConfigDialog(
                 text = if (isNew) "T\u1EA1o Phi\u00EAn M\u1EDBi" else "C\u1EA5u H\u00ECnh: ${session.name}",
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.Bold,
-                color = Color.White
+                color = TextPrimaryDark
             )
         },
         text = {
@@ -312,10 +315,10 @@ fun SessionConfigDialog(
                         Surface(
                             onClick = { selectedEmoji = emoji },
                             shape = CircleShape,
-                            color = if (isSelectedEmoji) Color(0xFF2563EB) else GlassSurfaceDark,
+                            color = if (isSelectedEmoji) PrimaryIndigo else GlassSurfaceDark,
                             border = BorderStroke(
                                 1.dp,
-                                if (isSelectedEmoji) Color(0xFF93C5FD) else GlassBorderSubtle
+                                if (isSelectedEmoji) AccentCyan else GlassBorderSubtle
                             ),
                             modifier = Modifier.size(36.dp)
                         ) {
@@ -333,10 +336,10 @@ fun SessionConfigDialog(
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                     colors = OutlinedTextFieldDefaults.colors(
-                        focusedTextColor = Color.White,
-                        unfocusedTextColor = Color.White,
+                        focusedTextColor = TextPrimaryDark,
+                        unfocusedTextColor = TextPrimaryDark,
                         focusedLabelColor = AccentCyan,
-                        unfocusedLabelColor = Color(0xFFA1A1AA),
+                        unfocusedLabelColor = TextSecondaryDark,
                         focusedBorderColor = AccentCyan,
                         unfocusedBorderColor = CardBorder
                     )
@@ -356,7 +359,7 @@ fun SessionConfigDialog(
                     Text(
                         text = "Ch\u1EA1m nhanh ng\u01B0\u1EDDi g\u1EEDi g\u1EA7n \u0111\u00E2y \u0111\u1EC3 th\u00EAm:",
                         fontSize = 11.sp,
-                        color = Color(0xFFA1A1AA)
+                        color = TextSecondaryDark
                     )
                     FlowRow(
                         modifier = Modifier.fillMaxWidth(),
@@ -374,10 +377,10 @@ fun SessionConfigDialog(
                                     }
                                 },
                                 shape = RoundedCornerShape(12.dp),
-                                color = if (isAdded) Color(0xFF10B981).copy(alpha = 0.25f) else GlassSurfaceDark,
+                                color = if (isAdded) AccentEmerald.copy(alpha = 0.2f) else GlassSurfaceDark,
                                 border = BorderStroke(
                                     1.dp,
-                                    if (isAdded) Color(0xFF10B981) else GlassBorderSubtle
+                                    if (isAdded) AccentEmerald else GlassBorderSubtle
                                 ),
                                 modifier = Modifier.height(28.dp)
                             ) {
@@ -389,7 +392,7 @@ fun SessionConfigDialog(
                                         Icon(
                                             imageVector = Icons.Default.Check,
                                             contentDescription = null,
-                                            tint = Color(0xFF10B981),
+                                            tint = AccentEmerald,
                                             modifier = Modifier.size(12.dp)
                                         )
                                         Spacer(modifier = Modifier.width(4.dp))
@@ -397,7 +400,7 @@ fun SessionConfigDialog(
                                     Text(
                                         text = sender,
                                         fontSize = 11.sp,
-                                        color = if (isAdded) Color.White else Color(0xFFCBD5E1)
+                                        color = if (isAdded) TextPrimaryDark else TextSecondaryDark
                                     )
                                 }
                             }
@@ -416,8 +419,8 @@ fun SessionConfigDialog(
                         singleLine = true,
                         modifier = Modifier.weight(1f),
                         colors = OutlinedTextFieldDefaults.colors(
-                            focusedTextColor = Color.White,
-                            unfocusedTextColor = Color.White,
+                            focusedTextColor = TextPrimaryDark,
+                            unfocusedTextColor = TextPrimaryDark,
                             focusedBorderColor = AccentCyan,
                             unfocusedBorderColor = CardBorder
                         )
@@ -431,12 +434,12 @@ fun SessionConfigDialog(
                             }
                         },
                         colors = ButtonDefaults.buttonColors(
-                            containerColor = Color(0xFF2563EB),
-                            contentColor = Color.White
+                            containerColor = PrimaryIndigo,
+                            contentColor = LocalAituColors.current.onPrimary
                         ),
                         shape = RoundedCornerShape(8.dp)
                     ) {
-                        Text("Th\u00EAm", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                        Text("Th\u00EAm", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = LocalAituColors.current.onPrimary)
                     }
                 }
 
@@ -449,14 +452,14 @@ fun SessionConfigDialog(
                         whitelist.forEach { item ->
                             Surface(
                                 shape = RoundedCornerShape(12.dp),
-                                color = Color(0xFF2563EB).copy(alpha = 0.25f),
-                                border = BorderStroke(1.dp, Color(0xFF3B82F6))
+                                color = PrimaryIndigo.copy(alpha = 0.16f),
+                                border = BorderStroke(1.dp, PrimaryIndigo.copy(alpha = 0.6f))
                             ) {
                                 Row(
                                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Text(text = item, color = Color.White, fontSize = 11.sp)
+                                    Text(text = item, color = TextPrimaryDark, fontSize = 11.sp)
                                     Spacer(modifier = Modifier.width(4.dp))
                                     Icon(
                                         imageVector = Icons.Default.Close,
@@ -485,7 +488,7 @@ fun SessionConfigDialog(
                 Text(
                     text = "H\u1EC7 th\u1ED1ng s\u1EBD g\u1ECDi Key \u01AFu ti\u00EAn 1 tr\u01B0\u1EDBc. N\u1EBFu Key n\u00E0y l\u1ED7i, t\u1EF1 \u0111\u1ED9ng chuy\u1EC3n sang Key ti\u1EBFp theo.",
                     fontSize = 11.sp,
-                    color = Color(0xFFA1A1AA)
+                    color = TextSecondaryDark
                 )
 
                 if (keyPool.isEmpty()) {
@@ -502,11 +505,11 @@ fun SessionConfigDialog(
                         Card(
                             modifier = Modifier.fillMaxWidth(),
                             colors = CardDefaults.cardColors(
-                                containerColor = if (isPrioritized) Color(0xFF2563EB).copy(alpha = 0.2f) else GlassSurfaceDark
+                                containerColor = if (isPrioritized) PrimaryIndigo.copy(alpha = 0.16f) else GlassSurfaceDark
                             ),
                             border = BorderStroke(
                                 0.8.dp,
-                                if (isPrioritized) Color(0xFF60A5FA) else GlassBorderSubtle
+                                if (isPrioritized) PrimaryIndigo else GlassBorderSubtle
                             ),
                             shape = RoundedCornerShape(8.dp)
                         ) {
@@ -522,12 +525,12 @@ fun SessionConfigDialog(
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Surface(
-                                        color = if (isPrioritized) Color(0xFF2563EB) else Color(0xFF3F3F46),
+                                        color = if (isPrioritized) PrimaryIndigo else SurfaceVariantDark,
                                         shape = RoundedCornerShape(4.dp)
                                     ) {
                                         Text(
                                             text = if (isPrioritized) "#${priorityIndex + 1}" else "--",
-                                            color = Color.White,
+                                            color = if (isPrioritized) LocalAituColors.current.onPrimary else TextSecondaryDark,
                                             fontSize = 10.sp,
                                             fontWeight = FontWeight.Bold,
                                             modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
@@ -538,13 +541,13 @@ fun SessionConfigDialog(
                                         Text(
                                             text = "${keyConfig.provider.displayName} \u2022 ${keyConfig.modelName}",
                                             style = MaterialTheme.typography.bodySmall,
-                                            color = Color.White,
+                                            color = TextPrimaryDark,
                                             fontWeight = FontWeight.Medium
                                         )
                                         Text(
                                             text = keyConfig.maskedKey,
                                             fontSize = 10.sp,
-                                            color = Color(0xFFA1A1AA)
+                                            color = TextSecondaryDark
                                         )
                                     }
                                 }
@@ -625,7 +628,7 @@ fun SessionConfigDialog(
                 Text(
                     text = "Gi\u1ED1ng nh\u01B0 m\u1ED9t b\u1EA3n app nh\u00E2n b\u1EA3n \u0111\u1ED9c l\u1EADp, b\u1EA1n c\u00F3 th\u1EC3 d\u1EB7n d\u00F2 ri\u00EAng cho phi\u00EAn n\u00E0y (vd: 'Ch\u1EC9 l\u1ECDc deadline v\u00E0 vi\u1EC7c g\u1EA5p, b\u1ECF qua x\u00E3 giao').",
                     fontSize = 11.sp,
-                    color = Color(0xFFA1A1AA)
+                    color = TextSecondaryDark
                 )
 
                 OutlinedTextField(
@@ -636,10 +639,10 @@ fun SessionConfigDialog(
                     maxLines = 4,
                     modifier = Modifier.fillMaxWidth(),
                     colors = OutlinedTextFieldDefaults.colors(
-                        focusedTextColor = Color.White,
-                        unfocusedTextColor = Color.White,
+                        focusedTextColor = TextPrimaryDark,
+                        unfocusedTextColor = TextPrimaryDark,
                         focusedLabelColor = AccentCyan,
-                        unfocusedLabelColor = Color(0xFFA1A1AA),
+                        unfocusedLabelColor = TextSecondaryDark,
                         focusedBorderColor = AccentCyan,
                         unfocusedBorderColor = GlassBorderSubtle
                     )
@@ -663,15 +666,15 @@ fun SessionConfigDialog(
                         Text(
                             text = "T\u1EF1 \u0111\u1ED9ng t\u00F3m t\u1EAFt theo c\u00E1c m\u1ED1c gi\u1EDD ca (12:00, 18:00) n\u1EBFu phi\u00EAn c\u00F3 tin nh\u1EAFn m\u1EDBi.",
                             fontSize = 11.sp,
-                            color = Color(0xFFA1A1AA)
+                            color = TextSecondaryDark
                         )
                     }
                     Switch(
                         checked = isScheduled,
                         onCheckedChange = { isScheduled = it },
                         colors = SwitchDefaults.colors(
-                            checkedThumbColor = Color.White,
-                            checkedTrackColor = Color(0xFF2563EB)
+                            checkedThumbColor = LocalAituColors.current.onPrimary,
+                            checkedTrackColor = PrimaryIndigo
                         )
                     )
                 }
@@ -694,15 +697,15 @@ fun SessionConfigDialog(
                         Text(
                             text = "Khi vi\u1EC7c tr\u00F4i qua h\u1EA1n ch\u00F3t, AI t\u1EF1 \u0111\u1ED9ng chuy\u1EC3n sang m\u1EE5c '\u0110\u00C3 L\u00C0M' thay v\u00EC ti\u1EBFp t\u1EE5c gi\u1EEF l\u1EA1i theo d\u00F5i.",
                             fontSize = 11.sp,
-                            color = Color(0xFFA1A1AA)
+                            color = TextSecondaryDark
                         )
                     }
                     Switch(
                         checked = autoCompleteOverdue,
                         onCheckedChange = { autoCompleteOverdue = it },
                         colors = SwitchDefaults.colors(
-                            checkedThumbColor = Color.White,
-                            checkedTrackColor = Color(0xFF10B981)
+                            checkedThumbColor = LocalAituColors.current.onPrimary,
+                            checkedTrackColor = AccentEmerald
                         )
                     )
                 }
@@ -725,17 +728,17 @@ fun SessionConfigDialog(
                     onSave(updated)
                 },
                 colors = ButtonDefaults.buttonColors(
-                    containerColor = Color(0xFF2563EB),
-                    contentColor = Color.White
+                    containerColor = PrimaryIndigo,
+                    contentColor = LocalAituColors.current.onPrimary
                 ),
                 shape = RoundedCornerShape(8.dp)
             ) {
-                Text("L\u01B0u Phi\u00EAn", fontWeight = FontWeight.Bold, color = Color.White)
+                Text("L\u01B0u Phi\u00EAn", fontWeight = FontWeight.Bold, color = LocalAituColors.current.onPrimary)
             }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) {
-                Text("H\u1EE7y", color = Color(0xFFA1A1AA))
+                Text("H\u1EE7y", color = TextSecondaryDark)
             }
         }
     )

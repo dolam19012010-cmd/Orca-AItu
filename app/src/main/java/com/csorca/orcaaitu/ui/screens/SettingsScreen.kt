@@ -124,18 +124,20 @@ import com.csorca.orcaaitu.ui.components.OnboardingGuideDialog
 import com.csorca.orcaaitu.ui.theme.AccentCyan
 import com.csorca.orcaaitu.ui.theme.AccentEmerald
 import com.csorca.orcaaitu.ui.theme.AccentRose
-import com.csorca.orcaaitu.ui.theme.BackgroundDark
+import com.csorca.orcaaitu.ui.theme.AppThemePreset
 import com.csorca.orcaaitu.ui.theme.CardBorder
 import com.csorca.orcaaitu.ui.theme.GlassBorder
 import com.csorca.orcaaitu.ui.theme.GlassBorderSubtle
 import com.csorca.orcaaitu.ui.theme.GlassSurfaceDark
 import com.csorca.orcaaitu.ui.theme.GlassSurfaceInner
+import com.csorca.orcaaitu.ui.theme.LocalAituColors
 import com.csorca.orcaaitu.ui.theme.PrimaryIndigo
 import com.csorca.orcaaitu.ui.theme.SurfaceDark
 import com.csorca.orcaaitu.ui.theme.SurfaceVariantDark
 import com.csorca.orcaaitu.ui.theme.TextMutedDark
 import com.csorca.orcaaitu.ui.theme.TextPrimaryDark
 import com.csorca.orcaaitu.ui.theme.TextSecondaryDark
+import com.csorca.orcaaitu.ui.wallpaper.WallpaperColorExtractor
 import com.csorca.orcaaitu.ui.wallpaper.WallpaperMode
 import com.csorca.orcaaitu.worker.WorkScheduler
 import kotlinx.coroutines.Dispatchers
@@ -295,7 +297,7 @@ private fun SettingsContextToggleRow(
             checked = checked,
             onCheckedChange = onCheckedChange,
             colors = SwitchDefaults.colors(
-                checkedThumbColor = BackgroundDark,
+                checkedThumbColor = LocalAituColors.current.onPrimary,
                 checkedTrackColor = PrimaryIndigo
             )
         )
@@ -338,6 +340,9 @@ fun SettingsScreen(
     }.collectAsState(initial = emptyList())
     val wallpaperPath by preferences.wallpaperPathFlow.collectAsState()
     val wallpaperMode by preferences.wallpaperModeFlow.collectAsState()
+    val selectedTheme by preferences.selectedThemeFlow.collectAsState()
+    val useCustomWallpaper by preferences.useCustomWallpaperFlow.collectAsState()
+    val wallpaperAvgColor by preferences.wallpaperAvgColorFlow.collectAsState()
     val filterRules by preferences.filterRulesFlow.collectAsState()
     val sessions by preferences.sessionsFlow.collectAsState()
     val selectedSessionId by preferences.selectedSessionIdFlow.collectAsState()
@@ -362,13 +367,25 @@ fun SettingsScreen(
             scope.launch(Dispatchers.IO) {
                 try {
                     val inputStream = context.contentResolver.openInputStream(uri)
-                    val destFile = java.io.File(context.filesDir, "custom_wallpaper.jpg")
-                    destFile.outputStream().use { out ->
-                        inputStream?.copyTo(out)
+                        ?: throw IllegalStateException("Không đọc được ảnh đã chọn")
+                    val destFile = java.io.File(context.filesDir, "custom_wallpaper_${System.currentTimeMillis()}.jpg")
+                    inputStream.use { stream ->
+                        destFile.outputStream().use { out ->
+                            stream.copyTo(out)
+                        }
                     }
+                    // Clean up previous custom_wallpaper files so cache stays bounded
+                    context.filesDir.listFiles { f ->
+                        f.name.startsWith("custom_wallpaper") && f.name.endsWith(".jpg") && f.absolutePath != destFile.absolutePath
+                    }?.forEach { oldFile ->
+                        oldFile.delete()
+                    }
+                    val extractedAvg = WallpaperColorExtractor.extractAverageColorFromFile(destFile.absolutePath)
                     withContext(Dispatchers.Main) {
                         preferences.setWallpaperPath(destFile.absolutePath)
+                        preferences.setWallpaperAvgColor(extractedAvg)
                         preferences.setWallpaperMode(WallpaperMode.CLEAR)
+                        preferences.setUseCustomWallpaper(true)
                         Toast.makeText(context, "\u0110\u00E3 \u00E1p d\u1EE5ng \u1EA3nh n\u1EC1n! (M\u1EB7c \u0111\u1ECBnh: Trong su\u1ED1t)", Toast.LENGTH_SHORT).show()
                     }
                 } catch (e: Throwable) {
@@ -613,7 +630,7 @@ fun SettingsScreen(
                                     text = session.name,
                                     fontSize = 12.sp,
                                     fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
-                                    color = if (isSelected) BackgroundDark else TextPrimaryDark,
+                                    color = if (isSelected) LocalAituColors.current.onPrimary else TextPrimaryDark,
                                     maxLines = 1,
                                     softWrap = false
                                 )
@@ -621,7 +638,7 @@ fun SettingsScreen(
                                     Icon(
                                         imageVector = Icons.Default.Check,
                                         contentDescription = null,
-                                        tint = BackgroundDark,
+                                        tint = LocalAituColors.current.onPrimary,
                                         modifier = Modifier.size(13.dp)
                                     )
                                 }
@@ -786,7 +803,7 @@ fun SettingsScreen(
                         checked = summaryStatusBarNotifEnabled,
                         onCheckedChange = { preferences.setSummaryStatusBarNotificationEnabled(it) },
                         colors = SwitchDefaults.colors(
-                            checkedThumbColor = BackgroundDark,
+                            checkedThumbColor = LocalAituColors.current.onPrimary,
                             checkedTrackColor = PrimaryIndigo
                         )
                     )
@@ -1060,7 +1077,18 @@ fun SettingsScreen(
             WallpaperSection(
                 wallpaperPath = wallpaperPath,
                 wallpaperMode = wallpaperMode,
+                selectedTheme = selectedTheme,
+                useCustomWallpaper = useCustomWallpaper,
+                wallpaperAvgColor = wallpaperAvgColor,
                 onRequestImportWallpaper = { imagePickerLauncher.launch("image/*") },
+                onSelectCustomWallpaper = {
+                    if (!wallpaperPath.isNullOrBlank()) {
+                        preferences.setUseCustomWallpaper(true)
+                    }
+                },
+                onSelectPresetTheme = { preset ->
+                    preferences.setSelectedTheme(preset, disableCustomWallpaper = true)
+                },
                 onClearWallpaper = {
                     preferences.clearWallpaper(context)
                     Toast.makeText(context, "Đã gỡ bỏ ảnh nền tùy chỉnh", Toast.LENGTH_SHORT).show()
@@ -1079,7 +1107,7 @@ fun SettingsScreen(
             isExpanded = expandedSectionIndex == 6,
             onToggle = { expandedSectionIndex = if (expandedSectionIndex == 6) null else 6 },
             icon = Icons.Default.Visibility,
-            iconBgColor = Color(0xFF27272A),
+            iconBgColor = Color(0xFF475569),
             title = if (isEnUi) "Floating Bubble" else "Bong bóng nổi"
         ) {
             BubbleConfigSection(
@@ -1235,10 +1263,10 @@ fun SettingsScreen(
                     },
                     colors = ButtonDefaults.buttonColors(
                         containerColor = PrimaryIndigo,
-                        contentColor = BackgroundDark
+                        contentColor = LocalAituColors.current.onPrimary
                     )
                 ) {
-                    Text("X\u00E1c Nh\u1EADn", color = BackgroundDark, fontWeight = FontWeight.Bold)
+                    Text("X\u00E1c Nh\u1EADn", color = LocalAituColors.current.onPrimary, fontWeight = FontWeight.Bold)
                 }
             },
             dismissButton = {
@@ -1332,10 +1360,10 @@ fun SettingsScreen(
                     },
                     colors = ButtonDefaults.buttonColors(
                         containerColor = PrimaryIndigo,
-                        contentColor = BackgroundDark
+                        contentColor = LocalAituColors.current.onPrimary
                     )
                 ) {
-                    Text("T\u1EA1o & K\u00EDch Ho\u1EA1t", color = BackgroundDark, fontWeight = FontWeight.Bold)
+                    Text("T\u1EA1o & K\u00EDch Ho\u1EA1t", color = LocalAituColors.current.onPrimary, fontWeight = FontWeight.Bold)
                 }
             },
             dismissButton = {
@@ -1396,10 +1424,10 @@ fun SettingsScreen(
                     onClick = { showTestDialog = false },
                     colors = ButtonDefaults.buttonColors(
                         containerColor = PrimaryIndigo,
-                        contentColor = BackgroundDark
+                        contentColor = LocalAituColors.current.onPrimary
                     )
                 ) {
-                    Text("Đóng", color = BackgroundDark, fontWeight = FontWeight.Bold)
+                    Text("Đóng", color = LocalAituColors.current.onPrimary, fontWeight = FontWeight.Bold)
                 }
             },
             containerColor = SurfaceDark
@@ -1490,14 +1518,14 @@ fun SettingsScreen(
                     },
                     colors = ButtonDefaults.buttonColors(
                         containerColor = PrimaryIndigo,
-                        contentColor = BackgroundDark
+                        contentColor = LocalAituColors.current.onPrimary
                     ),
                     enabled = !isRestoring
                 ) {
                     if (isRestoring) {
-                        CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = BackgroundDark)
+                        CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = LocalAituColors.current.onPrimary)
                     } else {
-                        Text("Tiến Hành Phục Hồi", color = BackgroundDark, fontWeight = FontWeight.Bold)
+                        Text("Tiến Hành Phục Hồi", color = LocalAituColors.current.onPrimary, fontWeight = FontWeight.Bold)
                     }
                 }
             },

@@ -65,7 +65,9 @@ data class AituBackupData(
     val userTimezone: String? = null,
     val bubbleDisplayModeCode: String? = null,
     val shakeToWakeEnabled: Boolean? = null,
-    val selectedSessionId: String? = null
+    val selectedSessionId: String? = null,
+    val selectedThemeId: String? = null,
+    val wallpaperModeCode: String? = null
 )
 
 object BackupManager {
@@ -135,7 +137,9 @@ object BackupManager {
             userTimezone = prefs.getUserTimezone(),
             bubbleDisplayModeCode = prefs.getBubbleDisplayMode().code,
             shakeToWakeEnabled = prefs.isShakeToWakeEnabled(),
-            selectedSessionId = prefs.getSelectedSessionId()
+            selectedSessionId = prefs.getSelectedSessionId(),
+            selectedThemeId = prefs.getSelectedTheme().id,
+            wallpaperModeCode = prefs.getWallpaperMode().code
         )
     }
 
@@ -268,6 +272,12 @@ object BackupManager {
             backup.userTimezone?.takeIf { it.isNotBlank() }?.let { prefs.setUserTimezone(it) }
             backup.bubbleDisplayModeCode?.takeIf { it.isNotBlank() }?.let { prefs.setBubbleDisplayMode(BubbleDisplayMode.fromCode(it)) }
             backup.shakeToWakeEnabled?.let { prefs.setShakeToWakeEnabled(it) }
+            backup.selectedThemeId?.takeIf { it.isNotBlank() }?.let {
+                prefs.setSelectedTheme(com.csorca.orcaaitu.ui.theme.AppThemePreset.fromId(it), disableCustomWallpaper = !prefs.isUsingCustomWallpaper())
+            }
+            backup.wallpaperModeCode?.takeIf { it.isNotBlank() }?.let {
+                prefs.setWallpaperMode(com.csorca.orcaaitu.ui.wallpaper.WallpaperMode.fromCode(it))
+            }
             backup.queuedSessionPrompts?.takeIf { it.isNotEmpty() }?.let { prefs.restoreQueuedPromptsMap(it) }
 
             // 4. Restore Room summaries safely without primary key id collision skipping
@@ -393,7 +403,9 @@ object BackupManager {
                     userTimezone = prefs.getUserTimezone(),
                     bubbleDisplayModeCode = prefs.getBubbleDisplayMode().code,
                     shakeToWakeEnabled = prefs.isShakeToWakeEnabled(),
-                    selectedSessionId = prefs.getSelectedSessionId()
+                    selectedSessionId = prefs.getSelectedSessionId(),
+                    selectedThemeId = prefs.getSelectedTheme().id,
+                    wallpaperModeCode = prefs.getWallpaperMode().code
                 )
                 val targetFile = File(context.filesDir, AUTO_SNAPSHOT_FILENAME)
                 val tmpFile = File(context.filesDir, "$AUTO_SNAPSHOT_FILENAME.tmp")
@@ -427,6 +439,12 @@ object BackupManager {
                         backup.userTimezone?.takeIf { it.isNotBlank() }?.let { prefs.setUserTimezone(it) }
                         backup.bubbleDisplayModeCode?.takeIf { it.isNotBlank() }?.let { prefs.setBubbleDisplayMode(BubbleDisplayMode.fromCode(it)) }
                         backup.shakeToWakeEnabled?.let { prefs.setShakeToWakeEnabled(it) }
+                        backup.selectedThemeId?.takeIf { it.isNotBlank() }?.let {
+                            prefs.setSelectedTheme(com.csorca.orcaaitu.ui.theme.AppThemePreset.fromId(it), disableCustomWallpaper = !prefs.isUsingCustomWallpaper())
+                        }
+                        backup.wallpaperModeCode?.takeIf { it.isNotBlank() }?.let {
+                            prefs.setWallpaperMode(com.csorca.orcaaitu.ui.wallpaper.WallpaperMode.fromCode(it))
+                        }
                         backup.assistantThinkingLevelId?.takeIf { it.isNotBlank() }?.let { prefs.setAssistantThinkingLevel(AssistantThinkingLevel.fromId(it)) }
                         backup.queuedSessionPrompts?.takeIf { it.isNotEmpty() }?.let { prefs.restoreQueuedPromptsMap(it) }
                         if (!backup.customFixedContext.isNullOrBlank()) {

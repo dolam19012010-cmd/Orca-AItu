@@ -1,36 +1,68 @@
 package com.csorca.orcaaitu.ui.theme
 
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.ui.graphics.Color
 
-// Chủ đạo Đen & Trắng (Minimalist Monochrome / Stealth Obsidian & Pure White)
 val PrimaryWhite = Color(0xFFFFFFFF)
 val PrimaryBlack = Color(0xFF000000)
 
-val PrimaryIndigo = Color(0xFFFFFFFF)       // Màu chính: Trắng tinh khôi tương phản cao
-val PrimaryIndigoDark = Color(0xFF18181B)   // Tông tối sâu: Đen than Obsidian
-val PrimaryIndigoLight = Color(0xFFF4F4F5)  // Trắng sáng / Platinum
+val PrimaryIndigo: Color
+    @Composable @ReadOnlyComposable get() = LocalAituColors.current.primary
 
-// Màu CHỈ THỊ (Giữ nguyên 100% theo đúng yêu cầu user)
-val AccentCyan = Color(0xFF06B6D4)          // Chỉ thị: Báo thức / Live AI
-val AccentEmerald = Color(0xFF10B981)       // Chỉ thị: Hoàn thành / Tốt
-val AccentRose = Color(0xFFF43F5E)          // Chỉ thị: Hủy việc / Cảnh báo / Lỗi
-val AccentAmber = Color(0xFFF59E0B)         // Chỉ thị: Đang chờ / Dự kiến
+val PrimaryIndigoDark: Color
+    @Composable @ReadOnlyComposable get() = LocalAituColors.current.surfaceVariant
 
-// Nền & Bề mặt Đen huyền thoại Orca
-val BackgroundDark = Color(0xFF09090B)      // Nền đen tuyền sâu thẳm
-val SurfaceDark = Color(0xFF141418)         // Bề mặt tối bóng
-val SurfaceVariantDark = Color(0xFF202024)  // Khối bề mặt xám than
+val PrimaryIndigoLight: Color
+    @Composable @ReadOnlyComposable get() = LocalAituColors.current.accent
 
-// Liquid Glass Frosted Design Tokens (Translucent, Frosted, Specular)
-val GlassSurfaceDark = Color(0x3318181B)    // Kính mờ đen
-val GlassSurfaceCard = Color(0x2E09090B)    // Thẻ kính mờ đen tuyền
-val GlassSurfaceInner = Color(0x2627272A)   // Khối lồng bên trong
-val GlassBorder = Color(0x33FFFFFF)         // Viền kính specular trắng 20%
-val GlassBorderSubtle = Color(0x1FFFFFFF)   // Viền kính trắng mờ 12%
-val GlassBorderHighlight = Color(0x66FFFFFF)// Viền kính sáng 40%
+val AccentCyan: Color
+    @Composable @ReadOnlyComposable get() = LocalAituColors.current.accent
 
-val TextPrimaryDark = Color(0xFFFFFFFF)     // Chữ chính: Trắng sáng tinh khiết
-val TextSecondaryDark = Color(0xFFA1A1AA)   // Chữ phụ: Xám bạc
-val TextMutedDark = Color(0xFF71717A)       // Chữ mờ: Xám tro
+val AccentEmerald: Color
+    @Composable @ReadOnlyComposable get() = LocalAituColors.current.emerald
 
-val CardBorder = Color(0xFF27272A)          // Viền thẻ đen nhung trung tính
+val AccentRose: Color
+    @Composable @ReadOnlyComposable get() = LocalAituColors.current.rose
+
+val AccentAmber: Color
+    @Composable @ReadOnlyComposable get() = LocalAituColors.current.amber
+
+val BackgroundDark: Color
+    @Composable @ReadOnlyComposable get() = LocalAituColors.current.background
+
+val SurfaceDark: Color
+    @Composable @ReadOnlyComposable get() = LocalAituColors.current.surface
+
+val SurfaceVariantDark: Color
+    @Composable @ReadOnlyComposable get() = LocalAituColors.current.surfaceVariant
+
+val GlassSurfaceDark: Color
+    @Composable @ReadOnlyComposable get() = LocalAituColors.current.glassSurface
+
+val GlassSurfaceCard: Color
+    @Composable @ReadOnlyComposable get() = LocalAituColors.current.glassSurfaceCard
+
+val GlassSurfaceInner: Color
+    @Composable @ReadOnlyComposable get() = LocalAituColors.current.glassSurfaceInner
+
+val GlassBorder: Color
+    @Composable @ReadOnlyComposable get() = LocalAituColors.current.glassBorder
+
+val GlassBorderSubtle: Color
+    @Composable @ReadOnlyComposable get() = LocalAituColors.current.glassBorderSubtle
+
+val GlassBorderHighlight: Color
+    @Composable @ReadOnlyComposable get() = LocalAituColors.current.glassBorderHighlight
+
+val TextPrimaryDark: Color
+    @Composable @ReadOnlyComposable get() = LocalAituColors.current.textPrimary
+
+val TextSecondaryDark: Color
+    @Composable @ReadOnlyComposable get() = LocalAituColors.current.textSecondary
+
+val TextMutedDark: Color
+    @Composable @ReadOnlyComposable get() = LocalAituColors.current.textMuted
+
+val CardBorder: Color
+    @Composable @ReadOnlyComposable get() = LocalAituColors.current.cardBorder

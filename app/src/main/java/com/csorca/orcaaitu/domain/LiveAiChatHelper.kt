@@ -644,10 +644,13 @@ object LiveAiChatHelper {
 
             // Save clean record into Room DB summary_history
             val now = ZonedDateTime.now()
-            val timeSlot = if (!nominalShiftTag.isNullOrBlank()) {
-                "$nominalShiftTag - ${now.format(DATE_FORMATTER)} [${session.name}]"
+            val cleanShift = nominalShiftTag
+                ?.replaceFirst(Regex("^\\s*Ca\\s*:\\s*", RegexOption.IGNORE_CASE), "")
+                ?.trim()
+            val timeSlot = if (!cleanShift.isNullOrBlank()) {
+                "$cleanShift – ${now.format(DATE_FORMATTER)}"
             } else {
-                "${now.format(TIME_DATE_FORMATTER)} [${session.name}]"
+                now.format(TIME_DATE_FORMATTER).replace(" - ", " – ")
             }
             val summaryRecord = SummaryHistoryEntity(
                 timestamp = System.currentTimeMillis(),

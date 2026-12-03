@@ -120,6 +120,15 @@ class UserPreferences private constructor(context: Context) {
     private val _wallpaperModeFlow = MutableStateFlow(getWallpaperMode())
     val wallpaperModeFlow: StateFlow<com.csorca.orcaaitu.ui.wallpaper.WallpaperMode> = _wallpaperModeFlow.asStateFlow()
 
+    private val _selectedThemeFlow = MutableStateFlow(getSelectedTheme())
+    val selectedThemeFlow: StateFlow<com.csorca.orcaaitu.ui.theme.AppThemePreset> = _selectedThemeFlow.asStateFlow()
+
+    private val _useCustomWallpaperFlow = MutableStateFlow(isUsingCustomWallpaper())
+    val useCustomWallpaperFlow: StateFlow<Boolean> = _useCustomWallpaperFlow.asStateFlow()
+
+    private val _wallpaperAvgColorFlow = MutableStateFlow(getWallpaperAvgColor())
+    val wallpaperAvgColorFlow: StateFlow<Int> = _wallpaperAvgColorFlow.asStateFlow()
+
     private val _bubbleDisplayModeFlow = MutableStateFlow(getBubbleDisplayMode())
     val bubbleDisplayModeFlow: StateFlow<BubbleDisplayMode> = _bubbleDisplayModeFlow.asStateFlow()
 
@@ -627,6 +636,65 @@ class UserPreferences private constructor(context: Context) {
         _wallpaperModeFlow.value = mode
     }
 
+    fun getSelectedTheme(): com.csorca.orcaaitu.ui.theme.AppThemePreset = try {
+        com.csorca.orcaaitu.ui.theme.AppThemePreset.fromId(prefs.getString(KEY_SELECTED_THEME, null))
+    } catch (_: Throwable) {
+        com.csorca.orcaaitu.ui.theme.AppThemePreset.OBSIDIAN
+    }
+
+    fun setSelectedTheme(preset: com.csorca.orcaaitu.ui.theme.AppThemePreset, disableCustomWallpaper: Boolean = true) {
+        try {
+            prefs.edit().putString(KEY_SELECTED_THEME, preset.id).apply()
+        } catch (e: Throwable) {
+            android.util.Log.e("UserPreferences", "Lỗi setSelectedTheme: ${e.message}")
+        }
+        _selectedThemeFlow.value = preset
+        if (disableCustomWallpaper) {
+            setUseCustomWallpaper(false)
+        }
+        scheduleAutoSnapshot()
+    }
+
+    fun isUsingCustomWallpaper(): Boolean {
+        val path = getWallpaperPath()
+        if (path.isNullOrBlank()) return false
+        return try {
+            if (prefs.contains(KEY_USE_CUSTOM_WALLPAPER)) {
+                prefs.getBoolean(KEY_USE_CUSTOM_WALLPAPER, false)
+            } else {
+                true
+            }
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
+    fun setUseCustomWallpaper(enabled: Boolean) {
+        val actual = enabled && !getWallpaperPath().isNullOrBlank()
+        try {
+            prefs.edit().putBoolean(KEY_USE_CUSTOM_WALLPAPER, actual).apply()
+        } catch (e: Throwable) {
+            android.util.Log.e("UserPreferences", "Lỗi setUseCustomWallpaper: ${e.message}")
+        }
+        _useCustomWallpaperFlow.value = actual
+        scheduleAutoSnapshot()
+    }
+
+    fun getWallpaperAvgColor(): Int = try {
+        prefs.getInt(KEY_WALLPAPER_AVG_COLOR, 0)
+    } catch (_: Throwable) {
+        0
+    }
+
+    fun setWallpaperAvgColor(argb: Int) {
+        try {
+            prefs.edit().putInt(KEY_WALLPAPER_AVG_COLOR, argb).apply()
+        } catch (e: Throwable) {
+            android.util.Log.e("UserPreferences", "Lỗi setWallpaperAvgColor: ${e.message}")
+        }
+        _wallpaperAvgColorFlow.value = argb
+    }
+
     fun clearWallpaper(context: Context) {
         try {
             val oldPath = getWallpaperPath()
@@ -636,6 +704,8 @@ class UserPreferences private constructor(context: Context) {
             }
         } catch (_: Throwable) {}
         setWallpaperPath(null)
+        setWallpaperAvgColor(0)
+        setUseCustomWallpaper(false)
         setWallpaperMode(com.csorca.orcaaitu.ui.wallpaper.WallpaperMode.CLEAR)
     }
 
@@ -1267,6 +1337,9 @@ class UserPreferences private constructor(context: Context) {
         private const val KEY_LONG_TERM_TASKS_CONTEXT = "key_long_term_tasks_context"
         private const val KEY_WALLPAPER_PATH = "key_wallpaper_path"
         private const val KEY_WALLPAPER_MODE = "key_wallpaper_mode"
+        private const val KEY_SELECTED_THEME = "key_selected_theme"
+        private const val KEY_USE_CUSTOM_WALLPAPER = "key_use_custom_wallpaper"
+        private const val KEY_WALLPAPER_AVG_COLOR = "key_wallpaper_avg_color"
         private const val KEY_SUMMARY_STATUS_BAR_NOTIF = "key_summary_status_bar_notif"
         private const val KEY_BUBBLE_DISPLAY_MODE = "key_bubble_display_mode"
         private const val KEY_SHAKE_TO_WAKE = "key_shake_to_wake"

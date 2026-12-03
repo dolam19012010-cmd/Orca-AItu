@@ -153,29 +153,15 @@ import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import com.csorca.orcaaitu.service.FloatingBubbleVoiceHelper
+import com.csorca.orcaaitu.ui.components.AituIconKind
+import com.csorca.orcaaitu.ui.components.AituVectorIcon
 import com.csorca.orcaaitu.ui.components.SoundWaveVisualizerView
-import com.csorca.orcaaitu.ui.theme.AccentAmber
+import com.csorca.orcaaitu.ui.theme.LocalAituColors
 import com.csorca.orcaaitu.worker.WorkScheduler
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
-import com.csorca.orcaaitu.ui.theme.AccentCyan
-import com.csorca.orcaaitu.ui.theme.AccentEmerald
-import com.csorca.orcaaitu.ui.theme.AccentRose
-import com.csorca.orcaaitu.ui.theme.BackgroundDark
-import com.csorca.orcaaitu.ui.theme.CardBorder
-import com.csorca.orcaaitu.ui.theme.GlassBorder
-import com.csorca.orcaaitu.ui.theme.GlassBorderSubtle
-import com.csorca.orcaaitu.ui.theme.GlassSurfaceCard
-import com.csorca.orcaaitu.ui.theme.GlassSurfaceDark
-import com.csorca.orcaaitu.ui.theme.GlassSurfaceInner
-import com.csorca.orcaaitu.ui.theme.PrimaryIndigo
-import com.csorca.orcaaitu.ui.theme.SurfaceDark
-import com.csorca.orcaaitu.ui.theme.SurfaceVariantDark
-import com.csorca.orcaaitu.ui.theme.TextMutedDark
-import com.csorca.orcaaitu.ui.theme.TextPrimaryDark
-import com.csorca.orcaaitu.ui.theme.TextSecondaryDark
 
 @Composable
 fun HistoryScreen(
@@ -263,6 +249,7 @@ fun HistoryScreen(
         (inAppRunState.sessionId.isBlank() || inAppRunState.sessionId == selectedSessionId)
     val strings = LocalAppStrings.current
     val isEn = strings.language == AppLanguage.ENGLISH
+    val palette = LocalAituColors.current
 
     val summaryListState = rememberLazyListState()
     val notificationListState = rememberLazyListState()
@@ -325,15 +312,18 @@ fun HistoryScreen(
         // Switch Tabs: Shift Summaries vs Raw Notifications (Only 2 clean tabs!)
         TabRow(
             selectedTabIndex = selectedTab,
-            containerColor = GlassSurfaceDark,
-            contentColor = AccentCyan,
+            containerColor = palette.glassSurface,
+            contentColor = palette.textPrimary,
             indicator = { tabPositions ->
                 TabRowDefaults.SecondaryIndicator(
                     modifier = Modifier.tabIndicatorOffset(tabPositions[selectedTab]),
-                    color = PrimaryIndigo
+                    color = palette.primary
                 )
             },
-            modifier = Modifier.border(1.dp, GlassBorder, RoundedCornerShape(12.dp))
+            divider = {},
+            modifier = Modifier
+                .clip(RoundedCornerShape(12.dp))
+                .border(1.dp, palette.glassBorder, RoundedCornerShape(12.dp))
         ) {
             Tab(
                 selected = selectedTab == 0,
@@ -342,7 +332,9 @@ fun HistoryScreen(
                     keyboardController?.hide()
                     selectedTab = 0
                 },
-                text = { Text("${strings.tabSummaries} (${displayedSummaries.size})", fontWeight = FontWeight.Medium, fontSize = 13.sp) }
+                selectedContentColor = palette.textPrimary,
+                unselectedContentColor = palette.textMuted,
+                text = { Text("${strings.tabSummaries} (${displayedSummaries.size})", fontWeight = FontWeight.SemiBold, fontSize = 13.sp) }
             )
             Tab(
                 selected = selectedTab == 1,
@@ -351,6 +343,8 @@ fun HistoryScreen(
                     keyboardController?.hide()
                     selectedTab = 1
                 },
+                selectedContentColor = palette.textPrimary,
+                unselectedContentColor = palette.textMuted,
                 text = { NotificationTabTitle(database = database, label = strings.tabRawMessages) }
             )
         }
@@ -411,7 +405,6 @@ fun HistoryScreen(
                                         InAppLiveRunCard(
                                             runState = inAppRunState,
                                             isEn = isEn,
-                                            onStop = { LiveAiChatHelper.cancelInAppSessionRun() },
                                             onRetry = {
                                                 val retryPrompt = inAppRunState.prompt.trim()
                                                 if (retryPrompt.isNotBlank()) {
@@ -537,8 +530,8 @@ fun HistoryScreen(
                             Surface(
                                 onClick = { preferences.setSelectedSessionId(session.id) },
                                 shape = RoundedCornerShape(16.dp),
-                                color = if (isSelected) Color(0xFF2563EB) else GlassSurfaceDark,
-                                border = BorderStroke(1.dp, if (isSelected) Color(0xFF60A5FA) else GlassBorderSubtle),
+                                color = if (isSelected) palette.activePillBg else palette.glassSurface,
+                                border = BorderStroke(1.dp, if (isSelected) palette.activePillBg else palette.glassBorderSubtle),
                                 modifier = Modifier.height(32.dp)
                             ) {
                                 Row(
@@ -551,7 +544,7 @@ fun HistoryScreen(
                                         text = session.name,
                                         fontSize = 12.sp,
                                         fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
-                                        color = if (isSelected) Color.White else Color(0xFFCBD5E1)
+                                        color = if (isSelected) palette.activePillText else palette.textSecondary
                                     )
                                 }
                             }
@@ -577,13 +570,13 @@ fun HistoryScreen(
 
         AlertDialog(
             onDismissRequest = { showClearConfirmDialog = false },
-            title = { Text("Xác nhận xóa sạch tin nhắn?", fontWeight = FontWeight.Bold, color = TextPrimaryDark) },
+            title = { Text("Xác nhận xóa sạch tin nhắn?", fontWeight = FontWeight.Bold, color = palette.textPrimary) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Text(
                         "Thao tác này sẽ xóa vĩnh viễn toàn bộ tin nhắn đã ghi nhận khỏi bộ nhớ tạm. Các bản tóm tắt ca đã tạo sẽ vẫn được giữ nguyên an toàn.",
                         style = MaterialTheme.typography.bodyMedium,
-                        color = TextSecondaryDark
+                        color = palette.textSecondary
                     )
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
@@ -592,18 +585,18 @@ fun HistoryScreen(
                             .clickable { confirmChecked = !confirmChecked }
                             .padding(vertical = 4.dp)
                     ) {
-                        androidx.compose.material3.Checkbox(
+                        Checkbox(
                             checked = confirmChecked,
                             onCheckedChange = { confirmChecked = it },
-                            colors = androidx.compose.material3.CheckboxDefaults.colors(
-                                checkedColor = AccentRose,
-                                uncheckedColor = TextMutedDark
+                            colors = CheckboxDefaults.colors(
+                                checkedColor = palette.rose,
+                                uncheckedColor = palette.textMuted
                             )
                         )
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
                             text = "Tôi chắc chắn muốn xóa toàn bộ tin nhắn",
-                            color = TextPrimaryDark,
+                            color = palette.textPrimary,
                             style = MaterialTheme.typography.bodySmall,
                             fontWeight = FontWeight.Medium
                         )
@@ -621,25 +614,25 @@ fun HistoryScreen(
                         }
                     },
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = AccentRose,
-                        disabledContainerColor = SurfaceVariantDark
+                        containerColor = palette.rose,
+                        disabledContainerColor = palette.surfaceVariant
                     ),
                     shape = RoundedCornerShape(8.dp)
                 ) {
                     val btnText = if (deleteCountdown > 0) "Chờ (${deleteCountdown}s)..." else "Xác nhận xóa ngay"
                     Text(
                         btnText,
-                        color = if (deleteCountdown == 0 && confirmChecked) Color.White else TextMutedDark,
+                        color = if (deleteCountdown == 0 && confirmChecked) Color.White else palette.textMuted,
                         fontWeight = FontWeight.Bold
                     )
                 }
             },
             dismissButton = {
                 TextButton(onClick = { showClearConfirmDialog = false }) {
-                    Text("H\u1EE7y", color = TextSecondaryDark)
+                    Text("H\u1EE7y", color = palette.textSecondary)
                 }
             },
-            containerColor = SurfaceDark
+            containerColor = palette.surface
         )
     }
 }
@@ -664,6 +657,7 @@ private fun HistoryNotificationsTab(
     onCopy: (String) -> Unit
 ) {
     val isEn = strings.language == AppLanguage.ENGLISH
+    val palette = LocalAituColors.current
     val recentNotifications by database.notificationDao().getRecentNotificationsFlow().collectAsState(initial = emptyList())
 
     LaunchedEffect(recentNotifications.isEmpty()) {
@@ -694,8 +688,8 @@ private fun HistoryNotificationsTab(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(SurfaceDark, RoundedCornerShape(10.dp))
-                        .border(1.dp, CardBorder, RoundedCornerShape(10.dp))
+                        .background(palette.glassSurface, RoundedCornerShape(10.dp))
+                        .border(1.dp, palette.cardBorder, RoundedCornerShape(10.dp))
                         .padding(horizontal = 12.dp, vertical = 8.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
@@ -704,24 +698,23 @@ private fun HistoryNotificationsTab(
                         text = if (isEn) "${recentNotifications.size} notifications" else "${recentNotifications.size} tin gần nhất",
                         style = MaterialTheme.typography.bodySmall,
                         fontWeight = FontWeight.SemiBold,
-                        color = TextPrimaryDark
+                        color = palette.textPrimary
                     )
 
                     OutlinedButton(
                         onClick = onRequestClear,
                         shape = RoundedCornerShape(8.dp),
                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                        colors = ButtonDefaults.outlinedButtonColors(contentColor = AccentRose),
-                        border = BorderStroke(1.dp, AccentRose.copy(alpha = 0.5f))
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = palette.rose),
+                        border = BorderStroke(1.dp, palette.rose.copy(alpha = 0.5f))
                     ) {
-                        Icon(
-                            imageVector = Icons.Default.Delete,
-                            contentDescription = "X\u00F3a",
-                            tint = AccentRose,
-                            modifier = Modifier.size(14.dp)
+                        AituVectorIcon(
+                            kind = AituIconKind.TRASH,
+                            tint = palette.rose,
+                            size = 14.dp
                         )
                         Spacer(modifier = Modifier.width(4.dp))
-                        Text(if (isEn) "Clear" else "X\u00F3a", color = AccentRose, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                        Text(if (isEn) "Clear" else "X\u00F3a", color = palette.rose, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                     }
                 }
             }
@@ -778,6 +771,7 @@ private fun HistoryAiPromptCard(
     val currentNextShiftLabel by rememberUpdatedState(nextShiftLabel)
     val currentPromptInput by rememberUpdatedState(promptInput)
     val currentIsDeferMode by rememberUpdatedState(isDeferMode)
+    val palette = LocalAituColors.current
     val currentIsSlideCancelled by rememberUpdatedState(isSlideCancelled)
     val currentOnSubmitQuery by rememberUpdatedState(onSubmitQuery)
     val currentOnStopRun by rememberUpdatedState(onStopRun)
@@ -999,11 +993,11 @@ private fun HistoryAiPromptCard(
         val shiftTitleTag = nextShiftLabel ?: if (isEn) "next shift" else "ca kế"
         AlertDialog(
             onDismissRequest = { showQueuedDialog = false },
-            containerColor = GlassSurfaceCard,
+            containerColor = palette.surface,
             title = {
                 Text(
-                    text = if (isEn) "⏳ Queued ($shiftTitleTag)" else "⏳ Ghi chú đợi ($shiftTitleTag)",
-                    color = TextPrimaryDark,
+                    text = if (isEn) "Queued ($shiftTitleTag)" else "Ghi chú đợi ($shiftTitleTag)",
+                    color = palette.textPrimary,
                     fontSize = 15.sp,
                     fontWeight = FontWeight.Bold
                 )
@@ -1021,22 +1015,22 @@ private fun HistoryAiPromptCard(
                         } else {
                             "Sẽ gửi kèm 1 lần cùng ca \"$activeSessionName\" vào giờ hẹn kế tiếp:"
                         },
-                        color = TextSecondaryDark,
+                        color = palette.textSecondary,
                         fontSize = 12.sp
                     )
                     queuedPrompts.forEachIndexed { idx, item ->
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .background(GlassSurfaceInner, RoundedCornerShape(8.dp))
-                                .border(1.dp, AccentAmber.copy(alpha = 0.35f), RoundedCornerShape(8.dp))
+                                .background(palette.glassSurfaceInner, RoundedCornerShape(8.dp))
+                                .border(1.dp, palette.amber.copy(alpha = 0.35f), RoundedCornerShape(8.dp))
                                 .padding(horizontal = 10.dp, vertical = 6.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
                             Text(
                                 text = "${idx + 1}. $item",
-                                color = TextPrimaryDark,
+                                color = palette.textPrimary,
                                 fontSize = 12.sp,
                                 modifier = Modifier.weight(1f)
                             )
@@ -1047,11 +1041,10 @@ private fun HistoryAiPromptCard(
                                 },
                                 modifier = Modifier.size(28.dp)
                             ) {
-                                Icon(
-                                    imageVector = Icons.Default.Delete,
-                                    contentDescription = if (isEn) "Delete" else "Xóa",
-                                    tint = AccentRose,
-                                    modifier = Modifier.size(16.dp)
+                                AituVectorIcon(
+                                    kind = AituIconKind.TRASH,
+                                    tint = palette.rose,
+                                    size = 16.dp
                                 )
                             }
                         }
@@ -1060,7 +1053,7 @@ private fun HistoryAiPromptCard(
             },
             confirmButton = {
                 TextButton(onClick = { showQueuedDialog = false }) {
-                    Text(if (isEn) "Close" else "Đóng", color = AccentCyan)
+                    Text(if (isEn) "Close" else "Đóng", color = palette.accent)
                 }
             },
             dismissButton = {
@@ -1070,7 +1063,7 @@ private fun HistoryAiPromptCard(
                         showQueuedDialog = false
                     }
                 ) {
-                    Text(if (isEn) "Clear all" else "Xóa hết", color = AccentRose)
+                    Text(if (isEn) "Clear all" else "Xóa hết", color = palette.rose)
                 }
             }
         )
@@ -1079,8 +1072,8 @@ private fun HistoryAiPromptCard(
     Card(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(containerColor = GlassSurfaceCard),
-        border = BorderStroke(1.dp, if (isDeferMode) AccentAmber.copy(alpha = 0.45f) else CardBorder)
+        colors = CardDefaults.cardColors(containerColor = palette.glassSurface),
+        border = BorderStroke(1.dp, if (isDeferMode) palette.amber.copy(alpha = 0.45f) else palette.cardBorder)
     ) {
         Column(
             modifier = Modifier
@@ -1100,21 +1093,24 @@ private fun HistoryAiPromptCard(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     HistoryThinkingChip(
-                        label = if (isEn) "⚡ Fast" else "⚡ Nhanh",
+                        iconKind = AituIconKind.FAST,
+                        label = if (isEn) "Fast" else "Nhanh",
                         selected = thinkingLevel == AssistantThinkingLevel.FAST,
                         onClick = {
                             preferences.setAssistantThinkingLevel(AssistantThinkingLevel.FAST)
                         }
                     )
                     HistoryThinkingChip(
-                        label = if (isEn) "⚖ Balanced" else "⚖ Cân bằng",
+                        iconKind = AituIconKind.BALANCED,
+                        label = if (isEn) "Balanced" else "Cân bằng",
                         selected = thinkingLevel == AssistantThinkingLevel.BALANCED,
                         onClick = {
                             preferences.setAssistantThinkingLevel(AssistantThinkingLevel.BALANCED)
                         }
                     )
                     HistoryThinkingChip(
-                        label = if (isEn) "🧠 Deep" else "🧠 Sâu sắc",
+                        iconKind = AituIconKind.DEEP,
+                        label = if (isEn) "Deep" else "Sâu sắc",
                         selected = thinkingLevel == AssistantThinkingLevel.DEEP,
                         onClick = {
                             preferences.setAssistantThinkingLevel(AssistantThinkingLevel.DEEP)
@@ -1131,18 +1127,18 @@ private fun HistoryAiPromptCard(
                     Surface(
                         onClick = { isDeferMode = !isDeferMode },
                         shape = RoundedCornerShape(12.dp),
-                        color = if (isDeferMode) AccentAmber.copy(alpha = 0.22f) else GlassSurfaceInner,
-                        border = BorderStroke(1.dp, if (isDeferMode) AccentAmber else GlassBorderSubtle),
+                        color = if (isDeferMode) palette.amber.copy(alpha = 0.20f) else palette.glassSurfaceInner,
+                        border = BorderStroke(1.dp, if (isDeferMode) palette.amber else palette.glassBorderSubtle),
                         modifier = Modifier.height(26.dp)
                     ) {
                         Box(
                             contentAlignment = Alignment.Center,
                             modifier = Modifier.padding(horizontal = 8.dp)
                         ) {
-                            Text(
-                                text = "⏳",
-                                fontSize = 12.sp,
-                                color = if (isDeferMode) AccentAmber else TextSecondaryDark
+                            AituVectorIcon(
+                                kind = AituIconKind.HOURGLASS,
+                                tint = if (isDeferMode) palette.amber else palette.textSecondary,
+                                size = 13.dp
                             )
                         }
                     }
@@ -1176,19 +1172,20 @@ private fun HistoryAiPromptCard(
                             }
                         },
                         shape = RoundedCornerShape(12.dp),
-                        color = GlassSurfaceInner,
-                        border = BorderStroke(1.dp, GlassBorderSubtle),
+                        color = palette.glassSurfaceInner,
+                        border = BorderStroke(1.dp, palette.glassBorderSubtle),
                         modifier = Modifier.height(26.dp)
                     ) {
                         Box(
                             contentAlignment = Alignment.Center,
                             modifier = Modifier.padding(horizontal = 9.dp)
                         ) {
-                            Icon(
-                                imageVector = Icons.Default.ChatBubbleOutline,
-                                contentDescription = if (isEn) "Bubble" else "Bong bóng",
-                                modifier = Modifier.size(14.dp),
-                                tint = AccentCyan
+                            AituVectorIcon(
+                                kind = AituIconKind.CHAT_BUBBLE,
+                                tint = palette.accent,
+                                active = true,
+                                secondaryFill = palette.accent.copy(alpha = 0.16f),
+                                size = 14.dp
                             )
                         }
                     }
@@ -1204,29 +1201,33 @@ private fun HistoryAiPromptCard(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(10.dp))
-                        .background(AccentAmber.copy(alpha = 0.12f))
-                        .border(1.dp, AccentAmber.copy(alpha = 0.4f), RoundedCornerShape(10.dp))
+                        .background(palette.amber.copy(alpha = 0.12f))
+                        .border(1.dp, palette.amber.copy(alpha = 0.4f), RoundedCornerShape(10.dp))
                         .clickable { showQueuedDialog = true }
                         .padding(horizontal = 10.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Text(
-                        text = "⏳ $shiftTag (${queuedPrompts.size}): ${queuedPrompts.last()}",
-                        color = AccentAmber,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Medium,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier.weight(1f)
-                    )
-                    Icon(
-                        imageVector = Icons.Default.Close,
-                        contentDescription = if (isEn) "Clear queued prompts" else "Xóa ghi chú đợi",
-                        tint = AccentAmber,
-                        modifier = Modifier
-                            .size(16.dp)
-                            .clickable { preferences.clearQueuedPrompts(activeSessionId) }
+                    ) {
+                        AituVectorIcon(kind = AituIconKind.HOURGLASS, tint = palette.amber, size = 12.dp)
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = "$shiftTag (${queuedPrompts.size}): ${queuedPrompts.last()}",
+                            color = palette.amber,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Medium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    AituVectorIcon(
+                        kind = AituIconKind.CLOSE,
+                        tint = palette.amber,
+                        size = 15.dp,
+                        modifier = Modifier.clickable { preferences.clearQueuedPrompts(activeSessionId) }
                     )
                 }
             }
@@ -1237,10 +1238,10 @@ private fun HistoryAiPromptCard(
                         .fillMaxWidth()
                         .padding(top = 8.dp)
                         .clip(RoundedCornerShape(14.dp))
-                        .background(Color(0xFF1E293B))
+                        .background(palette.surfaceVariant)
                         .border(
                             1.dp,
-                            if (isSlideCancelled) Color(0xFFF87171) else Color(0x4038BDF8),
+                            if (isSlideCancelled) palette.rose else palette.accent.copy(alpha = 0.55f),
                             RoundedCornerShape(14.dp)
                         )
                         .padding(horizontal = 12.dp, vertical = 8.dp),
@@ -1268,7 +1269,7 @@ private fun HistoryAiPromptCard(
                         } else {
                             if (isEn) "‹ Slide left to cancel" else "‹ Trượt sang trái để huỷ"
                         },
-                        color = if (isSlideCancelled) Color(0xFFF87171) else TextSecondaryDark,
+                        color = if (isSlideCancelled) palette.rose else palette.textSecondary,
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Medium
                     )
@@ -1297,17 +1298,17 @@ private fun HistoryAiPromptCard(
                                 else -> "Hỏi AItu hoặc ra lệnh..."
                             },
                             fontSize = 13.sp,
-                            color = TextMutedDark
+                            color = palette.textMuted
                         )
                     },
                     colors = OutlinedTextFieldDefaults.colors(
-                        focusedContainerColor = GlassSurfaceInner,
-                        unfocusedContainerColor = GlassSurfaceInner,
-                        focusedBorderColor = if (isDeferMode) AccentAmber else AccentCyan,
-                        unfocusedBorderColor = if (isDeferMode) AccentAmber.copy(alpha = 0.45f) else GlassBorderSubtle,
-                        focusedTextColor = TextPrimaryDark,
-                        unfocusedTextColor = TextPrimaryDark,
-                        cursorColor = if (isDeferMode) AccentAmber else AccentCyan
+                        focusedContainerColor = palette.glassSurfaceInner,
+                        unfocusedContainerColor = palette.glassSurfaceInner,
+                        focusedBorderColor = if (isDeferMode) palette.amber else palette.accent,
+                        unfocusedBorderColor = if (isDeferMode) palette.amber.copy(alpha = 0.45f) else palette.glassBorderSubtle,
+                        focusedTextColor = palette.textPrimary,
+                        unfocusedTextColor = palette.textPrimary,
+                        cursorColor = if (isDeferMode) palette.amber else palette.accent
                     ),
                     shape = RoundedCornerShape(20.dp),
                     singleLine = true,
@@ -1452,51 +1453,48 @@ private fun HistoryAiPromptCard(
                             .clip(CircleShape)
                             .background(
                                 when {
-                                    isRecordingVoice && isSlideCancelled -> Color(0xFF451A1E)
-                                    isRecordingVoice -> Color(0xFF164E63)
-                                    isRunning -> Color(0xFF2B1E24)
-                                    isDeferMode && promptInput.isNotBlank() -> AccentAmber
-                                    isDeferMode -> Color(0xFF2A2112)
-                                    promptInput.isNotBlank() -> PrimaryIndigo
-                                    else -> GlassSurfaceInner
+                                    isRecordingVoice && isSlideCancelled -> palette.rose.copy(alpha = 0.22f)
+                                    isRecordingVoice -> palette.accent.copy(alpha = 0.22f)
+                                    isRunning -> palette.rose.copy(alpha = 0.18f)
+                                    isDeferMode && promptInput.isNotBlank() -> palette.amber
+                                    isDeferMode -> palette.amber.copy(alpha = 0.16f)
+                                    promptInput.isNotBlank() -> palette.primary
+                                    else -> palette.glassSurfaceInner
                                 }
                             )
                             .border(
                                 1.dp,
                                 when {
-                                    isRecordingVoice && isSlideCancelled -> Color(0xFFF87171)
-                                    isRecordingVoice -> AccentCyan
-                                    isRunning -> AccentRose.copy(alpha = 0.65f)
-                                    isDeferMode -> AccentAmber
-                                    promptInput.isNotBlank() -> AccentCyan
-                                    else -> GlassBorderSubtle
+                                    isRecordingVoice && isSlideCancelled -> palette.rose
+                                    isRecordingVoice -> palette.accent
+                                    isRunning -> palette.rose.copy(alpha = 0.7f)
+                                    isDeferMode -> palette.amber
+                                    promptInput.isNotBlank() -> palette.primary
+                                    else -> palette.glassBorderSubtle
                                 },
                                 CircleShape
                             )
                     ) {
                         when {
-                            isRecordingVoice -> Icon(
-                                imageVector = Icons.Default.Mic,
-                                contentDescription = if (isEn) "Recording" else "Đang ghi âm",
-                                tint = if (isSlideCancelled) Color(0xFFF87171) else AccentCyan,
-                                modifier = Modifier.size(18.dp)
+                            isRecordingVoice -> AituVectorIcon(
+                                kind = AituIconKind.MIC,
+                                tint = if (isSlideCancelled) palette.rose else palette.accent,
+                                size = 18.dp
                             )
-                            isRunning -> Icon(
-                                imageVector = Icons.Default.Stop,
-                                contentDescription = if (isEn) "Stop" else "Dừng",
-                                tint = AccentRose,
-                                modifier = Modifier.size(18.dp)
+                            isRunning -> AituVectorIcon(
+                                kind = AituIconKind.STOP_SQUARE,
+                                tint = palette.rose,
+                                size = 18.dp
                             )
-                            isDeferMode -> Text(
-                                text = "⏳",
-                                fontSize = 15.sp,
-                                color = if (promptInput.isNotBlank()) BackgroundDark else AccentAmber
+                            isDeferMode -> AituVectorIcon(
+                                kind = AituIconKind.HOURGLASS,
+                                tint = if (promptInput.isNotBlank()) palette.onPrimary else palette.amber,
+                                size = 17.dp
                             )
-                            else -> Icon(
-                                imageVector = Icons.AutoMirrored.Filled.Send,
-                                contentDescription = if (isEn) "Send" else "Gửi",
-                                tint = if (promptInput.isNotBlank()) BackgroundDark else TextSecondaryDark,
-                                modifier = Modifier.size(18.dp)
+                            else -> AituVectorIcon(
+                                kind = AituIconKind.SEND_ARROW,
+                                tint = if (promptInput.isNotBlank()) palette.onPrimary else palette.textSecondary,
+                                size = 18.dp
                             )
                         }
                     }
@@ -1510,21 +1508,21 @@ private fun HistoryAiPromptCard(
 private fun InAppLiveRunCard(
     runState: InAppSessionRunState,
     isEn: Boolean,
-    onStop: () -> Unit,
     onRetry: () -> Unit,
     onDismissError: () -> Unit,
     onOpenSettings: (() -> Unit)? = null
 ) {
+    val palette = LocalAituColors.current
     val isError = !runState.isRunning && !runState.errorMessage.isNullOrBlank()
     Card(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(16.dp),
         colors = CardDefaults.cardColors(
-            containerColor = if (isError) Color(0xFF23151B) else GlassSurfaceCard
+            containerColor = if (isError) palette.rose.copy(alpha = 0.10f) else palette.glassSurface
         ),
         border = BorderStroke(
             1.dp,
-            if (isError) AccentRose.copy(alpha = 0.5f) else AccentCyan.copy(alpha = 0.45f)
+            if (isError) palette.rose.copy(alpha = 0.5f) else palette.accent.copy(alpha = 0.45f)
         )
     ) {
         Column(
@@ -1547,7 +1545,7 @@ private fun InAppLiveRunCard(
                         CircularProgressIndicator(
                             modifier = Modifier.size(16.dp),
                             strokeWidth = 2.dp,
-                            color = AccentCyan
+                            color = palette.accent
                         )
                     }
                     Text(
@@ -1558,41 +1556,21 @@ private fun InAppLiveRunCard(
                                 if (isEn) "Running in background..." else "Đang xử lý ngầm..."
                             }
                         },
-                        color = if (isError) AccentRose else TextPrimaryDark,
+                        color = if (isError) palette.rose else palette.textPrimary,
                         fontSize = 13.sp,
                         fontWeight = FontWeight.Medium
                     )
                 }
 
-                if (runState.isRunning) {
-                    TextButton(
-                        onClick = onStop,
-                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Stop,
-                            contentDescription = if (isEn) "Stop" else "Dừng",
-                            tint = AccentRose,
-                            modifier = Modifier.size(16.dp)
-                        )
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text(
-                            text = if (isEn) "Stop" else "Dừng",
-                            color = AccentRose,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Bold
-                        )
-                    }
-                } else if (isError) {
+                if (isError) {
                     IconButton(
                         onClick = onDismissError,
                         modifier = Modifier.size(28.dp)
                     ) {
-                        Icon(
-                            imageVector = Icons.Default.Close,
-                            contentDescription = if (isEn) "Dismiss" else "Đóng",
-                            tint = TextMutedDark,
-                            modifier = Modifier.size(16.dp)
+                        AituVectorIcon(
+                            kind = AituIconKind.CLOSE,
+                            tint = palette.textMuted,
+                            size = 16.dp
                         )
                     }
                 }
@@ -1612,7 +1590,7 @@ private fun InAppLiveRunCard(
                         ) {
                             Text(
                                 text = if (isEn) "Settings" else "Mở Cài đặt",
-                                color = PrimaryIndigo,
+                                color = palette.primary,
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.Bold
                             )
@@ -1625,13 +1603,13 @@ private fun InAppLiveRunCard(
                         Icon(
                             imageVector = Icons.Default.Refresh,
                             contentDescription = if (isEn) "Retry" else "Thử lại",
-                            tint = AccentCyan,
+                            tint = palette.accent,
                             modifier = Modifier.size(15.dp)
                         )
                         Spacer(modifier = Modifier.width(4.dp))
                         Text(
                             text = if (isEn) "Retry" else "Thử lại",
-                            color = AccentCyan,
+                            color = palette.accent,
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Bold
                         )
@@ -1642,7 +1620,7 @@ private fun InAppLiveRunCard(
             if (runState.isRunning && runState.livePreview.isNotBlank()) {
                 Text(
                     text = "${runState.livePreview} ▌",
-                    color = TextSecondaryDark,
+                    color = palette.textSecondary,
                     fontSize = 13.sp,
                     lineHeight = 19.sp
                 )
@@ -1653,26 +1631,36 @@ private fun InAppLiveRunCard(
 
 @Composable
 private fun HistoryThinkingChip(
+    iconKind: AituIconKind,
     label: String,
     selected: Boolean,
     onClick: () -> Unit
 ) {
+    val palette = LocalAituColors.current
     Surface(
         onClick = onClick,
         shape = RoundedCornerShape(12.dp),
-        color = if (selected) PrimaryIndigo.copy(alpha = 0.25f) else Color.Transparent,
-        border = BorderStroke(1.dp, if (selected) AccentCyan else GlassBorderSubtle),
-        modifier = Modifier.height(26.dp)
+        color = if (selected) palette.accent.copy(alpha = 0.16f) else palette.glassSurfaceInner,
+        border = BorderStroke(1.dp, if (selected) palette.accent else palette.glassBorderSubtle),
+        modifier = Modifier.height(27.dp)
     ) {
-        Box(
-            contentAlignment = Alignment.Center,
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            modifier = Modifier.padding(horizontal = 9.dp, vertical = 2.dp)
         ) {
+            AituVectorIcon(
+                kind = iconKind,
+                tint = if (selected) palette.accent else palette.textSecondary,
+                active = selected,
+                secondaryFill = palette.accent.copy(alpha = 0.18f),
+                size = 12.dp
+            )
             Text(
                 text = label,
                 fontSize = 11.sp,
-                fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
-                color = if (selected) Color.White else TextSecondaryDark
+                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                color = if (selected) (if (palette.isLight) palette.accent else palette.textPrimary) else palette.textSecondary
             )
         }
     }
@@ -1695,28 +1683,28 @@ fun RawNotificationCard(
     var isExpanded by remember { mutableStateOf(false) }
     val isLongContent = notification.content.length > 100
 
-    val (appTitle, appColor) = remember(notification.appPackage) {
+    val palette = LocalAituColors.current
+    val (appTitle, appColor) = remember(notification.appPackage, palette.primary) {
         when {
-            notification.appPackage.equals("com.csorca.orcaaitu", ignoreCase = true) -> "AItu" to Color.White
+            notification.appPackage.equals("com.csorca.orcaaitu", ignoreCase = true) -> "AItu" to palette.primary
             notification.appPackage.contains("zalo", ignoreCase = true) -> "Zalo" to Color(0xFF0068FF)
             notification.appPackage.contains("telegram", ignoreCase = true) -> "Telegram" to Color(0xFF229ED9)
             notification.appPackage.contains("orca", ignoreCase = true) || notification.appPackage.contains("messenger", ignoreCase = true) -> "Messenger" to Color(0xFF0084FF)
-            else -> notification.appName to AccentCyan
+            else -> notification.appName to palette.accent
         }
     }
 
     Card(
         modifier = Modifier
             .fillMaxWidth()
-            .border(1.dp, GlassBorder, RoundedCornerShape(12.dp)),
+            .border(1.dp, palette.glassBorder, RoundedCornerShape(12.dp)),
         shape = RoundedCornerShape(12.dp),
-        colors = CardDefaults.cardColors(containerColor = GlassSurfaceDark)
+        colors = CardDefaults.cardColors(containerColor = palette.glassSurface)
     ) {
         Column(
             modifier = Modifier.padding(12.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            // Header Row: App Badge, Sender Name, Status Pill & Timestamp
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -1726,7 +1714,6 @@ fun RawNotificationCard(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier.weight(1f, fill = false)
                 ) {
-                    // App tag
                     Box(
                         modifier = Modifier
                             .background(appColor.copy(alpha = 0.2f), RoundedCornerShape(6.dp))
@@ -1745,7 +1732,7 @@ fun RawNotificationCard(
 
                     Text(
                         text = notification.sender,
-                        color = TextPrimaryDark,
+                        color = palette.textPrimary,
                         style = MaterialTheme.typography.bodySmall,
                         fontWeight = FontWeight.Bold,
                         maxLines = 1
@@ -1753,18 +1740,17 @@ fun RawNotificationCard(
                 }
 
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    // Status Pill
                     Box(
                         modifier = Modifier
                             .background(
-                                if (notification.isProcessed) AccentEmerald.copy(alpha = 0.15f) else AccentCyan.copy(alpha = 0.15f),
+                                if (notification.isProcessed) palette.emerald.copy(alpha = 0.15f) else palette.accent.copy(alpha = 0.15f),
                                 RoundedCornerShape(6.dp)
                             )
                             .padding(horizontal = 6.dp, vertical = 2.dp)
                     ) {
                         Text(
                             text = if (notification.isProcessed) "Đã tóm tắt" else "Chờ tóm tắt",
-                            color = if (notification.isProcessed) AccentEmerald else AccentCyan,
+                            color = if (notification.isProcessed) palette.emerald else palette.accent,
                             fontSize = 10.sp,
                             fontWeight = FontWeight.Medium
                         )
@@ -1774,7 +1760,7 @@ fun RawNotificationCard(
 
                     Text(
                         text = timeFormatted,
-                        color = TextMutedDark,
+                        color = palette.textMuted,
                         fontSize = 10.sp
                     )
 
@@ -1782,22 +1768,20 @@ fun RawNotificationCard(
                         onClick = onCopy,
                         modifier = Modifier.size(28.dp)
                     ) {
-                        Icon(
-                            imageVector = Icons.Default.ContentCopy,
-                            contentDescription = "Sao chép",
-                            tint = TextMutedDark,
-                            modifier = Modifier.size(14.dp)
+                        AituVectorIcon(
+                            kind = AituIconKind.COPY,
+                            tint = palette.textMuted,
+                            size = 14.dp
                         )
                     }
                 }
             }
 
-            // Message Content Box with smooth expansion animation
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(GlassSurfaceInner, RoundedCornerShape(8.dp))
-                    .border(1.dp, GlassBorderSubtle, RoundedCornerShape(8.dp))
+                    .background(palette.glassSurfaceInner, RoundedCornerShape(8.dp))
+                    .border(1.dp, palette.glassBorderSubtle, RoundedCornerShape(8.dp))
                     .animateContentSize()
                     .clickable(enabled = isLongContent) { isExpanded = !isExpanded }
                     .padding(10.dp)
@@ -1806,7 +1790,7 @@ fun RawNotificationCard(
                     Text(
                         text = notification.content,
                         style = MaterialTheme.typography.bodySmall,
-                        color = TextSecondaryDark,
+                        color = palette.textSecondary,
                         lineHeight = 18.sp,
                         maxLines = if (isExpanded || !isLongContent) Int.MAX_VALUE else 3,
                         overflow = TextOverflow.Ellipsis
@@ -1815,7 +1799,7 @@ fun RawNotificationCard(
                         Spacer(modifier = Modifier.height(4.dp))
                         Text(
                             text = if (isExpanded) "Thu gọn ▲" else "Xem thêm ▼",
-                            color = AccentCyan,
+                            color = palette.accent,
                             fontSize = 10.sp,
                             fontWeight = FontWeight.Medium
                         )
@@ -1828,6 +1812,7 @@ fun RawNotificationCard(
 
 @Composable
 private fun EmptyStateView(title: String, desc: String) {
+    val palette = LocalAituColors.current
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -1841,26 +1826,26 @@ private fun EmptyStateView(title: String, desc: String) {
             Box(
                 modifier = Modifier
                     .size(72.dp)
-                    .background(SurfaceDark, CircleShape),
+                    .background(palette.surface, CircleShape)
+                    .border(1.dp, palette.glassBorderSubtle, CircleShape),
                 contentAlignment = Alignment.Center
             ) {
-                Icon(
-                    imageVector = Icons.Default.History,
-                    contentDescription = null,
-                    tint = TextMutedDark,
-                    modifier = Modifier.size(36.dp)
+                AituVectorIcon(
+                    kind = AituIconKind.HISTORY,
+                    tint = palette.textMuted,
+                    size = 34.dp
                 )
             }
             Text(
                 text = title,
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.SemiBold,
-                color = TextPrimaryDark
+                color = palette.textPrimary
             )
             Text(
                 text = desc,
                 style = MaterialTheme.typography.bodyMedium,
-                color = TextMutedDark,
+                color = palette.textMuted,
                 textAlign = androidx.compose.ui.text.style.TextAlign.Center
             )
         }

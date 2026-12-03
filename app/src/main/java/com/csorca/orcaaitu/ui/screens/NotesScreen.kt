@@ -10,7 +10,6 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -36,21 +35,13 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.HelpOutline
-import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.BookmarkBorder
 import androidx.compose.material.icons.filled.Clear
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.ContentCopy
-import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.DeleteForever
 import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.Description
-import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.LockOpen
-import androidx.compose.material.icons.filled.Restore
-import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -59,11 +50,9 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
@@ -84,38 +73,18 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.csorca.orcaaitu.R
 import com.csorca.orcaaitu.data.local.SharedNoteEntity
 import com.csorca.orcaaitu.domain.filter.NotificationFilter
 import com.csorca.orcaaitu.domain.notes.SharedNoteRepositoryImpl
-import com.csorca.orcaaitu.ui.components.AssistantChatSheet
-import com.csorca.orcaaitu.ui.locale.AppLanguage
+import com.csorca.orcaaitu.ui.components.AituIconKind
+import com.csorca.orcaaitu.ui.components.AituVectorIcon
 import com.csorca.orcaaitu.ui.locale.LocalAppStrings
-import com.csorca.orcaaitu.ui.theme.AccentAmber
-import com.csorca.orcaaitu.ui.theme.AccentCyan
-import com.csorca.orcaaitu.ui.theme.AccentEmerald
-import com.csorca.orcaaitu.ui.theme.AccentRose
-import com.csorca.orcaaitu.ui.theme.BackgroundDark
-import com.csorca.orcaaitu.ui.theme.CardBorder
-import com.csorca.orcaaitu.ui.theme.GlassBorder
-import com.csorca.orcaaitu.ui.theme.GlassBorderHighlight
-import com.csorca.orcaaitu.ui.theme.GlassBorderSubtle
-import com.csorca.orcaaitu.ui.theme.GlassSurfaceCard
-import com.csorca.orcaaitu.ui.theme.GlassSurfaceDark
-import com.csorca.orcaaitu.ui.theme.GlassSurfaceInner
-import com.csorca.orcaaitu.ui.theme.PrimaryIndigo
-import com.csorca.orcaaitu.ui.theme.PrimaryWhite
-import com.csorca.orcaaitu.ui.theme.SurfaceDark
-import com.csorca.orcaaitu.ui.theme.SurfaceVariantDark
-import com.csorca.orcaaitu.ui.theme.TextMutedDark
-import com.csorca.orcaaitu.ui.theme.TextPrimaryDark
-import com.csorca.orcaaitu.ui.theme.TextSecondaryDark
+import com.csorca.orcaaitu.ui.theme.LocalAituColors
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -129,11 +98,7 @@ enum class NoteFilterMode {
 }
 
 @Composable
-fun NotesScreen(
-    initialOpenAssistant: Boolean = false,
-    onInitialAssistantConsumed: () -> Unit = {},
-    onOpenApiKeySettings: (() -> Unit)? = null
-) {
+fun NotesScreen() {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val repository = remember { SharedNoteRepositoryImpl.getInstance(context) }
@@ -155,16 +120,9 @@ fun NotesScreen(
     var permanentDeleteTarget by remember { mutableStateOf<SharedNoteEntity?>(null) }
     var showClearTrashDialog by remember { mutableStateOf(false) }
 
-    var showAssistantSheet by rememberSaveable { mutableStateOf(initialOpenAssistant) }
     val strings = LocalAppStrings.current
+    val palette = LocalAituColors.current
     val searchFocusRequester = remember { FocusRequester() }
-
-    LaunchedEffect(initialOpenAssistant) {
-        if (initialOpenAssistant) {
-            showAssistantSheet = true
-            onInitialAssistantConsumed()
-        }
-    }
 
     LaunchedEffect(isSearchExpanded) {
         if (isSearchExpanded) {
@@ -204,7 +162,6 @@ fun NotesScreen(
         ) {
             // Header Bar
             NotesHeader(
-                activeCount = activeNotes.size,
                 trashCount = trashNotes.size,
                 isTrashMode = filterMode == NoteFilterMode.TRASH,
                 isSearchExpanded = isSearchExpanded,
@@ -218,9 +175,6 @@ fun NotesScreen(
                     } else {
                         setFilterMode(NoteFilterMode.TRASH)
                     }
-                },
-                onOpenAssistant = {
-                    showAssistantSheet = true
                 }
             )
 
@@ -236,15 +190,15 @@ fun NotesScreen(
                     placeholder = {
                         Text(
                             text = strings.notesSearchPlaceholder,
-                            color = TextMutedDark,
+                            color = palette.textMuted,
                             fontSize = 14.sp
                         )
                     },
                     leadingIcon = {
-                        Icon(
-                            imageVector = Icons.Default.Search,
-                            contentDescription = "Tìm kiếm",
-                            tint = AccentCyan
+                        AituVectorIcon(
+                            kind = AituIconKind.SEARCH,
+                            tint = palette.accent,
+                            size = 18.dp
                         )
                     },
                     trailingIcon = {
@@ -253,18 +207,18 @@ fun NotesScreen(
                                 Icon(
                                     imageVector = Icons.Default.Clear,
                                     contentDescription = "Xóa từ khóa",
-                                    tint = TextSecondaryDark
+                                    tint = palette.textSecondary
                                 )
                             }
                         }
                     },
                     colors = OutlinedTextFieldDefaults.colors(
-                        focusedTextColor = TextPrimaryDark,
-                        unfocusedTextColor = TextPrimaryDark,
-                        focusedContainerColor = GlassSurfaceInner,
-                        unfocusedContainerColor = GlassSurfaceInner,
-                        focusedBorderColor = AccentCyan,
-                        unfocusedBorderColor = GlassBorderSubtle
+                        focusedTextColor = palette.textPrimary,
+                        unfocusedTextColor = palette.textPrimary,
+                        focusedContainerColor = palette.glassSurfaceInner,
+                        unfocusedContainerColor = palette.glassSurfaceInner,
+                        focusedBorderColor = palette.accent,
+                        unfocusedBorderColor = palette.glassBorderSubtle
                     ),
                     shape = RoundedCornerShape(14.dp),
                     singleLine = true,
@@ -287,7 +241,6 @@ fun NotesScreen(
                 allCount = activeNotes.size,
                 privateCount = privateCount,
                 normalCount = normalCount,
-                trashCount = trashNotes.size,
                 onModeSelected = { setFilterMode(it) }
             )
 
@@ -371,18 +324,17 @@ fun NotesScreen(
                     editingNote = null
                     showEditDialog = true
                 },
-                containerColor = AccentCyan,
-                contentColor = BackgroundDark,
+                containerColor = palette.primary,
+                contentColor = palette.onPrimary,
                 shape = CircleShape,
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
                     .padding(24.dp)
-                    .border(1.dp, GlassBorderHighlight, CircleShape)
             ) {
-                Icon(
-                    imageVector = Icons.Default.Add,
-                    contentDescription = "Thêm ghi chú mới",
-                    tint = BackgroundDark
+                AituVectorIcon(
+                    kind = AituIconKind.PLUS,
+                    tint = palette.onPrimary,
+                    size = 22.dp
                 )
             }
         }
@@ -425,7 +377,7 @@ fun NotesScreen(
         val target = previewTrashNote!!
         AlertDialog(
             onDismissRequest = { previewTrashNote = null },
-            containerColor = SurfaceDark,
+            containerColor = palette.surface,
             shape = RoundedCornerShape(20.dp),
             title = {
                 Row(
@@ -435,7 +387,7 @@ fun NotesScreen(
                 ) {
                     Text(
                         text = target.title,
-                        color = TextPrimaryDark,
+                        color = palette.textPrimary,
                         fontWeight = FontWeight.Bold,
                         fontSize = 17.sp,
                         maxLines = 2,
@@ -443,11 +395,10 @@ fun NotesScreen(
                         modifier = Modifier.weight(1f)
                     )
                     IconButton(onClick = { previewTrashNote = null }, modifier = Modifier.size(28.dp)) {
-                        Icon(
-                            imageVector = Icons.Default.Close,
-                            contentDescription = "Đóng",
-                            tint = TextSecondaryDark,
-                            modifier = Modifier.size(18.dp)
+                        AituVectorIcon(
+                            kind = AituIconKind.CLOSE,
+                            tint = palette.textSecondary,
+                            size = 18.dp
                         )
                     }
                 }
@@ -460,7 +411,7 @@ fun NotesScreen(
                 ) {
                     Text(
                         text = target.content.ifBlank { "(Chưa có nội dung)" },
-                        color = if (target.content.isBlank()) TextMutedDark else TextSecondaryDark,
+                        color = if (target.content.isBlank()) palette.textMuted else palette.textSecondary,
                         fontSize = 13.5.sp,
                         lineHeight = 19.sp
                     )
@@ -475,7 +426,7 @@ fun NotesScreen(
                             Toast.makeText(context, "Đã khôi phục ghi chú", Toast.LENGTH_SHORT).show()
                         }
                     },
-                    colors = ButtonDefaults.buttonColors(containerColor = AccentCyan, contentColor = BackgroundDark)
+                    colors = ButtonDefaults.buttonColors(containerColor = palette.primary, contentColor = palette.onPrimary)
                 ) {
                     Text("Khôi phục", fontWeight = FontWeight.Bold)
                 }
@@ -488,7 +439,7 @@ fun NotesScreen(
                         permanentDeleteTarget = toDelete
                     }
                 ) {
-                    Text("Xóa vĩnh viễn", color = AccentRose, fontWeight = FontWeight.SemiBold)
+                    Text("Xóa vĩnh viễn", color = palette.rose, fontWeight = FontWeight.SemiBold)
                 }
             }
         )
@@ -499,18 +450,18 @@ fun NotesScreen(
         val target = permanentDeleteTarget!!
         AlertDialog(
             onDismissRequest = { permanentDeleteTarget = null },
-            containerColor = SurfaceDark,
+            containerColor = palette.surface,
             title = {
                 Text(
                     text = "Xóa vĩnh viễn ghi chú?",
-                    color = AccentRose,
+                    color = palette.rose,
                     fontWeight = FontWeight.Bold
                 )
             },
             text = {
                 Text(
                     text = "Ghi chú \"${target.title}\" sẽ bị xóa vĩnh viễn khỏi thiết bị và không thể khôi phục lại. Bạn có chắc chắn không?",
-                    color = TextSecondaryDark
+                    color = palette.textSecondary
                 )
             },
             confirmButton = {
@@ -522,14 +473,14 @@ fun NotesScreen(
                             Toast.makeText(context, "Đã xóa vĩnh viễn ghi chú", Toast.LENGTH_SHORT).show()
                         }
                     },
-                    colors = ButtonDefaults.buttonColors(containerColor = AccentRose)
+                    colors = ButtonDefaults.buttonColors(containerColor = palette.rose)
                 ) {
-                    Text("Xóa vĩnh viễn", color = PrimaryWhite, fontWeight = FontWeight.Bold)
+                    Text("Xóa vĩnh viễn", color = Color.White, fontWeight = FontWeight.Bold)
                 }
             },
             dismissButton = {
                 TextButton(onClick = { permanentDeleteTarget = null }) {
-                    Text("Hủy", color = TextSecondaryDark)
+                    Text("Hủy", color = palette.textSecondary)
                 }
             }
         )
@@ -539,18 +490,18 @@ fun NotesScreen(
     if (showClearTrashDialog) {
         AlertDialog(
             onDismissRequest = { showClearTrashDialog = false },
-            containerColor = SurfaceDark,
+            containerColor = palette.surface,
             title = {
                 Text(
                     text = "Dọn sạch thùng rác?",
-                    color = AccentRose,
+                    color = palette.rose,
                     fontWeight = FontWeight.Bold
                 )
             },
             text = {
                 Text(
                     text = "Tất cả các ghi chú trong thùng rác (${trashNotes.size} ghi chú) sẽ bị xóa vĩnh viễn. Hành động này không thể hoàn tác.",
-                    color = TextSecondaryDark
+                    color = palette.textSecondary
                 )
             },
             confirmButton = {
@@ -562,39 +513,30 @@ fun NotesScreen(
                             Toast.makeText(context, "Đã dọn sạch thùng rác", Toast.LENGTH_SHORT).show()
                         }
                     },
-                    colors = ButtonDefaults.buttonColors(containerColor = AccentRose)
+                    colors = ButtonDefaults.buttonColors(containerColor = palette.rose)
                 ) {
-                    Text("Dọn sạch", color = PrimaryWhite, fontWeight = FontWeight.Bold)
+                    Text("Dọn sạch", color = Color.White, fontWeight = FontWeight.Bold)
                 }
             },
             dismissButton = {
                 TextButton(onClick = { showClearTrashDialog = false }) {
-                    Text("Hủy", color = TextSecondaryDark)
+                    Text("Hủy", color = palette.textSecondary)
                 }
             }
-        )
-    }
-
-    // Assistant 2-Round Chat Sheet
-    if (showAssistantSheet) {
-        AssistantChatSheet(
-            onDismiss = { showAssistantSheet = false },
-            onOpenApiKeySettings = onOpenApiKeySettings
         )
     }
 }
 
 @Composable
 private fun NotesHeader(
-    activeCount: Int,
     trashCount: Int,
     isTrashMode: Boolean,
     isSearchExpanded: Boolean,
     onToggleSearch: () -> Unit,
-    onToggleTrash: () -> Unit,
-    onOpenAssistant: () -> Unit
+    onToggleTrash: () -> Unit
 ) {
     val strings = LocalAppStrings.current
+    val palette = LocalAituColors.current
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -604,7 +546,7 @@ private fun NotesHeader(
     ) {
         Text(
             text = strings.notesTitle,
-            color = TextPrimaryDark,
+            color = palette.textPrimary,
             fontSize = 22.sp,
             fontWeight = FontWeight.Bold
         )
@@ -613,49 +555,31 @@ private fun NotesHeader(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(4.dp)
         ) {
-            // Search toggle
             IconButton(onClick = onToggleSearch) {
-                Icon(
-                    imageVector = Icons.Default.Search,
-                    contentDescription = "Search",
-                    tint = if (isSearchExpanded) AccentCyan else TextSecondaryDark
+                AituVectorIcon(
+                    kind = AituIconKind.SEARCH,
+                    tint = if (isSearchExpanded) palette.accent else palette.textSecondary,
+                    active = isSearchExpanded,
+                    size = 20.dp
                 )
             }
 
-            // Trash toggle
             IconButton(onClick = onToggleTrash) {
                 Box {
-                    Icon(
-                        imageVector = if (isTrashMode) Icons.Default.Restore else Icons.Default.DeleteSweep,
-                        contentDescription = "Trash",
-                        tint = if (isTrashMode) AccentRose else TextSecondaryDark
+                    AituVectorIcon(
+                        kind = if (isTrashMode) AituIconKind.RESTORE else AituIconKind.TRASH,
+                        tint = if (isTrashMode) palette.rose else palette.textSecondary,
+                        size = 20.dp
                     )
                     if (!isTrashMode && trashCount > 0) {
                         Box(
                             modifier = Modifier
                                 .size(6.dp)
                                 .clip(CircleShape)
-                                .background(AccentRose)
+                                .background(palette.rose)
                                 .align(Alignment.TopEnd)
                         )
                     }
-                }
-            }
-
-            // AItu Assistant button
-            Surface(
-                onClick = onOpenAssistant,
-                shape = CircleShape,
-                color = GlassSurfaceInner,
-                border = BorderStroke(1.dp, AccentCyan.copy(alpha = 0.5f)),
-                modifier = Modifier.size(34.dp)
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Image(
-                        painter = painterResource(id = R.drawable.ic_aitu_logo),
-                        contentDescription = strings.notesAssistantButton,
-                        modifier = Modifier.size(20.dp)
-                    )
                 }
             }
         }
@@ -668,10 +592,10 @@ private fun NotesFilterChipsRow(
     allCount: Int,
     privateCount: Int,
     normalCount: Int,
-    trashCount: Int,
     onModeSelected: (NoteFilterMode) -> Unit
 ) {
     val strings = LocalAppStrings.current
+    val palette = LocalAituColors.current
     LazyRow(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -680,14 +604,16 @@ private fun NotesFilterChipsRow(
             FilterChipItem(
                 label = "${strings.notesFilterAll} ($allCount)",
                 selected = currentMode == NoteFilterMode.ALL,
+                highlightColor = palette.primary,
                 onClick = { onModeSelected(NoteFilterMode.ALL) }
             )
         }
         item {
             FilterChipItem(
-                label = "🔒 ${strings.notesFilterPrivate} ($privateCount)",
+                label = "${strings.notesFilterPrivate} ($privateCount)",
                 selected = currentMode == NoteFilterMode.PRIVATE,
-                highlightColor = AccentCyan,
+                leadingIcon = AituIconKind.LOCK,
+                highlightColor = palette.accent,
                 onClick = { onModeSelected(NoteFilterMode.PRIVATE) }
             )
         }
@@ -695,15 +621,8 @@ private fun NotesFilterChipsRow(
             FilterChipItem(
                 label = "${strings.notesFilterNormal} ($normalCount)",
                 selected = currentMode == NoteFilterMode.NORMAL,
+                highlightColor = palette.primary,
                 onClick = { onModeSelected(NoteFilterMode.NORMAL) }
-            )
-        }
-        item {
-            FilterChipItem(
-                label = "${strings.notesFilterTrash} ($trashCount)",
-                selected = currentMode == NoteFilterMode.TRASH,
-                highlightColor = AccentRose,
-                onClick = { onModeSelected(NoteFilterMode.TRASH) }
             )
         }
     }
@@ -713,12 +632,14 @@ private fun NotesFilterChipsRow(
 private fun FilterChipItem(
     label: String,
     selected: Boolean,
-    highlightColor: Color = AccentCyan,
+    leadingIcon: AituIconKind? = null,
+    highlightColor: Color,
     onClick: () -> Unit
 ) {
-    val containerBg = if (selected) highlightColor.copy(alpha = 0.16f) else GlassSurfaceDark
-    val borderCol = if (selected) highlightColor else GlassBorderSubtle
-    val textCol = if (selected) highlightColor else TextSecondaryDark
+    val palette = LocalAituColors.current
+    val containerBg = if (selected) highlightColor.copy(alpha = 0.16f) else palette.glassSurface
+    val borderCol = if (selected) highlightColor else palette.glassBorderSubtle
+    val textCol = if (selected) highlightColor else palette.textSecondary
 
     Box(
         modifier = Modifier
@@ -728,12 +649,26 @@ private fun FilterChipItem(
             .clickable { onClick() }
             .padding(horizontal = 12.dp, vertical = 6.dp)
     ) {
-        Text(
-            text = label,
-            color = textCol,
-            fontSize = 13.sp,
-            fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal
-        )
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp)
+        ) {
+            if (leadingIcon != null) {
+                AituVectorIcon(
+                    kind = leadingIcon,
+                    tint = textCol,
+                    active = selected,
+                    secondaryFill = highlightColor.copy(alpha = 0.18f),
+                    size = 13.dp
+                )
+            }
+            Text(
+                text = label,
+                color = textCol,
+                fontSize = 13.sp,
+                fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal
+            )
+        }
     }
 }
 
@@ -742,10 +677,11 @@ private fun TrashModeBanner(
     trashCount: Int,
     onClearTrash: () -> Unit
 ) {
+    val palette = LocalAituColors.current
     Card(
         shape = RoundedCornerShape(12.dp),
-        colors = CardDefaults.cardColors(containerColor = AccentRose.copy(alpha = 0.12f)),
-        border = BorderStroke(1.dp, AccentRose.copy(alpha = 0.35f)),
+        colors = CardDefaults.cardColors(containerColor = palette.rose.copy(alpha = 0.12f)),
+        border = BorderStroke(1.dp, palette.rose.copy(alpha = 0.35f)),
         modifier = Modifier.fillMaxWidth()
     ) {
         Row(
@@ -759,13 +695,13 @@ private fun TrashModeBanner(
                 Icon(
                     imageVector = Icons.Default.DeleteSweep,
                     contentDescription = null,
-                    tint = AccentRose,
+                    tint = palette.rose,
                     modifier = Modifier.size(18.dp)
                 )
                 Spacer(modifier = Modifier.width(8.dp))
                 Text(
                     text = "Đang xem Thùng rác ($trashCount)",
-                    color = AccentRose,
+                    color = palette.rose,
                     fontSize = 13.sp,
                     fontWeight = FontWeight.SemiBold
                 )
@@ -777,7 +713,7 @@ private fun TrashModeBanner(
                 ) {
                     Text(
                         text = "Dọn sạch",
-                        color = AccentRose,
+                        color = palette.rose,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Bold
                     )
@@ -798,6 +734,7 @@ private fun NoteCardItem(
     onRestore: () -> Unit,
     onPermanentDelete: () -> Unit
 ) {
+    val palette = LocalAituColors.current
     val dateFormat = remember { SimpleDateFormat("dd/MM/yyyy HH:mm", Locale.getDefault()) }
     val formattedDate = remember(note.updatedAt) {
         try {
@@ -808,14 +745,14 @@ private fun NoteCardItem(
     }
 
     val cardBorder = if (note.isPrivate) {
-        BorderStroke(1.dp, AccentCyan.copy(alpha = 0.35f))
+        BorderStroke(1.dp, palette.accent.copy(alpha = 0.4f))
     } else {
-        BorderStroke(1.dp, GlassBorderSubtle)
+        BorderStroke(1.dp, palette.glassBorderSubtle)
     }
 
     Card(
         shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(containerColor = GlassSurfaceCard),
+        colors = CardDefaults.cardColors(containerColor = palette.glassSurface),
         border = cardBorder,
         modifier = Modifier
             .fillMaxWidth()
@@ -826,7 +763,6 @@ private fun NoteCardItem(
                 .fillMaxWidth()
                 .padding(14.dp)
         ) {
-            // Header: Badges & Pin icon
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -837,16 +773,16 @@ private fun NoteCardItem(
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     if (note.isPrivate) {
-                        Icon(
-                            imageVector = Icons.Default.Lock,
-                            contentDescription = "Riêng tư",
-                            tint = AccentCyan,
-                            modifier = Modifier.size(14.dp)
+                        AituVectorIcon(
+                            kind = AituIconKind.LOCK,
+                            tint = palette.accent,
+                            active = true,
+                            secondaryFill = palette.accent.copy(alpha = 0.16f),
+                            size = 14.dp
                         )
                     }
                 }
 
-                // Top right actions
                 if (!isTrash) {
                     IconButton(
                         onClick = onTogglePin,
@@ -855,7 +791,7 @@ private fun NoteCardItem(
                         Icon(
                             imageVector = if (note.isPinned) Icons.Default.Bookmark else Icons.Default.BookmarkBorder,
                             contentDescription = if (note.isPinned) "Bỏ ghim" else "Ghim lên đầu",
-                            tint = if (note.isPinned) AccentEmerald else TextMutedDark,
+                            tint = if (note.isPinned) palette.emerald else palette.textMuted,
                             modifier = Modifier.size(18.dp)
                         )
                     }
@@ -864,10 +800,9 @@ private fun NoteCardItem(
 
             Spacer(modifier = Modifier.height(6.dp))
 
-            // Note Title
             Text(
                 text = note.title,
-                color = TextPrimaryDark,
+                color = palette.textPrimary,
                 fontSize = 16.sp,
                 fontWeight = FontWeight.Bold,
                 maxLines = 2,
@@ -876,10 +811,9 @@ private fun NoteCardItem(
 
             Spacer(modifier = Modifier.height(4.dp))
 
-            // Note Content Snippet
             Text(
                 text = note.content.ifBlank { "(Chưa có nội dung)" },
-                color = if (note.content.isBlank()) TextMutedDark else TextSecondaryDark,
+                color = if (note.content.isBlank()) palette.textMuted else palette.textSecondary,
                 fontSize = 13.5.sp,
                 maxLines = 3,
                 overflow = TextOverflow.Ellipsis,
@@ -888,7 +822,6 @@ private fun NoteCardItem(
 
             Spacer(modifier = Modifier.height(10.dp))
 
-            // Footer: Timestamp and actions
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -896,7 +829,7 @@ private fun NoteCardItem(
             ) {
                 Text(
                     text = "Cập nhật: $formattedDate",
-                    color = TextMutedDark,
+                    color = palette.textMuted,
                     fontSize = 11.5.sp
                 )
 
@@ -909,11 +842,10 @@ private fun NoteCardItem(
                             onClick = onRestore,
                             modifier = Modifier.size(32.dp)
                         ) {
-                            Icon(
-                                imageVector = Icons.Default.Restore,
-                                contentDescription = "Khôi phục",
-                                tint = AccentCyan,
-                                modifier = Modifier.size(18.dp)
+                            AituVectorIcon(
+                                kind = AituIconKind.RESTORE,
+                                tint = palette.accent,
+                                size = 18.dp
                             )
                         }
                         IconButton(
@@ -923,7 +855,7 @@ private fun NoteCardItem(
                             Icon(
                                 imageVector = Icons.Default.DeleteForever,
                                 contentDescription = "Xóa vĩnh viễn",
-                                tint = AccentRose,
+                                tint = palette.rose,
                                 modifier = Modifier.size(18.dp)
                             )
                         }
@@ -932,22 +864,20 @@ private fun NoteCardItem(
                             onClick = onCopy,
                             modifier = Modifier.size(32.dp)
                         ) {
-                            Icon(
-                                imageVector = Icons.Default.ContentCopy,
-                                contentDescription = "Sao chép",
-                                tint = TextSecondaryDark,
-                                modifier = Modifier.size(16.dp)
+                            AituVectorIcon(
+                                kind = AituIconKind.COPY,
+                                tint = palette.textSecondary,
+                                size = 16.dp
                             )
                         }
                         IconButton(
                             onClick = onSoftDelete,
                             modifier = Modifier.size(32.dp)
                         ) {
-                            Icon(
-                                imageVector = Icons.Default.Delete,
-                                contentDescription = "Chuyển vào thùng rác",
-                                tint = TextMutedDark,
-                                modifier = Modifier.size(16.dp)
+                            AituVectorIcon(
+                                kind = AituIconKind.TRASH,
+                                tint = palette.textMuted,
+                                size = 16.dp
                             )
                         }
                     }
@@ -963,6 +893,7 @@ private fun EmptyNotesView(
     searchQuery: String,
     onCreateClick: () -> Unit
 ) {
+    val palette = LocalAituColors.current
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -971,23 +902,27 @@ private fun EmptyNotesView(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {
-        val (icon, title, desc) = when {
-            searchQuery.isNotBlank() -> Triple(
-                Icons.Default.Search,
+        val (iconKind, fallbackVector, title, desc) = when {
+            searchQuery.isNotBlank() -> listOf(
+                AituIconKind.SEARCH,
+                null,
                 "Không tìm thấy kết quả",
                 "Không có ghi chú nào khớp với từ khóa \"$searchQuery\"."
             )
-            filterMode == NoteFilterMode.TRASH -> Triple(
+            filterMode == NoteFilterMode.TRASH -> listOf(
+                null,
                 Icons.Default.DeleteSweep,
                 "Thùng rác trống",
                 "Chưa có ghi chú nào bị xóa tạm thời."
             )
-            filterMode == NoteFilterMode.PRIVATE -> Triple(
-                Icons.Default.Lock,
+            filterMode == NoteFilterMode.PRIVATE -> listOf(
+                AituIconKind.LOCK,
+                null,
                 "Chưa có ghi chú riêng tư",
                 "Tạo ghi chú và bật cờ riêng tư để bảo vệ bằng Sealed Pointer (0 byte gửi ra mạng)."
             )
-            else -> Triple(
+            else -> listOf(
+                AituIconKind.NOTES,
                 Icons.Default.Description,
                 "Kho ghi chú đang trống",
                 "Tạo ghi chú mới hoặc để Trợ lý AI tự động lưu lại các thông tin quan trọng."
@@ -998,23 +933,33 @@ private fun EmptyNotesView(
             modifier = Modifier
                 .size(64.dp)
                 .clip(CircleShape)
-                .background(GlassSurfaceInner)
-                .border(1.dp, GlassBorderSubtle, CircleShape),
+                .background(palette.glassSurfaceInner)
+                .border(1.dp, palette.glassBorderSubtle, CircleShape),
             contentAlignment = Alignment.Center
         ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = if (filterMode == NoteFilterMode.TRASH) AccentRose else AccentCyan,
-                modifier = Modifier.size(28.dp)
-            )
+            val iconTint = if (filterMode == NoteFilterMode.TRASH) palette.rose else palette.accent
+            if (iconKind is AituIconKind) {
+                AituVectorIcon(
+                    kind = iconKind,
+                    tint = iconTint,
+                    active = true,
+                    size = 28.dp
+                )
+            } else if (fallbackVector is androidx.compose.ui.graphics.vector.ImageVector) {
+                Icon(
+                    imageVector = fallbackVector,
+                    contentDescription = null,
+                    tint = iconTint,
+                    modifier = Modifier.size(28.dp)
+                )
+            }
         }
 
         Spacer(modifier = Modifier.height(16.dp))
 
         Text(
-            text = title,
-            color = TextPrimaryDark,
+            text = title as String,
+            color = palette.textPrimary,
             fontSize = 17.sp,
             fontWeight = FontWeight.Bold
         )
@@ -1022,8 +967,8 @@ private fun EmptyNotesView(
         Spacer(modifier = Modifier.height(6.dp))
 
         Text(
-            text = desc,
-            color = TextSecondaryDark,
+            text = desc as String,
+            color = palette.textSecondary,
             fontSize = 13.sp,
             modifier = Modifier.padding(horizontal = 32.dp),
             textAlign = androidx.compose.ui.text.style.TextAlign.Center
@@ -1034,13 +979,13 @@ private fun EmptyNotesView(
             OutlinedButton(
                 onClick = onCreateClick,
                 shape = RoundedCornerShape(12.dp),
-                border = BorderStroke(1.dp, AccentCyan),
-                colors = ButtonDefaults.outlinedButtonColors(contentColor = AccentCyan)
+                border = BorderStroke(1.dp, palette.accent),
+                colors = ButtonDefaults.outlinedButtonColors(contentColor = palette.accent)
             ) {
-                Icon(
-                    imageVector = Icons.Default.Add,
-                    contentDescription = null,
-                    modifier = Modifier.size(16.dp)
+                AituVectorIcon(
+                    kind = AituIconKind.PLUS,
+                    tint = palette.accent,
+                    size = 16.dp
                 )
                 Spacer(modifier = Modifier.width(6.dp))
                 Text("Tạo Ghi Chú Mới", fontWeight = FontWeight.SemiBold)
@@ -1055,6 +1000,7 @@ fun NoteEditDialog(
     onDismiss: () -> Unit,
     onSave: (title: String, content: String, isPrivate: Boolean) -> Unit
 ) {
+    val palette = LocalAituColors.current
     var title by remember { mutableStateOf(note?.title.orEmpty()) }
     var content by remember { mutableStateOf(note?.content.orEmpty()) }
     var isPrivate by remember { mutableStateOf(note?.isPrivate ?: false) }
@@ -1062,7 +1008,7 @@ fun NoteEditDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = SurfaceDark,
+        containerColor = palette.surface,
         shape = RoundedCornerShape(20.dp),
         title = {
             Row(
@@ -1072,16 +1018,15 @@ fun NoteEditDialog(
             ) {
                 Text(
                     text = if (note == null) "Tạo Ghi Chú Mới" else "Chỉnh Sửa Ghi Chú #${note.id}",
-                    color = TextPrimaryDark,
+                    color = palette.textPrimary,
                     fontWeight = FontWeight.Bold,
                     fontSize = 18.sp
                 )
                 IconButton(onClick = onDismiss, modifier = Modifier.size(28.dp)) {
-                    Icon(
-                        imageVector = Icons.Default.Close,
-                        contentDescription = "Đóng",
-                        tint = TextSecondaryDark,
-                        modifier = Modifier.size(18.dp)
+                    AituVectorIcon(
+                        kind = AituIconKind.CLOSE,
+                        tint = palette.textSecondary,
+                        size = 18.dp
                     )
                 }
             }
@@ -1093,19 +1038,18 @@ fun NoteEditDialog(
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                // Title field
                 OutlinedTextField(
                     value = title,
                     onValueChange = { title = it },
-                    label = { Text("Tiêu đề", color = TextSecondaryDark) },
-                    placeholder = { Text("Nhập tiêu đề ghi chú...", color = TextMutedDark) },
+                    label = { Text("Tiêu đề", color = palette.textSecondary) },
+                    placeholder = { Text("Nhập tiêu đề ghi chú...", color = palette.textMuted) },
                     colors = OutlinedTextFieldDefaults.colors(
-                        focusedTextColor = TextPrimaryDark,
-                        unfocusedTextColor = TextPrimaryDark,
-                        focusedBorderColor = AccentCyan,
-                        unfocusedBorderColor = GlassBorderSubtle,
-                        focusedContainerColor = GlassSurfaceInner,
-                        unfocusedContainerColor = GlassSurfaceInner
+                        focusedTextColor = palette.textPrimary,
+                        unfocusedTextColor = palette.textPrimary,
+                        focusedBorderColor = palette.accent,
+                        unfocusedBorderColor = palette.glassBorderSubtle,
+                        focusedContainerColor = palette.glassSurfaceInner,
+                        unfocusedContainerColor = palette.glassSurfaceInner
                     ),
                     shape = RoundedCornerShape(12.dp),
                     singleLine = true,
@@ -1113,19 +1057,18 @@ fun NoteEditDialog(
                     modifier = Modifier.fillMaxWidth()
                 )
 
-                // Content field
                 OutlinedTextField(
                     value = content,
                     onValueChange = { content = it },
-                    label = { Text("Nội dung", color = TextSecondaryDark) },
-                    placeholder = { Text("Nhập nội dung chi tiết...", color = TextMutedDark) },
+                    label = { Text("Nội dung", color = palette.textSecondary) },
+                    placeholder = { Text("Nhập nội dung chi tiết...", color = palette.textMuted) },
                     colors = OutlinedTextFieldDefaults.colors(
-                        focusedTextColor = TextPrimaryDark,
-                        unfocusedTextColor = TextPrimaryDark,
-                        focusedBorderColor = AccentCyan,
-                        unfocusedBorderColor = GlassBorderSubtle,
-                        focusedContainerColor = GlassSurfaceInner,
-                        unfocusedContainerColor = GlassSurfaceInner
+                        focusedTextColor = palette.textPrimary,
+                        unfocusedTextColor = palette.textPrimary,
+                        focusedBorderColor = palette.accent,
+                        unfocusedBorderColor = palette.glassBorderSubtle,
+                        focusedContainerColor = palette.glassSurfaceInner,
+                        unfocusedContainerColor = palette.glassSurfaceInner
                     ),
                     shape = RoundedCornerShape(12.dp),
                     minLines = 5,
@@ -1133,15 +1076,14 @@ fun NoteEditDialog(
                     modifier = Modifier.fillMaxWidth()
                 )
 
-                // Privacy Switch Row
                 Card(
                     shape = RoundedCornerShape(12.dp),
                     colors = CardDefaults.cardColors(
-                        containerColor = if (isPrivate) AccentCyan.copy(alpha = 0.12f) else GlassSurfaceInner
+                        containerColor = if (isPrivate) palette.accent.copy(alpha = 0.12f) else palette.glassSurfaceInner
                     ),
                     border = BorderStroke(
                         1.dp,
-                        if (isPrivate) AccentCyan.copy(alpha = 0.4f) else GlassBorderSubtle
+                        if (isPrivate) palette.accent.copy(alpha = 0.4f) else palette.glassBorderSubtle
                     ),
                     modifier = Modifier.fillMaxWidth()
                 ) {
@@ -1159,23 +1101,32 @@ fun NoteEditDialog(
                                 verticalAlignment = Alignment.CenterVertically,
                                 modifier = Modifier.weight(1f)
                             ) {
-                                Icon(
-                                    imageVector = if (isPrivate) Icons.Default.Lock else Icons.Default.LockOpen,
-                                    contentDescription = null,
-                                    tint = if (isPrivate) AccentCyan else TextSecondaryDark,
-                                    modifier = Modifier.size(18.dp)
-                                )
+                                if (isPrivate) {
+                                    AituVectorIcon(
+                                        kind = AituIconKind.LOCK,
+                                        tint = palette.accent,
+                                        active = true,
+                                        size = 18.dp
+                                    )
+                                } else {
+                                    Icon(
+                                        imageVector = Icons.Default.LockOpen,
+                                        contentDescription = null,
+                                        tint = palette.textSecondary,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
                                 Spacer(modifier = Modifier.width(8.dp))
                                 Column {
                                     Text(
-                                        text = "Ghi chú riêng tư (🔒)",
-                                        color = if (isPrivate) AccentCyan else TextPrimaryDark,
+                                        text = "Ghi chú riêng tư",
+                                        color = if (isPrivate) palette.accent else palette.textPrimary,
                                         fontWeight = FontWeight.SemiBold,
                                         fontSize = 14.sp
                                     )
                                     Text(
                                         text = "AI không thể đọc nội dung cũ",
-                                        color = TextMutedDark,
+                                        color = palette.textMuted,
                                         fontSize = 11.sp
                                     )
                                 }
@@ -1185,15 +1136,14 @@ fun NoteEditDialog(
                                 checked = isPrivate,
                                 onCheckedChange = { isPrivate = it },
                                 colors = SwitchDefaults.colors(
-                                    checkedThumbColor = AccentCyan,
-                                    checkedTrackColor = AccentCyan.copy(alpha = 0.3f),
-                                    uncheckedThumbColor = TextMutedDark,
-                                    uncheckedTrackColor = SurfaceVariantDark
+                                    checkedThumbColor = palette.onPrimary,
+                                    checkedTrackColor = palette.primary,
+                                    uncheckedThumbColor = palette.textMuted,
+                                    uncheckedTrackColor = palette.surfaceVariant
                                 )
                             )
                         }
 
-                        // Explanation button / text
                         Spacer(modifier = Modifier.height(6.dp))
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
@@ -1204,13 +1154,13 @@ fun NoteEditDialog(
                             Icon(
                                 imageVector = Icons.AutoMirrored.Filled.HelpOutline,
                                 contentDescription = null,
-                                tint = AccentCyan,
+                                tint = palette.accent,
                                 modifier = Modifier.size(13.dp)
                             )
                             Spacer(modifier = Modifier.width(4.dp))
                             Text(
                                 text = if (showExplanation) "Thu gọn giải thích" else "Cách bảo vệ ghi chú riêng tư",
-                                color = AccentCyan,
+                                color = palette.accent,
                                 fontSize = 11.5.sp,
                                 fontWeight = FontWeight.Medium
                             )
@@ -1222,15 +1172,15 @@ fun NoteEditDialog(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .clip(RoundedCornerShape(8.dp))
-                                    .background(BackgroundDark.copy(alpha = 0.5f))
+                                    .background(palette.background.copy(alpha = 0.5f))
                                     .padding(8.dp)
                             ) {
                                 Text(
-                                    text = "🔒 Bảo vệ quyền riêng tư trên thiết bị:\n" +
+                                    text = "Bảo vệ quyền riêng tư trên thiết bị:\n" +
                                         "• Nội dung ghi chú riêng tư không bao giờ bị gửi lên AI.\n" +
                                         "• AI chỉ thấy tên ghi chú để mở thẻ cho bạn tự xem hoặc nối thêm ghi chú mới ở cuối.\n" +
                                         "• AI bị chặn hoàn toàn việc sửa đè hoặc xóa ghi chú riêng tư.",
-                                    color = TextSecondaryDark,
+                                    color = palette.textSecondary,
                                     fontSize = 11.5.sp,
                                     lineHeight = 16.sp
                                 )
@@ -1247,8 +1197,8 @@ fun NoteEditDialog(
                     onSave(finalTitle, content.trim(), isPrivate)
                 },
                 colors = ButtonDefaults.buttonColors(
-                    containerColor = AccentCyan,
-                    contentColor = BackgroundDark
+                    containerColor = palette.primary,
+                    contentColor = palette.onPrimary
                 ),
                 shape = RoundedCornerShape(12.dp)
             ) {
@@ -1260,7 +1210,7 @@ fun NoteEditDialog(
         },
         dismissButton = {
             TextButton(onClick = onDismiss) {
-                Text("Hủy", color = TextSecondaryDark)
+                Text("Hủy", color = palette.textSecondary)
             }
         }
     )

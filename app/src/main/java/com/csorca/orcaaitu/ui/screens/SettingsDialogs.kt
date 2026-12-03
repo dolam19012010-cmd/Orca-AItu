@@ -76,11 +76,11 @@ import com.csorca.orcaaitu.ui.theme.AccentCyan
 import com.csorca.orcaaitu.ui.theme.AccentEmerald
 import com.csorca.orcaaitu.ui.theme.AccentRose
 import com.csorca.orcaaitu.ui.theme.AccentAmber
-import com.csorca.orcaaitu.ui.theme.BackgroundDark
 import com.csorca.orcaaitu.ui.theme.CardBorder
 import com.csorca.orcaaitu.ui.theme.GlassBorder
 import com.csorca.orcaaitu.ui.theme.GlassBorderSubtle
 import com.csorca.orcaaitu.ui.theme.GlassSurfaceInner
+import com.csorca.orcaaitu.ui.theme.LocalAituColors
 import com.csorca.orcaaitu.ui.theme.PrimaryIndigo
 import com.csorca.orcaaitu.ui.theme.PrimaryIndigoLight
 import com.csorca.orcaaitu.ui.theme.SurfaceDark
@@ -171,7 +171,7 @@ internal fun EditKeyModelDialog(
                             Text(
                                 text = sug,
                                 fontSize = 11.sp,
-                                color = if (isSelected) BackgroundDark else TextPrimaryDark,
+                                color = if (isSelected) LocalAituColors.current.onPrimary else TextPrimaryDark,
                                 fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal
                             )
                         }
@@ -189,11 +189,11 @@ internal fun EditKeyModelDialog(
                 },
                 colors = ButtonDefaults.buttonColors(
                     containerColor = PrimaryIndigo,
-                    contentColor = BackgroundDark
+                    contentColor = LocalAituColors.current.onPrimary
                 ),
                 shape = RoundedCornerShape(8.dp)
             ) {
-                Text("Lưu Mô Hình", fontWeight = FontWeight.Bold, color = BackgroundDark)
+                Text("Lưu Mô Hình", fontWeight = FontWeight.Bold, color = LocalAituColors.current.onPrimary)
             }
         },
         dismissButton = {
@@ -221,7 +221,7 @@ internal fun AppChatFilterDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = Color(0xFF1E1E24),
+        containerColor = SurfaceDark,
         title = {
             Column {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -439,11 +439,11 @@ internal fun AppChatFilterDialog(
                         },
                         colors = ButtonDefaults.buttonColors(
                             containerColor = PrimaryIndigo,
-                            contentColor = BackgroundDark
+                            contentColor = LocalAituColors.current.onPrimary
                         ),
                         shape = RoundedCornerShape(8.dp)
                     ) {
-                        Text("+ Th\u00EAm", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = BackgroundDark)
+                        Text("+ Th\u00EAm", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = LocalAituColors.current.onPrimary)
                     }
                 }
 
@@ -472,7 +472,7 @@ internal fun AppChatFilterDialog(
                                     onClick = { chatNamesList.add(recentName) },
                                     label = { Text("+ $recentName", fontSize = 11.5.sp, color = AccentCyan) },
                                     colors = SuggestionChipDefaults.suggestionChipColors(
-                                        containerColor = Color(0xFF131B2A)
+                                        containerColor = GlassSurfaceInner
                                     ),
                                     border = BorderStroke(
                                         1.dp,
@@ -497,11 +497,11 @@ internal fun AppChatFilterDialog(
                 },
                 colors = ButtonDefaults.buttonColors(
                     containerColor = PrimaryIndigo,
-                    contentColor = BackgroundDark
+                    contentColor = LocalAituColors.current.onPrimary
                 ),
                 shape = RoundedCornerShape(8.dp)
             ) {
-                Text("L\u01B0u C\u1EA5u H\u00ECnh", fontWeight = FontWeight.Bold, color = BackgroundDark)
+                Text("L\u01B0u C\u1EA5u H\u00ECnh", fontWeight = FontWeight.Bold, color = LocalAituColors.current.onPrimary)
             }
         },
         dismissButton = {
@@ -630,17 +630,17 @@ internal fun ApiDebugConsoleDialog(
                             shape = RoundedCornerShape(8.dp),
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = PrimaryIndigo,
-                                contentColor = BackgroundDark
+                                contentColor = LocalAituColors.current.onPrimary
                             )
                         ) {
                             if (isRunningPingTest) {
-                                CircularProgressIndicator(modifier = Modifier.size(14.dp), color = BackgroundDark, strokeWidth = 2.dp)
+                                CircularProgressIndicator(modifier = Modifier.size(14.dp), color = LocalAituColors.current.onPrimary, strokeWidth = 2.dp)
                             } else {
                                 Text(
                                     "⚡ Ping Test",
                                     fontSize = 11.5.sp,
                                     fontWeight = FontWeight.Bold,
-                                    color = BackgroundDark,
+                                    color = LocalAituColors.current.onPrimary,
                                     maxLines = 1,
                                     overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
                                 )

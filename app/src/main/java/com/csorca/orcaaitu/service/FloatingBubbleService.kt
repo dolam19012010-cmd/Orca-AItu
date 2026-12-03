@@ -408,6 +408,7 @@ class FloatingBubbleService : Service() {
         }
         val receiver = object : BroadcastReceiver() {
             override fun onReceive(context: Context?, intent: Intent?) {
+                if (isDestroyedService) return
                 when (intent?.action) {
                     Intent.ACTION_SCREEN_OFF -> {
                         isScreenOn = false
@@ -422,14 +423,38 @@ class FloatingBubbleService : Service() {
                     }
                     Intent.ACTION_SCREEN_ON, Intent.ACTION_USER_PRESENT -> {
                         isScreenOn = true
-                        updateShakeDetectorState()
+                        val prefs = UserPreferences.getInstance(this@FloatingBubbleService)
+                        val keyguardManager = getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager
+                        val isLocked = keyguardManager?.isKeyguardLocked ?: false
+                        val shouldWake = shouldWakeBubbleOnUnlockEvent(
+                            action = intent.action,
+                            hasUnreadSummary = prefs.hasUnreadSummary(),
+                            isKeyguardLocked = isLocked,
+                            isOverlayGranted = isOverlayPermissionGranted(this@FloatingBubbleService)
+                        )
+                        if (shouldWake) {
+                            if (bubbleRootView == null) {
+                                applyStartCommandData(
+                                    summary = "",
+                                    model = "",
+                                    targetSessionId = null,
+                                    shouldWake = true
+                                )
+                            } else if (!isExpanded && currentBubbleState != BubbleState.STATE_1_ACTIVE) {
+                                transitionToBubbleState(BubbleState.STATE_1_ACTIVE, animate = true, activeDurationMs = 4500L)
+                            } else {
+                                updateShakeDetectorState()
+                            }
+                        } else {
+                            updateShakeDetectorState()
+                        }
                     }
                 }
             }
         }
         screenReceiver = receiver
         try {
-            registerReceiver(receiver, filter)
+            ContextCompat.registerReceiver(this, receiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
         } catch (e: Exception) {
             Log.e(TAG, "Lỗi đăng ký screenReceiver: ${e.message}")
         }
@@ -4289,6 +4314,24 @@ class FloatingBubbleService : Service() {
             return Settings.canDrawOverlays(context)
         }
 
+        /**
+         * Determines whether unlocking or turning on an unlocked screen should wake the bubble
+         * to reveal unread summaries generated while the screen was off or locked.
+         */
+        fun shouldWakeBubbleOnUnlockEvent(
+            action: String?,
+            hasUnreadSummary: Boolean,
+            isKeyguardLocked: Boolean,
+            isOverlayGranted: Boolean
+        ): Boolean {
+            if (!hasUnreadSummary || !isOverlayGranted) return false
+            return when (action) {
+                Intent.ACTION_USER_PRESENT -> true
+                Intent.ACTION_SCREEN_ON -> !isKeyguardLocked
+                else -> false
+            }
+        }
+
         fun getOverlayPermissionIntent(context: Context): Intent {
             return Intent(
                 Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
@@ -4319,7 +4362,7 @@ class FloatingBubbleService : Service() {
                 }
                 context.startService(intent)
                 true
-            } catch (e: Exception) {
+            } catch (e: Throwable) {
                 Log.w("FloatingBubbleService", "Không thể gọi startService cho wakeToState1: ${e.message}")
                 false
             }
@@ -4355,7 +4398,7 @@ class FloatingBubbleService : Service() {
                 }
                 context.startService(intent)
                 true
-            } catch (e: Exception) {
+            } catch (e: Throwable) {
                 Log.w("FloatingBubbleService", "Không thể gọi startService cho show: ${e.message}")
                 false
             }

@@ -67,3 +67,13 @@ OrcaAuto is an Android automation and smart assistant app. The assistant stack c
 - `app/src/test/java/com/orca/orcaauto/domain/assistant/AssistantPipelineTest.kt`
 - `app/src/test/java/com/orca/orcaauto/service/FloatingBubbleServiceEmpiricalChallengeTest.kt`
 - `app/src/test/java/com/orca/orcaauto/data/remote/StreamingAiClientTest.kt`
+
+## Theme, UI Dock & Unlock Wake Architecture
+- **Palette Themes (`ui/theme/AppThemePreset.kt`, `Theme.kt`, `Color.kt`, `WallpaperColorExtractor.kt`):**
+  - Supports 3 flat Modern Matte presets (`OBSIDIAN`, `SWISS_PAPER`, `SAKURA_BLUSH`) plus `PHOTO_LIQUID_GLASS` (`useCustomWallpaper = true`), backed by `LocalAituColors` and persisted in `UserPreferences` & `BackupManager`.
+  - `Settings -> Hình nền` renders a compact square palette strip (`[+]`, extracted dominant RGB photo square when available, `OBSIDIAN`, `SWISS_PAPER`, `SAKURA_BLUSH`) and reveals the 3 `WallpaperMode` selectors only when custom wallpaper mode is active.
+- **Interruptible Motion & Dock (`ui/components/FluidBottomDock.kt`, `AituIcons.kt`, `MainActivity.kt`):**
+  - `HorizontalPager` (`beyondBoundsPageCount = 2`, 200ms eased page slide) paired with an unrounded borderless `FluidBottomDock` driven by Dual-Spring viscous suction (`headPos`, `tailPos`, `slotFill[0..2]`).
+- **Background Unlock Bubble Wake (`service/FloatingBubbleService.kt`, `service/NotificationMonitorService.kt`):**
+  - Wakes `FloatingBubbleService` to `BubbleState.STATE_1_ACTIVE` via `shouldWakeBubbleOnUnlockEvent` on `ACTION_USER_PRESENT` or unlocked `ACTION_SCREEN_ON` whenever `hasUnreadSummary()` and overlay permission are active, independent of Shake-to-Wake.
+

@@ -1,13 +1,18 @@
 package com.csorca.orcaaitu.service
 
+import android.app.KeyguardManager
 import android.app.Notification
+import android.content.BroadcastReceiver
 import android.content.ComponentName
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.os.Build
 import android.os.Bundle
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import android.util.Log
+import androidx.core.content.ContextCompat
 import com.csorca.orcaaitu.data.local.AppDatabase
 import com.csorca.orcaaitu.data.local.NotificationEntity
 import com.csorca.orcaaitu.data.preferences.UserPreferences
@@ -26,6 +31,8 @@ class NotificationMonitorService : NotificationListenerService() {
     private var serviceScope = CoroutineScope(Dispatchers.IO + SupervisorJob())
     private lateinit var preferences: UserPreferences
     private lateinit var database: AppDatabase
+    @Volatile
+    private var screenUnlockReceiver: BroadcastReceiver? = null
 
     override fun onCreate() {
         super.onCreate()
@@ -34,6 +41,7 @@ class NotificationMonitorService : NotificationListenerService() {
         }
         preferences = UserPreferences.getInstance(applicationContext)
         database = AppDatabase.getDatabase(applicationContext)
+        registerScreenUnlockReceiver()
         Log.i(TAG, "NotificationMonitorService created and ready.")
     }
 
@@ -221,9 +229,50 @@ class NotificationMonitorService : NotificationListenerService() {
         }
     }
 
+    private fun registerScreenUnlockReceiver() {
+        if (screenUnlockReceiver != null) return
+        val filter = IntentFilter().apply {
+            addAction(Intent.ACTION_USER_PRESENT)
+            addAction(Intent.ACTION_SCREEN_ON)
+        }
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(context: Context?, intent: Intent?) {
+                val action = intent?.action ?: return
+                val appCtx = applicationContext ?: return
+                val keyguardManager = appCtx.getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager
+                val isLocked = keyguardManager?.isKeyguardLocked ?: false
+                val shouldWake = FloatingBubbleService.shouldWakeBubbleOnUnlockEvent(
+                    action = action,
+                    hasUnreadSummary = preferences.hasUnreadSummary(),
+                    isKeyguardLocked = isLocked,
+                    isOverlayGranted = FloatingBubbleService.isOverlayPermissionGranted(appCtx)
+                )
+                if (shouldWake && !FloatingBubbleService.isOverlayAttached) {
+                    FloatingBubbleService.wakeToState1(appCtx)
+                }
+            }
+        }
+        screenUnlockReceiver = receiver
+        try {
+            ContextCompat.registerReceiver(this, receiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
+        } catch (e: Exception) {
+            screenUnlockReceiver = null
+            Log.w(TAG, "Không thể đăng ký screenUnlockReceiver: ${e.message}")
+        }
+    }
+
+    private fun unregisterScreenUnlockReceiver() {
+        val receiver = screenUnlockReceiver ?: return
+        screenUnlockReceiver = null
+        try {
+            unregisterReceiver(receiver)
+        } catch (_: Exception) {}
+    }
+
     override fun onDestroy() {
         super.onDestroy()
         isListenerBound = false
+        unregisterScreenUnlockReceiver()
         serviceScope.cancel()
         Log.i(TAG, "NotificationMonitorService destroyed.")
     }

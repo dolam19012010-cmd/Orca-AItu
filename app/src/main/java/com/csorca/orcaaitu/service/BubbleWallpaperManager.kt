@@ -73,7 +73,7 @@ class BubbleWallpaperManager(
 
     fun loadWallpaperBitmapOptimized(maxWidth: Int, maxHeight: Int): Bitmap? {
         val prefs = UserPreferences.getInstance(appContext)
-        val path = prefs.getWallpaperPath()
+        val path = if (prefs.isUsingCustomWallpaper()) prefs.getWallpaperPath() else null
         if (path.isNullOrBlank()) {
             cachedWallpaperBmp = null
             lastWallpaperPath = null

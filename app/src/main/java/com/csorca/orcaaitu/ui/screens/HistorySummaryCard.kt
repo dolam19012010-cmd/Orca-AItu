@@ -4,7 +4,6 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.widget.Toast
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -28,13 +27,8 @@ import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.Message
-import androidx.compose.material.icons.filled.Alarm
 import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.Lightbulb
-import androidx.compose.material.icons.filled.PendingActions
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -62,11 +56,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.csorca.orcaaitu.R
 import com.csorca.orcaaitu.data.local.SmartAlarmEntity
 import com.csorca.orcaaitu.data.local.SmartAlarmStatus
 import com.csorca.orcaaitu.data.local.SummaryHistoryEntity
@@ -77,25 +70,22 @@ import com.csorca.orcaaitu.domain.filter.ParsedSummary
 import com.csorca.orcaaitu.domain.filter.SummaryParser
 import com.csorca.orcaaitu.domain.filter.TaskItem
 import com.csorca.orcaaitu.domain.filter.TaskStatus
+import com.csorca.orcaaitu.ui.components.AituIconKind
+import com.csorca.orcaaitu.ui.components.AituVectorIcon
 import com.csorca.orcaaitu.ui.locale.AppLanguage
 import com.csorca.orcaaitu.ui.locale.LocalAppStrings
+import com.csorca.orcaaitu.ui.theme.LocalAituColors
 import java.util.Calendar
 import java.util.Locale
-import com.csorca.orcaaitu.ui.theme.AccentCyan
-import com.csorca.orcaaitu.ui.theme.AccentEmerald
-import com.csorca.orcaaitu.ui.theme.AccentRose
-import com.csorca.orcaaitu.ui.theme.BackgroundDark
-import com.csorca.orcaaitu.ui.theme.GlassBorder
-import com.csorca.orcaaitu.ui.theme.GlassBorderSubtle
-import com.csorca.orcaaitu.ui.theme.GlassSurfaceCard
-import com.csorca.orcaaitu.ui.theme.GlassSurfaceDark
-import com.csorca.orcaaitu.ui.theme.GlassSurfaceInner
-import com.csorca.orcaaitu.ui.theme.PrimaryIndigo
-import com.csorca.orcaaitu.ui.theme.SurfaceDark
-import com.csorca.orcaaitu.ui.theme.SurfaceVariantDark
-import com.csorca.orcaaitu.ui.theme.TextMutedDark
-import com.csorca.orcaaitu.ui.theme.TextPrimaryDark
-import com.csorca.orcaaitu.ui.theme.TextSecondaryDark
+
+internal fun formatSummaryCardHeader(rawTimeSlot: String): String {
+    return rawTimeSlot
+        .replaceFirst(Regex("^\\s*Ca\\s*:\\s*", RegexOption.IGNORE_CASE), "")
+        .replace(Regex("\\s*\\[[^\\]]*\\]\\s*$"), "")
+        .replace(" - ", " – ")
+        .trim()
+        .ifBlank { rawTimeSlot.trim() }
+}
 
 private data class ResolvedTaskAlarmInfo(
     val alarmId: String,
@@ -140,6 +130,7 @@ fun TwoPartSummaryCard(
     val haptic = LocalHapticFeedback.current
     val strings = LocalAppStrings.current
     val isEn = strings.language == AppLanguage.ENGLISH
+    val palette = LocalAituColors.current
 
     val overridesSnapshot = localStatusOverrides.toMap()
     val resolvedTaskInfoMap = remember(parsed, allAlarmMap, normalizedAlarmMap, overridesSnapshot) {
@@ -241,201 +232,133 @@ fun TwoPartSummaryCard(
     Card(
         modifier = Modifier
             .fillMaxWidth()
-            .border(1.dp, GlassBorder, RoundedCornerShape(16.dp)),
+            .border(1.dp, palette.glassBorder, RoundedCornerShape(16.dp)),
         shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(containerColor = GlassSurfaceDark)
+        colors = CardDefaults.cardColors(containerColor = palette.glassSurface)
     ) {
         Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            // Card Header
+            // Card Header: 1 clean line for time + inline session/msg/task metadata below (no top-right buttons)
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(
+                Box(
                     modifier = Modifier
-                        .weight(1f)
-                        .padding(end = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                        .size(34.dp)
+                        .background(palette.primary.copy(alpha = 0.14f), RoundedCornerShape(9.dp))
+                        .border(1.dp, palette.primary.copy(alpha = 0.25f), RoundedCornerShape(9.dp)),
+                    contentAlignment = Alignment.Center
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .size(34.dp)
-                            .background(PrimaryIndigo.copy(alpha = 0.2f), RoundedCornerShape(8.dp)),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Image(
-                            painter = painterResource(id = R.drawable.ic_aitu_logo),
-                            contentDescription = "AItu",
-                            modifier = Modifier.size(22.dp)
-                        )
-                    }
-                    Spacer(modifier = Modifier.width(10.dp))
-                    Column {
-                        Text(
-                            text = item.targetTimeSlot,
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = TextPrimaryDark
-                        )
-                        val metaSummary = buildString {
-                            if (item.messageCount > 0) {
-                                append(if (isEn) "${item.messageCount} msgs · " else "${item.messageCount} tin · ")
-                            }
-                            append(if (isEn) "${parsed.totalTaskCount} tasks" else "${parsed.totalTaskCount} việc")
-                        }
-                        Text(
-                            text = metaSummary,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = TextSecondaryDark
-                        )
-                    }
+                    AituVectorIcon(
+                        kind = AituIconKind.ADVICE_SPARK,
+                        tint = palette.primary,
+                        active = true,
+                        size = 17.dp
+                    )
                 }
-
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(2.dp)
-                ) {
-                    IconButton(
-                        onClick = {
-                            if (isThisCardSpeaking) {
-                                voiceManager.stop()
-                            } else {
-                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                val speakableParsed = SystemAlarmHelper.filterOutCancelledFast(parsed, normalizedAlarmMap)
-                                voiceManager.speakSummary(item.id, speakableParsed, isEnglish = isEn)
-                            }
-                        },
-                        modifier = Modifier.size(32.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.VolumeUp,
-                            contentDescription = if (isEn) "Voice briefing" else "Đọc báo cáo",
-                            tint = if (isThisCardSpeaking) AccentCyan else TextSecondaryDark,
-                            modifier = Modifier.size(18.dp)
-                        )
+                Spacer(modifier = Modifier.width(10.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = formatSummaryCardHeader(item.targetTimeSlot),
+                        style = MaterialTheme.typography.titleMedium,
+                        fontFamily = if (palette.useSerifHeaders) FontFamily.Serif else FontFamily.Default,
+                        fontWeight = FontWeight.Bold,
+                        color = palette.textPrimary
+                    )
+                    val sessionLabel = item.sessionName
+                        ?.trim()
+                        ?.takeIf { it.isNotBlank() }
+                        ?: if (isEn) "Main session" else "Phiên chính"
+                    val metaSummary = buildString {
+                        append(sessionLabel)
+                        append(" · ")
+                        if (item.messageCount > 0) {
+                            append(if (isEn) "${item.messageCount} msgs · " else "${item.messageCount} tin · ")
+                        }
+                        append(if (isEn) "${parsed.totalTaskCount} tasks" else "${parsed.totalTaskCount} việc")
                     }
-
-                    IconButton(
-                        onClick = {
-                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                            onCopy(parsed)
-                        },
-                        modifier = Modifier.size(32.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.ContentCopy,
-                            contentDescription = if (isEn) "Copy summary" else "Sao chép báo cáo",
-                            tint = TextSecondaryDark,
-                            modifier = Modifier.size(17.dp)
-                        )
-                    }
+                    Text(
+                        text = metaSummary,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = palette.textSecondary
+                    )
                 }
             }
 
-            // ================= PHẦN 1: GÓC NHÌN PHẢN BIỆN & LỜI KHUYÊN (Nhấn giữ để nghe giọng đọc) =================
+            // ================= PHẦN 1: NỘI DUNG TÓM TẮT (Nhấn giữ để nghe · Đúp để chép) =================
             Card(
                 modifier = Modifier
                     .fillMaxWidth()
                     .border(
                         width = 1.dp,
-                        color = if (isThisCardSpeaking) AccentCyan else PrimaryIndigo.copy(alpha = 0.35f),
+                        color = if (isThisCardSpeaking) palette.accent else palette.glassBorderSubtle,
                         shape = RoundedCornerShape(12.dp)
                     )
-                        .combinedClickable(
-                            onClick = {
-                                if (isThisCardSpeaking) {
-                                    voiceManager.stop()
-                                }
-                            },
-                            onDoubleClick = {
-                                val textToCopy = parsed.conciseAdvice.ifBlank { item.summaryContent }.trim()
-                                if (textToCopy.isNotBlank()) {
-                                    val clipboard = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
-                                    clipboard?.setPrimaryClip(android.content.ClipData.newPlainText("AItu Summary", textToCopy))
-                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                    Toast.makeText(
-                                        context,
-                                        if (isEn) "✓ Summary copied to clipboard" else "✓ Đã sao chép tóm tắt",
-                                        Toast.LENGTH_SHORT
-                                    ).show()
-                                }
-                            },
-                            onLongClick = {
-                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                val speakableParsed = SystemAlarmHelper.filterOutCancelledFast(parsed, normalizedAlarmMap)
-                                voiceManager.speakSummary(item.id, speakableParsed, isEnglish = isEn)
-                            }
-                        ),
-                    shape = RoundedCornerShape(12.dp),
-                    colors = CardDefaults.cardColors(
-                        containerColor = if (isThisCardSpeaking) GlassSurfaceInner else GlassSurfaceCard
-                    )
-                ) {
-                    Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(
-                                    imageVector = Icons.Default.Lightbulb,
-                                    contentDescription = null,
-                                    tint = AccentCyan,
-                                    modifier = Modifier.size(15.dp)
-                                )
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text(
-                                    text = if (isEn) "Advice" else "Lời khuyên",
-                                    color = AccentCyan,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    fontWeight = FontWeight.Bold
-                                )
-                            }
-
+                    .combinedClickable(
+                        onClick = {
                             if (isThisCardSpeaking) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    modifier = Modifier
-                                        .background(AccentCyan.copy(alpha = 0.2f), RoundedCornerShape(10.dp))
-                                        .padding(horizontal = 8.dp, vertical = 3.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.AutoMirrored.Filled.VolumeUp,
-                                        contentDescription = "Đang đọc",
-                                        tint = AccentCyan,
-                                        modifier = Modifier.size(13.dp)
-                                    )
-                                    Spacer(modifier = Modifier.width(4.dp))
-                                    Text(
-                                        text = if (isEn) "Speaking (Tap to stop)" else "Đang đọc (Chạm dừng)",
-                                        color = AccentCyan,
-                                        fontSize = 10.5.sp,
-                                        fontWeight = FontWeight.Bold
-                                    )
-                                }
+                                voiceManager.stop()
                             }
+                        },
+                        onDoubleClick = {
+                            val textToCopy = parsed.conciseAdvice.ifBlank { item.summaryContent }.trim()
+                            if (textToCopy.isNotBlank()) {
+                                val clipboard = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
+                                clipboard?.setPrimaryClip(android.content.ClipData.newPlainText("AItu Summary", textToCopy))
+                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                Toast.makeText(
+                                    context,
+                                    if (isEn) "✓ Summary copied to clipboard" else "✓ Đã sao chép tóm tắt",
+                                    Toast.LENGTH_SHORT
+                                ).show()
+                            }
+                        },
+                        onLongClick = {
+                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                            val speakableParsed = SystemAlarmHelper.filterOutCancelledFast(parsed, normalizedAlarmMap)
+                            voiceManager.speakSummary(item.id, speakableParsed, isEnglish = isEn)
                         }
-
-                        if (parsed.conciseAdvice.isNotBlank()) {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .background(PrimaryIndigo.copy(alpha = 0.15f), RoundedCornerShape(8.dp))
-                                    .border(1.dp, PrimaryIndigo.copy(alpha = 0.25f), RoundedCornerShape(8.dp))
-                                    .padding(8.dp)
-                            ) {
-                                Text(
-                                    text = parsed.conciseAdvice,
-                                    color = TextPrimaryDark,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    fontWeight = FontWeight.Medium
-                                )
-                            }
+                    ),
+                shape = RoundedCornerShape(12.dp),
+                colors = CardDefaults.cardColors(
+                    containerColor = palette.glassSurfaceInner
+                )
+            ) {
+                Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (isThisCardSpeaking) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier
+                                .background(palette.accent.copy(alpha = 0.16f), RoundedCornerShape(10.dp))
+                                .padding(horizontal = 8.dp, vertical = 3.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.VolumeUp,
+                                contentDescription = "Đang đọc",
+                                tint = palette.accent,
+                                modifier = Modifier.size(13.dp)
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text(
+                                text = if (isEn) "Speaking (Tap to stop)" else "Đang đọc (Chạm dừng)",
+                                color = palette.accent,
+                                fontSize = 10.5.sp,
+                                fontWeight = FontWeight.Bold
+                            )
                         }
                     }
+
+                    if (parsed.conciseAdvice.isNotBlank()) {
+                        Text(
+                            text = parsed.conciseAdvice,
+                            color = palette.textPrimary,
+                            style = MaterialTheme.typography.bodyMedium,
+                            lineHeight = 20.sp,
+                            fontWeight = FontWeight.Normal
+                        )
+                    }
                 }
+            }
 
                 // ================= PHẦN 2: BẢNG NHIỆM VỤ =================
                 val (sortedToDo, sortedPlanned, allTasksDone, cancelledTasks) = remember(resolvedTaskInfoMap, isPinnedLookup) {
@@ -468,22 +391,23 @@ fun TwoPartSummaryCard(
                     Card(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .border(1.dp, GlassBorderSubtle, RoundedCornerShape(12.dp)),
+                            .border(1.dp, palette.glassBorderSubtle, RoundedCornerShape(12.dp)),
                         shape = RoundedCornerShape(12.dp),
-                        colors = CardDefaults.cardColors(containerColor = GlassSurfaceCard)
+                        colors = CardDefaults.cardColors(containerColor = palette.glassSurfaceInner)
                     ) {
                         Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(
-                                    imageVector = Icons.Default.PendingActions,
-                                    contentDescription = null,
-                                    tint = AccentEmerald,
-                                    modifier = Modifier.size(15.dp)
+                                AituVectorIcon(
+                                    kind = AituIconKind.TASKS_CHECK,
+                                    tint = palette.emerald,
+                                    active = true,
+                                    secondaryFill = palette.emerald.copy(alpha = 0.16f),
+                                    size = 14.dp
                                 )
                                 Spacer(modifier = Modifier.width(6.dp))
                                 Text(
                                     text = if (isEn) "Tasks" else "Nhiệm vụ",
-                                    color = AccentEmerald,
+                                    color = palette.emerald,
                                     style = MaterialTheme.typography.labelSmall,
                                     fontWeight = FontWeight.Bold
                                 )
@@ -497,7 +421,7 @@ fun TwoPartSummaryCard(
                                 androidx.compose.runtime.key("todo_${task.title}") {
                                     SwipeableTaskItemRow(
                                         task = task,
-                                        badgeColor = AccentRose,
+                                        badgeColor = palette.rose,
                                         alarmEntity = alarmEntity,
                                         preParsedDeadline = resolved.parsedDeadline,
                                         isPinned = isTaskPinned,
@@ -530,7 +454,7 @@ fun TwoPartSummaryCard(
                                 androidx.compose.runtime.key("planned_${task.title}") {
                                     SwipeableTaskItemRow(
                                         task = task,
-                                        badgeColor = Color(0xFFF59E0B),
+                                        badgeColor = palette.amber,
                                         alarmEntity = alarmEntity,
                                         preParsedDeadline = resolved.parsedDeadline,
                                         isPinned = isTaskPinned,
@@ -562,7 +486,7 @@ fun TwoPartSummaryCard(
                                 androidx.compose.runtime.key("done_${task.title}") {
                                     SwipeableTaskItemRow(
                                         task = task,
-                                        badgeColor = AccentEmerald,
+                                        badgeColor = palette.emerald,
                                         alarmEntity = alarmEntity,
                                         preParsedDeadline = resolved.parsedDeadline,
                                         isPinned = false,
@@ -594,7 +518,7 @@ fun TwoPartSummaryCard(
                                     } else {
                                         if (isEn) "Cancelled (${cancelledTasks.size}) ▾" else "Đã hủy (${cancelledTasks.size}) ▾"
                                     },
-                                    color = TextMutedDark,
+                                    color = palette.textMuted,
                                     fontSize = 11.5.sp,
                                     fontWeight = FontWeight.Medium,
                                     modifier = Modifier
@@ -609,7 +533,7 @@ fun TwoPartSummaryCard(
                                         androidx.compose.runtime.key("cancelled_${task.title}") {
                                             SwipeableTaskItemRow(
                                                 task = task,
-                                                badgeColor = AccentRose,
+                                                badgeColor = palette.rose,
                                                 alarmEntity = alarmEntity,
                                                 preParsedDeadline = resolved.parsedDeadline,
                                                 isPinned = false,
@@ -657,12 +581,12 @@ fun TwoPartSummaryCard(
         AlertDialog(
             onDismissRequest = { taskToConfirmCancel = null },
             title = {
-                Text("Hủy nhiệm vụ này?", fontWeight = FontWeight.Bold, color = TextPrimaryDark)
+                Text("Hủy nhiệm vụ này?", fontWeight = FontWeight.Bold, color = palette.textPrimary)
             },
             text = {
                 Text(
                     "Nhiệm vụ \"${cancellingTask.title}\" sẽ được hủy và AI sẽ ghi nhớ để không đưa lại vào các ca sau.",
-                    color = TextSecondaryDark,
+                    color = palette.textSecondary,
                     fontSize = 13.sp
                 )
             },
@@ -675,17 +599,17 @@ fun TwoPartSummaryCard(
                         Toast.makeText(context, "Đã hủy nhiệm vụ. AI sẽ không đề xuất lại.", Toast.LENGTH_SHORT).show()
                         taskToConfirmCancel = null
                     },
-                    colors = ButtonDefaults.buttonColors(containerColor = AccentRose)
+                    colors = ButtonDefaults.buttonColors(containerColor = palette.rose)
                 ) {
                     Text("Xác nhận hủy", color = Color.White, fontWeight = FontWeight.Bold)
                 }
             },
             dismissButton = {
                 TextButton(onClick = { taskToConfirmCancel = null }) {
-                    Text("Giữ lại", color = TextSecondaryDark)
+                    Text("Giữ lại", color = palette.textSecondary)
                 }
             },
-            containerColor = SurfaceDark
+            containerColor = palette.surface
         )
     }
 
@@ -694,12 +618,12 @@ fun TwoPartSummaryCard(
         AlertDialog(
             onDismissRequest = { taskToConfirmRestore = null },
             title = {
-                Text("Khôi phục nhiệm vụ?", fontWeight = FontWeight.Bold, color = TextPrimaryDark)
+                Text("Khôi phục nhiệm vụ?", fontWeight = FontWeight.Bold, color = palette.textPrimary)
             },
             text = {
                 Text(
                     "Bạn có muốn khôi phục lại nhiệm vụ \"${restoringTask.title}\" về danh sách việc cần làm không?",
-                    color = TextSecondaryDark,
+                    color = palette.textSecondary,
                     fontSize = 13.sp
                 )
             },
@@ -711,17 +635,17 @@ fun TwoPartSummaryCard(
                         Toast.makeText(context, "Đã khôi phục nhiệm vụ thành công!", Toast.LENGTH_SHORT).show()
                         taskToConfirmRestore = null
                     },
-                    colors = ButtonDefaults.buttonColors(containerColor = AccentEmerald)
+                    colors = ButtonDefaults.buttonColors(containerColor = palette.emerald)
                 ) {
                     Text("Khôi phục", color = Color.White, fontWeight = FontWeight.Bold)
                 }
             },
             dismissButton = {
                 TextButton(onClick = { taskToConfirmRestore = null }) {
-                    Text("Hủy bỏ", color = TextSecondaryDark)
+                    Text("Hủy bỏ", color = palette.textSecondary)
                 }
             },
-            containerColor = SurfaceDark
+            containerColor = palette.surface
         )
     }
 
@@ -730,12 +654,12 @@ fun TwoPartSummaryCard(
         AlertDialog(
             onDismissRequest = { taskToConfirmUncomplete = null },
             title = {
-                Text("Đưa về chưa hoàn thành?", fontWeight = FontWeight.Bold, color = TextPrimaryDark)
+                Text("Đưa về chưa hoàn thành?", fontWeight = FontWeight.Bold, color = palette.textPrimary)
             },
             text = {
                 Text(
                     "Bạn có muốn đưa nhiệm vụ \"${uncompletingTask.title}\" về lại danh sách việc cần làm (chưa hoàn thành) để tiếp tục theo dõi không?",
-                    color = TextSecondaryDark,
+                    color = palette.textSecondary,
                     fontSize = 13.sp
                 )
             },
@@ -748,19 +672,19 @@ fun TwoPartSummaryCard(
                         taskToConfirmUncomplete = null
                     },
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = PrimaryIndigo,
-                        contentColor = BackgroundDark
+                        containerColor = palette.primary,
+                        contentColor = palette.onPrimary
                     )
                 ) {
-                    Text("Xác nhận", color = BackgroundDark, fontWeight = FontWeight.Bold)
+                    Text("Xác nhận", color = palette.onPrimary, fontWeight = FontWeight.Bold)
                 }
             },
             dismissButton = {
                 TextButton(onClick = { taskToConfirmUncomplete = null }) {
-                    Text("Hủy bỏ", color = TextSecondaryDark)
+                    Text("Hủy bỏ", color = palette.textSecondary)
                 }
             },
-            containerColor = SurfaceDark
+            containerColor = palette.surface
         )
     }
 }
@@ -780,6 +704,7 @@ private fun SwipeableTaskItemRow(
     onRequestRestore: () -> Unit = {},
     onRequestUncomplete: () -> Unit = {}
 ) {
+    val palette = LocalAituColors.current
     val isCompleted = alarmEntity?.status == SmartAlarmStatus.COMPLETED || task.status == TaskStatus.DONE
     val isCancelled = alarmEntity?.status == SmartAlarmStatus.CANCELLED
     val isAlarmActive = alarmEntity?.status == SmartAlarmStatus.ACTIVE
@@ -824,9 +749,9 @@ private fun SwipeableTaskItemRow(
             val direction = dismissState.dismissDirection
             val color = when {
                 direction == SwipeToDismissBoxValue.Settled -> Color.Transparent
-                !isArmed -> SurfaceVariantDark.copy(alpha = 0.45f)
-                direction == SwipeToDismissBoxValue.StartToEnd -> AccentEmerald.copy(alpha = 0.85f)
-                direction == SwipeToDismissBoxValue.EndToStart -> AccentRose.copy(alpha = 0.85f)
+                !isArmed -> palette.surfaceVariant.copy(alpha = 0.65f)
+                direction == SwipeToDismissBoxValue.StartToEnd -> palette.emerald.copy(alpha = 0.85f)
+                direction == SwipeToDismissBoxValue.EndToStart -> palette.rose.copy(alpha = 0.85f)
                 else -> Color.Transparent
             }
             val alignment = when (direction) {
@@ -844,7 +769,7 @@ private fun SwipeableTaskItemRow(
                 SwipeToDismissBoxValue.EndToStart -> if (isEn) "Cancel task ✕" else "Hủy việc ✕"
                 else -> ""
             }
-            val contentTint = if (isArmed) Color.White else TextMutedDark
+            val contentTint = if (isArmed) Color.White else palette.textMuted
 
             Box(
                 modifier = Modifier
@@ -866,10 +791,10 @@ private fun SwipeableTaskItemRow(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(GlassSurfaceDark, RoundedCornerShape(10.dp))
+                .background(palette.glassSurfaceCard, RoundedCornerShape(10.dp))
                 .border(
                     1.dp,
-                    if (isCompleted) AccentEmerald.copy(alpha = 0.5f) else if (isCancelled) AccentRose.copy(alpha = 0.35f) else badgeColor.copy(alpha = 0.45f),
+                    if (isCompleted) palette.emerald.copy(alpha = 0.5f) else if (isCancelled) palette.rose.copy(alpha = 0.35f) else badgeColor.copy(alpha = 0.45f),
                     RoundedCornerShape(10.dp)
                 )
                 .combinedClickable(
@@ -895,7 +820,6 @@ private fun SwipeableTaskItemRow(
                 .padding(10.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            // Task Title Row (Pure text, zero bullet dots, color expressed via border & badge tags)
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically
@@ -904,14 +828,14 @@ private fun SwipeableTaskItemRow(
                     Icon(
                         imageVector = Icons.Default.CheckCircle,
                         contentDescription = "Đã xong",
-                        tint = AccentEmerald,
+                        tint = palette.emerald,
                         modifier = Modifier.size(15.dp)
                     )
                     Spacer(modifier = Modifier.width(6.dp))
                 }
                 Text(
                     text = task.title,
-                    color = if (isCompleted || isCancelled) TextMutedDark else TextPrimaryDark,
+                    color = if (isCompleted || isCancelled) palette.textMuted else palette.textPrimary,
                     style = MaterialTheme.typography.bodyMedium,
                     fontWeight = FontWeight.SemiBold,
                     textDecoration = if (isCompleted || isCancelled) androidx.compose.ui.text.style.TextDecoration.LineThrough else null,
@@ -920,15 +844,14 @@ private fun SwipeableTaskItemRow(
                 if (isCancelled) {
                     Box(
                         modifier = Modifier
-                            .background(AccentRose.copy(alpha = 0.15f), RoundedCornerShape(4.dp))
+                            .background(palette.rose.copy(alpha = 0.15f), RoundedCornerShape(4.dp))
                             .padding(horizontal = 6.dp, vertical = 2.dp)
                     ) {
-                        Text(if (isEn) "Cancelled" else "Đã hủy", color = AccentRose, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                        Text(if (isEn) "Cancelled" else "Đã hủy", color = palette.rose, fontSize = 10.sp, fontWeight = FontWeight.Bold)
                     }
                 }
             }
 
-            // FlowRow for Badges & Quick Alarm Pill: Always wraps gracefully, zero squished layouts!
             FlowRow(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -937,17 +860,27 @@ private fun SwipeableTaskItemRow(
                 if (isPinned && !isCompleted && !isCancelled) {
                     Box(
                         modifier = Modifier
-                            .background(Color(0xFFF59E0B).copy(alpha = 0.16f), RoundedCornerShape(6.dp))
-                            .border(1.dp, Color(0xFFF59E0B).copy(alpha = 0.4f), RoundedCornerShape(6.dp))
+                            .background(palette.amber.copy(alpha = 0.16f), RoundedCornerShape(6.dp))
+                            .border(1.dp, palette.amber.copy(alpha = 0.4f), RoundedCornerShape(6.dp))
                             .padding(horizontal = 7.dp, vertical = 3.dp)
                     ) {
-                        Text(
-                            text = if (isEn) "📌 Pinned" else "📌 Đã ghim",
-                            color = Color(0xFFFBBF24),
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 10.5.sp
-                        )
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            AituVectorIcon(
+                                kind = AituIconKind.PIN,
+                                tint = palette.amber,
+                                active = true,
+                                secondaryFill = palette.amber.copy(alpha = 0.2f),
+                                size = 11.dp
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text(
+                                text = if (isEn) "Pinned" else "Đã ghim",
+                                color = palette.amber,
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 10.5.sp
+                            )
+                        }
                     }
                 }
                 if (task.deadline.isNotBlank()) {
@@ -956,20 +889,30 @@ private fun SwipeableTaskItemRow(
                             .background(badgeColor.copy(alpha = 0.15f), RoundedCornerShape(6.dp))
                             .padding(horizontal = 7.dp, vertical = 3.dp)
                     ) {
-                        Text(
-                            text = "⏰ ${task.deadline}",
-                            color = badgeColor,
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.SemiBold,
-                            fontSize = 11.sp
-                        )
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            AituVectorIcon(
+                                kind = AituIconKind.ALARM_CLOCK,
+                                tint = badgeColor,
+                                active = true,
+                                secondaryFill = badgeColor.copy(alpha = 0.18f),
+                                size = 11.dp
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text(
+                                text = task.deadline,
+                                color = badgeColor,
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                fontSize = 11.sp
+                            )
+                        }
                     }
                 }
 
                 if (task.source.isNotBlank()) {
                     Box(
                         modifier = Modifier
-                            .background(Color.White.copy(alpha = 0.06f), RoundedCornerShape(6.dp))
+                            .background(palette.surfaceVariant.copy(alpha = 0.6f), RoundedCornerShape(6.dp))
                             .clickable {
                                 ChatIntentManager.jumpToChat(
                                     context = context,
@@ -980,20 +923,27 @@ private fun SwipeableTaskItemRow(
                             }
                             .padding(horizontal = 7.dp, vertical = 3.dp)
                     ) {
-                        Text(
-                            text = "💬 ${task.source}",
-                            color = TextSecondaryDark,
-                            style = MaterialTheme.typography.labelSmall,
-                            fontSize = 11.sp
-                        )
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            AituVectorIcon(
+                                kind = AituIconKind.CHAT_BUBBLE,
+                                tint = palette.textSecondary,
+                                size = 11.dp
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text(
+                                text = task.source,
+                                color = palette.textSecondary,
+                                style = MaterialTheme.typography.labelSmall,
+                                fontSize = 11.sp
+                            )
+                        }
                     }
                 }
 
-                // Quick Alarm Pill Button
                 if (!isCompleted && !isCancelled) {
-                    val pillBg = if (isAlarmActive) AccentEmerald.copy(alpha = 0.18f) else AccentCyan.copy(alpha = 0.12f)
-                    val pillBorder = if (isAlarmActive) AccentEmerald.copy(alpha = 0.6f) else AccentCyan.copy(alpha = 0.35f)
-                    val pillColor = if (isAlarmActive) AccentEmerald else AccentCyan
+                    val pillBg = if (isAlarmActive) palette.emerald.copy(alpha = 0.18f) else palette.accent.copy(alpha = 0.12f)
+                    val pillBorder = if (isAlarmActive) palette.emerald.copy(alpha = 0.6f) else palette.accent.copy(alpha = 0.35f)
+                    val pillColor = if (isAlarmActive) palette.emerald else palette.accent
 
                     Box(
                         modifier = Modifier
@@ -1003,18 +953,19 @@ private fun SwipeableTaskItemRow(
                             .padding(horizontal = 8.dp, vertical = 3.dp)
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(
-                                imageVector = if (isAlarmActive) Icons.Default.CheckCircle else Icons.Default.Alarm,
-                                contentDescription = null,
+                            AituVectorIcon(
+                                kind = if (isAlarmActive) AituIconKind.CHECK else AituIconKind.ALARM_CLOCK,
                                 tint = pillColor,
-                                modifier = Modifier.size(11.dp)
+                                active = isAlarmActive,
+                                secondaryFill = pillColor.copy(alpha = 0.18f),
+                                size = 11.dp
                             )
                             Spacer(modifier = Modifier.width(4.dp))
                             Text(
                                 text = if (isAlarmActive) {
                                     alarmEntity?.targetDateLabel?.let { "✓ $it" } ?: (if (isEn) "✓ Set $proposedTimeLabel" else "✓ Đã đặt $proposedTimeLabel")
                                 } else {
-                                    if (isEn) "🔔 Set $proposedTimeLabel" else "🔔 Đặt $proposedTimeLabel"
+                                    if (isEn) "Set $proposedTimeLabel" else "Đặt $proposedTimeLabel"
                                 },
                                 color = pillColor,
                                 style = MaterialTheme.typography.labelSmall,
