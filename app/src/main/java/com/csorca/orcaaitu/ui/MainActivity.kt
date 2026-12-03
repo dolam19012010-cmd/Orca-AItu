@@ -58,6 +58,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlin.math.abs
 
 data class PendingNavEvent(
     val target: String,
@@ -146,12 +147,17 @@ fun MainAppNavHost(
     val navigateToPage: (Int) -> Unit = { targetIndex ->
         val safeIdx = targetIndex.coerceIn(0, navItems.lastIndex)
         targetDockTab = safeIdx
-        activeTabScrollJob?.cancel()
-        activeTabScrollJob = scope.launch {
-            pagerState.animateScrollToPage(
-                page = safeIdx,
-                animationSpec = tween(durationMillis = 200, easing = SnappyPageEasing)
-            )
+        val alreadySettled = activeTabScrollJob?.isActive != true &&
+            pagerState.currentPage == safeIdx &&
+            abs(pagerState.currentPageOffsetFraction) < 0.001f
+        if (!alreadySettled) {
+            activeTabScrollJob?.cancel()
+            activeTabScrollJob = scope.launch {
+                pagerState.animateScrollToPage(
+                    page = safeIdx,
+                    animationSpec = tween(durationMillis = 200, easing = SnappyPageEasing)
+                )
+            }
         }
     }
 

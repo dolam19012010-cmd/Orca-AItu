@@ -2,8 +2,8 @@ package com.csorca.orcaaitu.ui.components
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -20,6 +20,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
@@ -35,6 +36,12 @@ import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathOperation
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.csorca.orcaaitu.ui.theme.LocalAituColors
 import kotlinx.coroutines.flow.collectLatest
@@ -42,6 +49,58 @@ import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.pow
+
+internal const val FLUID_DOCK_DRAG_ENGAGE_THRESHOLD = 0.12f
+
+/**
+ * Ignores tiny horizontal pager jitter during vertical scrolling in a list.
+ * Once engaged past [FLUID_DOCK_DRAG_ENGAGE_THRESHOLD], hysteresis keeps the drag
+ * active until [rawDragging] ends.
+ */
+internal fun resolveFluidDockDragEngaged(
+    rawDragging: Boolean,
+    wasEngaged: Boolean,
+    pagerPosition: Float,
+    anchorTab: Int
+): Boolean {
+    if (!rawDragging) return false
+    if (wasEngaged) return true
+    return abs(pagerPosition - anchorTab.toFloat()) >= FLUID_DOCK_DRAG_ENGAGE_THRESHOLD
+}
+
+internal fun resolveDockTabIndex(xPx: Float, totalWidthPx: Float, tabCount: Int = 3): Int {
+    if (totalWidthPx <= 0f || tabCount <= 1) return 0
+    val slotWidth = totalWidthPx / tabCount
+    return (xPx / slotWidth).toInt().coerceIn(0, tabCount - 1)
+}
+
+internal fun resolveDockScrubPosition(xPx: Float, totalWidthPx: Float, tabCount: Int = 3): Float {
+    if (totalWidthPx <= 0f || tabCount <= 1) return 0f
+    val slotWidth = totalWidthPx / tabCount
+    return ((xPx / slotWidth) - 0.5f).coerceIn(0f, (tabCount - 1).toFloat())
+}
+
+private class FluidDockDragLatch {
+    var engaged: Boolean = false
+
+    fun update(rawDragging: Boolean, pagerPosition: Float, anchorTab: Int): Boolean {
+        engaged = resolveFluidDockDragEngaged(rawDragging, engaged, pagerPosition, anchorTab)
+        return engaged
+    }
+}
+
+private data class FluidDockLoopKey(
+    val selected: Int,
+    val dragging: Boolean,
+    val pressed: Boolean,
+    val scrubbing: Boolean
+)
+
+private class DockTouchState {
+    var isPressed by mutableStateOf(false)
+    var isScrubbing by mutableStateOf(false)
+    var touchTabPos by mutableFloatStateOf(0f)
+}
 
 private class FluidSpringState(initialTab: Int) {
     var headPos by mutableFloatStateOf(initialTab.toFloat())
@@ -102,20 +161,36 @@ fun FluidBottomDock(
     modifier: Modifier = Modifier
 ) {
     val palette = LocalAituColors.current
-    val currentSelected by rememberUpdatedState(selectedTabIndex.coerceIn(0, 2))
-    val currentPagerPos by rememberUpdatedState(pagerPosition.coerceIn(0f, 2f))
-    val currentDragging by rememberUpdatedState(isUserDraggingPager)
+    val clampedSelected = selectedTabIndex.coerceIn(0, 2)
+    val clampedPagerPos = pagerPosition.coerceIn(0f, 2f)
+    val dragLatch = remember { FluidDockDragLatch() }
+    val effectiveDragging = dragLatch.update(isUserDraggingPager, clampedPagerPos, clampedSelected)
+    val touchState = remember { DockTouchState() }
 
-    val spring = remember { FluidSpringState(selectedTabIndex.coerceIn(0, 2)) }
+    val currentSelected by rememberUpdatedState(clampedSelected)
+    val currentPagerPos by rememberUpdatedState(clampedPagerPos)
+    val currentEffectiveDragging by rememberUpdatedState(effectiveDragging)
+    val currentOnTabSelected by rememberUpdatedState(onTabSelected)
+
+    val spring = remember { FluidSpringState(clampedSelected) }
 
     val unionPath = remember { Path() }
     val blobPath = remember { Path() }
     val auxPath = remember { Path() }
 
     LaunchedEffect(Unit) {
-        snapshotFlow { currentSelected to currentDragging }
-            .collectLatest { (targetTab, dragging) ->
-                if (!dragging && spring.isSettled(targetTab)) return@collectLatest
+        snapshotFlow {
+            FluidDockLoopKey(
+                selected = currentSelected,
+                dragging = currentEffectiveDragging,
+                pressed = touchState.isPressed,
+                scrubbing = touchState.isScrubbing
+            )
+        }
+            .collectLatest { key ->
+                if (!key.dragging && !key.pressed && !key.scrubbing && spring.isSettled(key.selected)) {
+                    return@collectLatest
+                }
                 var lastNanos = 0L
                 while (true) {
                     val done = withFrameNanos { frameNanos ->
@@ -126,9 +201,15 @@ fun FluidBottomDock(
                         }
                         lastNanos = frameNanos
 
-                        val activeTarget = if (currentDragging) currentPagerPos else currentSelected.toFloat()
-                        val focusTab = if (currentDragging) {
-                            kotlin.math.round(currentPagerPos).toInt().coerceIn(0, 2)
+                        val isGrabbed = currentEffectiveDragging || touchState.isScrubbing
+                        val isPressedInPlace = touchState.isPressed && !touchState.isScrubbing && !currentEffectiveDragging
+                        val activeTarget = when {
+                            touchState.isScrubbing -> touchState.touchTabPos
+                            currentEffectiveDragging -> currentPagerPos
+                            else -> currentSelected.toFloat()
+                        }
+                        val focusTab = if (isGrabbed) {
+                            kotlin.math.round(activeTarget).toInt().coerceIn(0, 2)
                         } else {
                             currentSelected
                         }
@@ -147,7 +228,7 @@ fun FluidBottomDock(
                             for (i in 0..2) {
                                 val dist = abs(spring.headPos - i)
                                 val tailDist = abs(spring.tailPos - i)
-                                val targetFill = if (i == focusTab && !currentDragging) {
+                                val targetFill = if (i == focusTab && !isGrabbed && !isPressedInPlace) {
                                     when {
                                         dist < 0.05f && tailDist < 0.08f -> 1f
                                         dist < 0.42f -> ((0.42f - dist) / 0.28f).coerceIn(0f, 1f)
@@ -163,7 +244,8 @@ fun FluidBottomDock(
                             }
                         }
                         spring.animTick = frameNanos.toFloat()
-                        !currentDragging && spring.isSettled(currentSelected)
+                        !currentEffectiveDragging && !touchState.isPressed && !touchState.isScrubbing &&
+                            spring.isSettled(currentSelected)
                     }
                     if (done) {
                         spring.headPos = currentSelected.toFloat()
@@ -185,6 +267,8 @@ fun FluidBottomDock(
         listOf(AituIconKind.HISTORY, AituIconKind.NOTES, AituIconKind.SETTINGS)
     }
 
+    val isInteractive = effectiveDragging || touchState.isPressed || touchState.isScrubbing
+
     Column(
         modifier = modifier
             .fillMaxWidth()
@@ -197,6 +281,46 @@ fun FluidBottomDock(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(54.dp)
+                .pointerInput(Unit) {
+                    val slopPx = viewConfiguration.touchSlop
+                    val verticalCancelMargin = 28.dp.toPx()
+                    awaitEachGesture {
+                        val down = awaitFirstDown(requireUnconsumed = false)
+                        val barWidth = size.width.toFloat()
+                        val startTab = resolveDockTabIndex(down.position.x, barWidth)
+                        var lastPos = down.position
+                        touchState.isPressed = true
+                        touchState.isScrubbing = false
+                        touchState.touchTabPos = startTab.toFloat()
+                        try {
+                            while (true) {
+                                val event = awaitPointerEvent()
+                                val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                                lastPos = change.position
+                                if (!change.pressed) {
+                                    if (!change.isConsumed &&
+                                        lastPos.y in -verticalCancelMargin..(size.height + verticalCancelMargin)
+                                    ) {
+                                        val finalTab = resolveDockTabIndex(lastPos.x, barWidth)
+                                        currentOnTabSelected(finalTab)
+                                    }
+                                    break
+                                }
+                                if (change.isConsumed) break
+                                if (!touchState.isScrubbing && abs(lastPos.x - down.position.x) > slopPx) {
+                                    touchState.isScrubbing = true
+                                }
+                                if (touchState.isScrubbing) {
+                                    touchState.touchTabPos = resolveDockScrubPosition(lastPos.x, barWidth)
+                                    change.consume()
+                                }
+                            }
+                        } finally {
+                            touchState.isPressed = false
+                            touchState.isScrubbing = false
+                        }
+                    }
+                }
         ) {
             Canvas(modifier = Modifier.fillMaxSize()) {
                 // Read animTick to bind frame invalidations without recomposing parent composables
@@ -209,11 +333,10 @@ fun FluidBottomDock(
                 val halfBarH = barH * 0.5f
                 val fluidColor = palette.dockFluidColor
 
-                if (!isUserDraggingPager && spring.isSettled(selectedTabIndex.coerceIn(0, 2))) {
-                    val idx = selectedTabIndex.coerceIn(0, 2)
+                if (!isInteractive && spring.isSettled(clampedSelected)) {
                     drawRect(
                         color = fluidColor,
-                        topLeft = Offset(idx * slotW, 0f),
+                        topLeft = Offset(clampedSelected * slotW, 0f),
                         size = Size(slotW, barH)
                     )
                 } else {
@@ -278,12 +401,16 @@ fun FluidBottomDock(
                     }
 
                     // 3. Merge active draining/blooming 1/3 slot reservoirs (draining slides cleanly toward tailX)
-                    val targetFocus = selectedTabIndex.coerceIn(0, 2)
+                    val targetFocus = if (touchState.isScrubbing) {
+                        kotlin.math.round(touchState.touchTabPos).toInt().coerceIn(0, 2)
+                    } else {
+                        clampedSelected
+                    }
                     for (i in 0..2) {
                         val f = spring.slotFill[i]
                         if (f > 0.025f) {
                             val slotCx = (i + 0.5f) * slotW
-                            val sCx = if (i != targetFocus || isUserDraggingPager) {
+                            val sCx = if (i != targetFocus || isInteractive) {
                                 slotCx + (tailX - slotCx) * (1f - min(1f, f)).coerceAtLeast(0f).pow(0.72f)
                             } else {
                                 slotCx
@@ -339,11 +466,14 @@ fun FluidBottomDock(
                         modifier = Modifier
                             .weight(1f)
                             .fillMaxHeight()
-                            .clickable(
-                                interactionSource = remember { MutableInteractionSource() },
-                                indication = null,
-                                onClick = { onTabSelected(index) }
-                            ),
+                            .semantics {
+                                role = Role.Tab
+                                selected = isNearest
+                                onClick {
+                                    currentOnTabSelected(index)
+                                    true
+                                }
+                            },
                         contentAlignment = Alignment.Center
                     ) {
                         AituVectorIcon(
