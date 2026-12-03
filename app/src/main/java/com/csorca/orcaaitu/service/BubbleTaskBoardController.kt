@@ -33,6 +33,9 @@ import com.csorca.orcaaitu.domain.filter.ParsedSummary
 import com.csorca.orcaaitu.domain.filter.SummaryParser
 import com.csorca.orcaaitu.domain.filter.TaskItem
 import com.csorca.orcaaitu.domain.filter.TaskStatus
+import com.csorca.orcaaitu.ui.components.TaskDissolveEngine
+import com.csorca.orcaaitu.ui.components.TaskDissolveKind
+import com.csorca.orcaaitu.ui.components.TaskDissolveOverlayView
 import com.csorca.orcaaitu.ui.theme.BubbleThemeColors
 import com.csorca.orcaaitu.ui.theme.resolveBubbleThemeColors
 import kotlinx.coroutines.CoroutineScope
@@ -129,7 +132,8 @@ class BubbleTaskBoardController(
         var lastDeadlinePlanned: Boolean? = null,
         var lastAlarmVisualActive: Boolean? = null,
         var lastAlarmVisualText: String? = null,
-        var collapseAnimator: ValueAnimator? = null
+        var collapseAnimator: ValueAnimator? = null,
+        var dissolveOverlay: TaskDissolveOverlayView? = null
     )
 
     fun attachBoard(tasksBoardLayout: LinearLayout, cardLayout: View) {
@@ -329,6 +333,10 @@ class BubbleTaskBoardController(
         holder.taskRow.animate().cancel()
         holder.collapseAnimator?.cancel()
         holder.collapseAnimator = null
+        holder.dissolveOverlay?.let { overlay ->
+            (overlay.parent as? ViewGroup)?.removeView(overlay)
+            holder.dissolveOverlay = null
+        }
         if (holder.taskRow.translationX != 0f) holder.taskRow.translationX = 0f
         if (holder.taskRow.alpha != 1.0f) holder.taskRow.alpha = 1.0f
         if (holder.container.visibility != View.VISIBLE) holder.container.visibility = View.VISIBLE
@@ -521,6 +529,79 @@ class BubbleTaskBoardController(
             }
             rowHolder?.collapseAnimator = collapseAnim
             collapseAnim.start()
+        }
+
+        val playDustDissolveAndRemove: (TaskDissolveKind, String) -> Unit = { kind, seedTitle ->
+            val rowHolder = container.tag as? TaskRowHolder
+            rowHolder?.collapseAnimator?.cancel()
+            val taskRowView = rowHolder?.taskRow
+            taskRowView?.animate()?.cancel()
+            isSwipeAnimating = true
+            isUserInteractingWithTask = false
+            rowHolder?.leftSwipeAction?.visibility = View.GONE
+            rowHolder?.rightSwipeAction?.visibility = View.GONE
+            val startTx = taskRowView?.translationX ?: 0f
+
+            rowHolder?.dissolveOverlay?.let { prev ->
+                (prev.parent as? ViewGroup)?.removeView(prev)
+                rowHolder.dissolveOverlay = null
+            }
+
+            val theme = resolveBubbleThemeColors(context)
+            val overlay = TaskDissolveOverlayView(context).apply {
+                layoutParams = FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.MATCH_PARENT
+                )
+                configure(
+                    seed = seedTitle.hashCode(),
+                    kind = kind,
+                    baseColor = theme.textSecondary,
+                    accentColor = if (kind == TaskDissolveKind.DUST_COMPLETE) theme.emerald else theme.rose
+                )
+            }
+            container.addView(overlay)
+            overlay.bringToFront()
+            rowHolder?.dissolveOverlay = overlay
+
+            val dissolveAnim = ValueAnimator.ofFloat(0f, 1f).apply {
+                duration = 380L
+                interpolator = android.view.animation.LinearInterpolator()
+                addUpdateListener { va ->
+                    val p = va.animatedValue as Float
+                    if (taskRowView != null) {
+                        if (startTx != 0f) {
+                            val snapT = (p * 4f).coerceIn(0f, 1f)
+                            taskRowView.translationX = startTx * (1f - snapT)
+                        }
+                        taskRowView.alpha = TaskDissolveEngine.sampleCardContentAlpha(p)
+                    }
+                    overlay.progress = p
+                }
+                addListener(object : AnimatorListenerAdapter() {
+                    private var wasCancelled = false
+
+                    override fun onAnimationCancel(animation: Animator) {
+                        wasCancelled = true
+                        container.removeView(overlay)
+                        if (rowHolder?.dissolveOverlay === overlay) rowHolder.dissolveOverlay = null
+                        if (rowHolder?.collapseAnimator === animation) rowHolder.collapseAnimator = null
+                        taskRowView?.translationX = 0f
+                        taskRowView?.alpha = 1.0f
+                        isSwipeAnimating = false
+                    }
+
+                    override fun onAnimationEnd(animation: Animator) {
+                        container.removeView(overlay)
+                        if (rowHolder?.dissolveOverlay === overlay) rowHolder.dissolveOverlay = null
+                        if (rowHolder?.collapseAnimator === animation) rowHolder.collapseAnimator = null
+                        if (wasCancelled) return
+                        collapseAndRemoveRow()
+                    }
+                })
+            }
+            rowHolder?.collapseAnimator = dissolveAnim
+            dissolveAnim.start()
         }
 
         // Swipe Background Action View
@@ -903,33 +984,11 @@ class BubbleTaskBoardController(
                 alarmDbMap = alarmDbMap + (curAlarmId to completedAlarm) + (generatedAlarmId to completedAlarm)
                 alarmNormalizedTitleMap = alarmNormalizedTitleMap + (SystemAlarmHelper.normalizeTitle(cleanTitle) to completedAlarm)
                 Toast.makeText(context, "✓ Đã hoàn thành: ${cleanTitle.take(24)}...", Toast.LENGTH_SHORT).show()
-                collapseAndRemoveRow()
+                playDustDissolveAndRemove(TaskDissolveKind.DUST_COMPLETE, cleanTitle)
             }
         }
 
-        fun startDismissSlide(targetView: View, targetTranslationX: Float) {
-            targetView.animate().cancel()
-            targetView.animate()
-                .translationX(targetTranslationX)
-                .setDuration(160)
-                .setListener(object : AnimatorListenerAdapter() {
-                    private var wasCancelled = false
-
-                    override fun onAnimationCancel(animation: Animator) {
-                        wasCancelled = true
-                        isUserInteractingWithTask = false
-                        isSwipeAnimating = false
-                    }
-
-                    override fun onAnimationEnd(animation: Animator) {
-                        targetView.animate().setListener(null)
-                        if (wasCancelled) return
-                        isUserInteractingWithTask = false
-                        collapseAndRemoveRow()
-                    }
-                })
-                .start()
-        }
+        // Swipe handling uses playDustDissolveAndRemove trực tiếp để tan bụi thay vì trượt hẳn khỏi màn hình
 
         // Gesture handling with isUserInteractingWithTask protection
         var startX = 0f
@@ -1248,7 +1307,7 @@ class BubbleTaskBoardController(
                             alarmDbMap = alarmDbMap + (curAlarmId to completedAlarm) + (generatedAlarmId to completedAlarm)
                             alarmNormalizedTitleMap = alarmNormalizedTitleMap + (SystemAlarmHelper.normalizeTitle(cleanTitle) to completedAlarm)
                             Toast.makeText(context, "✓ Đã hoàn thành: ${cleanTitle.take(24)}...", Toast.LENGTH_SHORT).show()
-                            startDismissSlide(v, v.width.toFloat())
+                            playDustDissolveAndRemove(TaskDissolveKind.DUST_COMPLETE, cleanTitle)
                         } else if (dx < -swipeThreshold && !isCancelled) {
                             isSwipeAnimating = true
                             dismissedTaskTitles.add(cleanTitle)
@@ -1264,7 +1323,7 @@ class BubbleTaskBoardController(
                             alarmDbMap = alarmDbMap + (curAlarmId to cancelledAlarm) + (generatedAlarmId to cancelledAlarm)
                             alarmNormalizedTitleMap = alarmNormalizedTitleMap + (SystemAlarmHelper.normalizeTitle(cleanTitle) to cancelledAlarm)
                             Toast.makeText(context, "✕ Đã hủy: ${cleanTitle.take(24)}...", Toast.LENGTH_SHORT).show()
-                            startDismissSlide(v, -v.width.toFloat())
+                            playDustDissolveAndRemove(TaskDissolveKind.DUST_CANCEL, cleanTitle)
                         } else {
                             wasSwipeArmed = false
                             v.animate().translationX(0f).setDuration(180).withEndAction {

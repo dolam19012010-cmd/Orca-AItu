@@ -72,6 +72,8 @@ import com.csorca.orcaaitu.domain.filter.TaskItem
 import com.csorca.orcaaitu.domain.filter.TaskStatus
 import com.csorca.orcaaitu.ui.components.AituIconKind
 import com.csorca.orcaaitu.ui.components.AituVectorIcon
+import com.csorca.orcaaitu.ui.components.TaskDissolveContainer
+import com.csorca.orcaaitu.ui.components.TaskDissolveKind
 import com.csorca.orcaaitu.ui.locale.AppLanguage
 import com.csorca.orcaaitu.ui.locale.LocalAppStrings
 import com.csorca.orcaaitu.ui.theme.LocalAituColors
@@ -110,6 +112,11 @@ private data class ResolvedTaskAlarmInfo(
     val parsedDeadline: com.csorca.orcaaitu.domain.alarm.ParsedDateTime?
 )
 
+private data class DissolvingTaskState(
+    val kind: TaskDissolveKind,
+    val fromDoneList: Boolean
+)
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun TwoPartSummaryCard(
@@ -128,10 +135,11 @@ fun TwoPartSummaryCard(
         preParsed ?: SummaryParser.parse(item.summaryContent)
     }
     var selectedTaskForAlarm by remember { mutableStateOf<TaskItem?>(null) }
-    var taskToConfirmCancel by remember { mutableStateOf<Pair<TaskItem, String>?>(null) }
+    var taskToConfirmCancel by remember { mutableStateOf<Triple<TaskItem, String, Boolean>?>(null) }
     var taskToConfirmRestore by remember { mutableStateOf<Pair<TaskItem, String>?>(null) }
     var taskToConfirmUncomplete by remember { mutableStateOf<Pair<TaskItem, String>?>(null) }
     val localStatusOverrides = remember { mutableStateMapOf<String, SmartAlarmStatus>() }
+    val dissolvingTasks = remember(item.id) { mutableStateMapOf<String, DissolvingTaskState>() }
 
     LaunchedEffect(normalizedAlarmMap) {
         val settled = localStatusOverrides.entries.filter { (title, overrideStatus) ->
@@ -397,7 +405,12 @@ fun TwoPartSummaryCard(
             }
 
                 // ================= PHẦN 2: BẢNG NHIỆM VỤ =================
-                val (sortedToDo, sortedPlanned, allTasksDone, cancelledTasks) = remember(resolvedTaskInfoMap, isPinnedLookup) {
+                val dissolvingSnapshot = dissolvingTasks.toMap()
+                val (sortedToDo, sortedPlanned, allTasksDone, cancelledTasks) = remember(
+                    resolvedTaskInfoMap,
+                    isPinnedLookup,
+                    dissolvingSnapshot
+                ) {
                     fun isCompleted(t: TaskItem): Boolean {
                         val info = getResolvedInfo(t)
                         return info.alarmEntity?.status == SmartAlarmStatus.COMPLETED || t.status == TaskStatus.DONE
@@ -407,17 +420,33 @@ fun TwoPartSummaryCard(
                     }
 
                     val todo = parsed.tasksToDo
-                        .filterNot { isCompleted(it) || isCancelled(it) }
+                        .filterNot {
+                            val d = dissolvingSnapshot[it.title]
+                            (isCompleted(it) || isCancelled(it)) && (d == null || d.fromDoneList)
+                        }
                         .sortedByDescending { isTaskPinnedFast(it.title) }
                     val planned = parsed.tasksPlanned
-                        .filterNot { isCompleted(it) || isCancelled(it) }
+                        .filterNot {
+                            val d = dissolvingSnapshot[it.title]
+                            (isCompleted(it) || isCancelled(it)) && (d == null || d.fromDoneList)
+                        }
                         .sortedByDescending { isTaskPinnedFast(it.title) }
-                    val done = (parsed.tasksDone.filterNot { isCancelled(it) } +
-                        parsed.tasksToDo.filter { isCompleted(it) && !isCancelled(it) } +
-                        parsed.tasksPlanned.filter { isCompleted(it) && !isCancelled(it) })
-                        .distinctBy { it.title }
+                    val done = (
+                        parsed.tasksDone.filterNot {
+                            val d = dissolvingSnapshot[it.title]
+                            isCancelled(it) && d?.fromDoneList != true
+                        } +
+                        parsed.tasksToDo.filter {
+                            val d = dissolvingSnapshot[it.title]
+                            isCompleted(it) && ((!isCancelled(it) && d == null) || d?.fromDoneList == true)
+                        } +
+                        parsed.tasksPlanned.filter {
+                            val d = dissolvingSnapshot[it.title]
+                            isCompleted(it) && ((!isCancelled(it) && d == null) || d?.fromDoneList == true)
+                        }
+                    ).distinctBy { it.title }
                     val cancelled = (parsed.tasksToDo + parsed.tasksPlanned + parsed.tasksDone)
-                        .filter { isCancelled(it) }
+                        .filter { isCancelled(it) && !dissolvingSnapshot.containsKey(it.title) }
                         .distinctBy { it.title }
                     listOf(todo, planned, done, cancelled)
                 }
@@ -454,6 +483,8 @@ fun TwoPartSummaryCard(
                                 val alarmId = resolved.alarmId
                                 val alarmEntity = resolved.alarmEntity
                                 val isTaskPinned = isTaskPinnedFast(task.title)
+                                val dissolveState = dissolvingTasks[task.title]
+                                val activeDissolveKind = dissolveState?.takeIf { !it.fromDoneList }?.kind
                                 androidx.compose.runtime.key("todo_${task.title}") {
                                     SwipeableTaskItemRow(
                                         task = task,
@@ -461,16 +492,26 @@ fun TwoPartSummaryCard(
                                         alarmEntity = alarmEntity,
                                         preParsedDeadline = resolved.parsedDeadline,
                                         isPinned = isTaskPinned,
+                                        dissolveKind = activeDissolveKind,
+                                        onDissolveFinished = {
+                                            localStatusOverrides[task.title] = if (activeDissolveKind == TaskDissolveKind.DUST_COMPLETE) {
+                                                SmartAlarmStatus.COMPLETED
+                                            } else {
+                                                SmartAlarmStatus.CANCELLED
+                                            }
+                                            dissolvingTasks.remove(task.title)
+                                        },
                                         onQuickAlarmToggle = { handleQuickAlarmToggle(task, alarmId, alarmEntity) },
                                         onOpenAlarmDetail = { selectedTaskForAlarm = task },
                                         onComplete = {
-                                            localStatusOverrides[task.title] = SmartAlarmStatus.COMPLETED
+                                            if (dissolvingTasks.containsKey(task.title)) return@SwipeableTaskItemRow
                                             prefs.setTaskPinned(task.title, false)
                                             SystemAlarmHelper.markTaskCompleted(context, task.title, alarmId)
+                                            dissolvingTasks[task.title] = DissolvingTaskState(TaskDissolveKind.DUST_COMPLETE, fromDoneList = false)
                                             Toast.makeText(context, "✓ Đã hoàn thành: ${task.title.take(20)}...", Toast.LENGTH_SHORT).show()
                                         },
                                         onRequestCancel = {
-                                            taskToConfirmCancel = Pair(task, alarmId)
+                                            taskToConfirmCancel = Triple(task, alarmId, false)
                                         },
                                         onRequestRestore = {
                                             taskToConfirmRestore = Pair(task, alarmId)
@@ -487,6 +528,8 @@ fun TwoPartSummaryCard(
                                 val alarmId = resolved.alarmId
                                 val alarmEntity = resolved.alarmEntity
                                 val isTaskPinned = isTaskPinnedFast(task.title)
+                                val dissolveState = dissolvingTasks[task.title]
+                                val activeDissolveKind = dissolveState?.takeIf { !it.fromDoneList }?.kind
                                 androidx.compose.runtime.key("planned_${task.title}") {
                                     SwipeableTaskItemRow(
                                         task = task,
@@ -494,16 +537,26 @@ fun TwoPartSummaryCard(
                                         alarmEntity = alarmEntity,
                                         preParsedDeadline = resolved.parsedDeadline,
                                         isPinned = isTaskPinned,
+                                        dissolveKind = activeDissolveKind,
+                                        onDissolveFinished = {
+                                            localStatusOverrides[task.title] = if (activeDissolveKind == TaskDissolveKind.DUST_COMPLETE) {
+                                                SmartAlarmStatus.COMPLETED
+                                            } else {
+                                                SmartAlarmStatus.CANCELLED
+                                            }
+                                            dissolvingTasks.remove(task.title)
+                                        },
                                         onQuickAlarmToggle = { handleQuickAlarmToggle(task, alarmId, alarmEntity) },
                                         onOpenAlarmDetail = { selectedTaskForAlarm = task },
                                         onComplete = {
-                                            localStatusOverrides[task.title] = SmartAlarmStatus.COMPLETED
+                                            if (dissolvingTasks.containsKey(task.title)) return@SwipeableTaskItemRow
                                             prefs.setTaskPinned(task.title, false)
                                             SystemAlarmHelper.markTaskCompleted(context, task.title, alarmId)
+                                            dissolvingTasks[task.title] = DissolvingTaskState(TaskDissolveKind.DUST_COMPLETE, fromDoneList = false)
                                             Toast.makeText(context, "✓ Đã hoàn thành: ${task.title.take(20)}...", Toast.LENGTH_SHORT).show()
                                         },
                                         onRequestCancel = {
-                                            taskToConfirmCancel = Pair(task, alarmId)
+                                            taskToConfirmCancel = Triple(task, alarmId, false)
                                         },
                                         onRequestRestore = {
                                             taskToConfirmRestore = Pair(task, alarmId)
@@ -519,6 +572,8 @@ fun TwoPartSummaryCard(
                                 val resolved = getResolvedInfo(task)
                                 val alarmId = resolved.alarmId
                                 val alarmEntity = resolved.alarmEntity
+                                val dissolveState = dissolvingTasks[task.title]
+                                val activeDissolveKind = dissolveState?.takeIf { it.fromDoneList }?.kind
                                 androidx.compose.runtime.key("done_${task.title}") {
                                     SwipeableTaskItemRow(
                                         task = task,
@@ -526,6 +581,11 @@ fun TwoPartSummaryCard(
                                         alarmEntity = alarmEntity,
                                         preParsedDeadline = resolved.parsedDeadline,
                                         isPinned = false,
+                                        dissolveKind = activeDissolveKind,
+                                        onDissolveFinished = {
+                                            localStatusOverrides[task.title] = SmartAlarmStatus.CANCELLED
+                                            dissolvingTasks.remove(task.title)
+                                        },
                                         onQuickAlarmToggle = { handleQuickAlarmToggle(task, alarmId, alarmEntity) },
                                         onOpenAlarmDetail = { selectedTaskForAlarm = task },
                                         onComplete = {
@@ -535,7 +595,7 @@ fun TwoPartSummaryCard(
                                             Toast.makeText(context, "✓ Đã hoàn thành: ${task.title.take(20)}...", Toast.LENGTH_SHORT).show()
                                         },
                                         onRequestCancel = {
-                                            taskToConfirmCancel = Pair(task, alarmId)
+                                            taskToConfirmCancel = Triple(task, alarmId, true)
                                         },
                                         onRequestRestore = {
                                             taskToConfirmRestore = Pair(task, alarmId)
@@ -613,7 +673,7 @@ fun TwoPartSummaryCard(
     }
 
     if (taskToConfirmCancel != null) {
-        val (cancellingTask, cancellingAlarmId) = taskToConfirmCancel!!
+        val (cancellingTask, cancellingAlarmId, fromDoneList) = taskToConfirmCancel!!
         AlertDialog(
             onDismissRequest = { taskToConfirmCancel = null },
             title = {
@@ -629,9 +689,14 @@ fun TwoPartSummaryCard(
             confirmButton = {
                 Button(
                     onClick = {
-                        localStatusOverrides[cancellingTask.title] = SmartAlarmStatus.CANCELLED
                         prefs.setTaskPinned(cancellingTask.title, false)
                         SystemAlarmHelper.markTaskCancelled(context, cancellingTask.title, cancellingAlarmId)
+                        if (!dissolvingTasks.containsKey(cancellingTask.title)) {
+                            dissolvingTasks[cancellingTask.title] = DissolvingTaskState(
+                                kind = TaskDissolveKind.DUST_CANCEL,
+                                fromDoneList = fromDoneList
+                            )
+                        }
                         Toast.makeText(context, "Đã hủy nhiệm vụ. AI sẽ không đề xuất lại.", Toast.LENGTH_SHORT).show()
                         taskToConfirmCancel = null
                     },
@@ -733,6 +798,8 @@ private fun SwipeableTaskItemRow(
     alarmEntity: SmartAlarmEntity?,
     preParsedDeadline: com.csorca.orcaaitu.domain.alarm.ParsedDateTime? = null,
     isPinned: Boolean = false,
+    dissolveKind: TaskDissolveKind? = null,
+    onDissolveFinished: () -> Unit = {},
     onQuickAlarmToggle: () -> Unit,
     onOpenAlarmDetail: () -> Unit,
     onComplete: () -> Unit,
@@ -755,6 +822,7 @@ private fun SwipeableTaskItemRow(
     val dismissState = rememberSwipeToDismissBoxState(
         positionalThreshold = { totalDistance -> totalDistance * 0.42f },
         confirmValueChange = { dismissValue ->
+            if (dissolveKind != null) return@rememberSwipeToDismissBoxState false
             when (dismissValue) {
                 SwipeToDismissBoxValue.StartToEnd -> {
                     onComplete()
@@ -769,6 +837,12 @@ private fun SwipeableTaskItemRow(
         }
     )
 
+    LaunchedEffect(dissolveKind) {
+        if (dissolveKind != null && dismissState.currentValue != SwipeToDismissBoxValue.Settled) {
+            dismissState.snapTo(SwipeToDismissBoxValue.Settled)
+        }
+    }
+
     val isArmed = dismissState.targetValue == SwipeToDismissBoxValue.StartToEnd ||
         dismissState.targetValue == SwipeToDismissBoxValue.EndToStart
     LaunchedEffect(isArmed) {
@@ -779,9 +853,10 @@ private fun SwipeableTaskItemRow(
 
     SwipeToDismissBox(
         state = dismissState,
-        enableDismissFromStartToEnd = !isCompleted && !isCancelled,
-        enableDismissFromEndToStart = !isCancelled,
+        enableDismissFromStartToEnd = dissolveKind == null && !isCompleted && !isCancelled,
+        enableDismissFromEndToStart = dissolveKind == null && !isCancelled,
         backgroundContent = {
+            if (dissolveKind != null) return@SwipeToDismissBox
             val direction = dismissState.dismissDirection
             val color = when {
                 direction == SwipeToDismissBoxValue.Settled -> Color.Transparent
@@ -824,7 +899,14 @@ private fun SwipeableTaskItemRow(
             }
         }
     ) {
-        Column(
+        TaskDissolveContainer(
+            dissolveKind = dissolveKind,
+            seedKey = task.title,
+            baseColor = palette.textSecondary,
+            accentColor = if (dissolveKind == TaskDissolveKind.DUST_COMPLETE) palette.emerald else palette.rose,
+            onDissolveFinished = onDissolveFinished
+        ) {
+            Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .background(palette.glassSurfaceCard, RoundedCornerShape(10.dp))
@@ -1012,6 +1094,7 @@ private fun SwipeableTaskItemRow(
                     }
                 }
             }
+        }
         }
     }
 }
