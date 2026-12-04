@@ -57,6 +57,7 @@ import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
 import android.text.InputType
 import android.text.Selection
+import android.text.TextUtils
 import android.text.TextWatcher
 import android.util.AttributeSet
 import android.util.Log
@@ -1777,7 +1778,7 @@ class FloatingBubbleService : Service() {
         val bubbleSize = collapsedBubbleSizePx()
         val card = prewarmedCardShell?.cardLayout ?: root.getChildAt(0)
         val cardWidth = card?.width?.takeIf { it > 0 } ?: (screenWidth * 0.94f).toInt().coerceAtMost(dpToPx(500))
-        val cardHeight = card?.height?.takeIf { it > 0 } ?: (screenHeight * 0.74f).toInt().coerceAtMost(dpToPx(620))
+        val cardHeight = card?.height?.takeIf { it > 0 } ?: expandedCardHeightPx(screenHeight)
 
         val bubbleCenterX = lastCollapsedX + bubbleSize / 2f
         val bubbleCenterY = lastCollapsedY + bubbleSize / 2f
@@ -1960,11 +1961,18 @@ class FloatingBubbleService : Service() {
         targetTv?.invalidate()
     }
 
+    private fun expandedCardHeightPx(screenHeightPx: Int = resources.displayMetrics.heightPixels): Int {
+        return FloatingBubbleImeLayoutHelper.resolveBaseCardHeightPx(
+            screenHeightPx = screenHeightPx,
+            maxHeightPx = dpToPx(FloatingBubbleImeLayoutHelper.EXPANDED_CARD_MAX_HEIGHT_DP)
+        )
+    }
+
     private fun preWarmCardShell() {
         if (prewarmedCardShell != null) return
         val dm = resources.displayMetrics
         val cardWidth = (dm.widthPixels * 0.94f).toInt().coerceAtMost(dpToPx(500))
-        val cardHeight = (dm.heightPixels * 0.74f).toInt().coerceAtMost(dpToPx(620))
+        val cardHeight = expandedCardHeightPx(dm.heightPixels)
         prewarmedCardShell = buildCardShell(cardWidth, cardHeight)
     }
 
@@ -2080,21 +2088,27 @@ class FloatingBubbleService : Service() {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
-            setPadding(0, 0, 0, dpToPx(8))
+            setPadding(0, 0, 0, dpToPx(6))
         }
 
         val iconHeader = ImageView(this).apply {
             setImageResource(R.drawable.ic_aitu_logo)
+            if (theme.isLight) {
+                drawable?.mutate()
+                imageTintList = ColorStateList.valueOf(theme.textPrimary)
+                imageTintMode = PorterDuff.Mode.SRC_IN
+            }
             val iconSize = dpToPx(20)
             layoutParams = LinearLayout.LayoutParams(iconSize, iconSize).apply {
-                rightMargin = dpToPx(8)
+                rightMargin = dpToPx(7)
                 gravity = Gravity.CENTER_VERTICAL
             }
         }
         headerRow.addView(iconHeader)
 
         val titleContainer = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
         }
 
@@ -2103,17 +2117,36 @@ class FloatingBubbleService : Service() {
             setTextColor(theme.textPrimary)
             textSize = 15f
             typeface = Typeface.DEFAULT_BOLD
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
         }
         titleContainer.addView(titleTv)
 
         val isEn = UserPreferences.getInstance(this).getAppLanguage() == com.csorca.orcaaitu.ui.locale.AppLanguage.ENGLISH
 
-        val modelTv = TextView(this).apply {
-            text = if (latestModelInfo.isNotBlank()) latestModelInfo else (if (isEn) "Smart AI Dispatch Assistant" else "Trợ lý AI điều phối thông minh")
-            setTextColor(theme.accent)
-            textSize = 10.5f
+        val modelBadgeSlot = FrameLayout(this).apply {
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                leftMargin = dpToPx(6)
+                rightMargin = dpToPx(6)
+            }
         }
-        titleContainer.addView(modelTv)
+        val modelTv = TextView(this).apply {
+            text = formatCompactModelLabel(latestModelInfo, isEn)
+            setTextColor(theme.accent)
+            textSize = 10f
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+            background = GradientDrawable().apply {
+                setColor(theme.innerCardBg)
+                cornerRadius = dpToPx(10).toFloat()
+                setStroke(1, theme.innerCardStroke)
+            }
+            setPadding(dpToPx(7), dpToPx(2), dpToPx(7), dpToPx(2))
+            layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                gravity = Gravity.CENTER_VERTICAL or Gravity.START
+            }
+        }
+        modelBadgeSlot.addView(modelTv)
+        titleContainer.addView(modelBadgeSlot)
         headerRow.addView(titleContainer)
 
         val openAppBtn = TextView(this).apply {
@@ -3133,7 +3166,8 @@ class FloatingBubbleService : Service() {
                                 updateSummaryTextAndParseEagerly(cleanSummary, preParsed = parsed)
                                 activeChatAnswer = null
                                 latestModelInfo = modelLabel
-                                modelTv.text = latestModelInfo
+                                val isEn = prefs.getAppLanguage() == com.csorca.orcaaitu.ui.locale.AppLanguage.ENGLISH
+                                modelTv.text = formatCompactModelLabel(latestModelInfo, isEn)
 
                                 targetAdviceTv.setOnClickListener(null)
                                 targetAdviceTv.setTextColor(theme.textPrimary)
@@ -3665,9 +3699,9 @@ class FloatingBubbleService : Service() {
         val screenHeight = dm.heightPixels
         val bubbleSize = collapsedBubbleSizePx()
 
-        // Enlarge expanded card: covers comfortable viewing area (~94% width, ~74% height for keyboard clearance)
+        // Enlarge expanded card: covers comfortable viewing area (~94% width, ~80% height for keyboard clearance)
         val cardWidth = (screenWidth * 0.94f).toInt().coerceAtMost(dpToPx(500))
-        val cardHeight = (screenHeight * 0.74f).toInt().coerceAtMost(dpToPx(620))
+        val cardHeight = expandedCardHeightPx(screenHeight)
 
         // Phase 1 (Frame 0): Keep activeBubbleView in root for continuous visual handoff (70ms fade out, 0 gap)
         activeBubbleView?.let { bubble ->
@@ -3929,7 +3963,7 @@ class FloatingBubbleService : Service() {
     ) {
         val dm = resources.displayMetrics
         val w = baseWidth ?: (dm.widthPixels * 0.94f).toInt().coerceAtMost(dpToPx(500))
-        val h = baseHeight ?: (dm.heightPixels * 0.74f).toInt().coerceAtMost(dpToPx(620))
+        val h = baseHeight ?: expandedCardHeightPx(dm.heightPixels)
         shell.sessionsScroll.visibility = View.VISIBLE
         val lp = (shell.cardLayout.layoutParams as? FrameLayout.LayoutParams) ?: FrameLayout.LayoutParams(w, h)
         if (lp.width != w || lp.height != h || lp.gravity != Gravity.CENTER || lp.topMargin != 0 || lp.bottomMargin != 0) {
@@ -3953,7 +3987,7 @@ class FloatingBubbleService : Service() {
         val rootWidth = root.width.takeIf { it > 0 } ?: dm.widthPixels
         val rootHeight = root.height.takeIf { it > 0 } ?: dm.heightPixels
         val baseCardWidth = (dm.widthPixels * 0.94f).toInt().coerceAtMost(dpToPx(500))
-        val baseCardHeight = (dm.heightPixels * 0.74f).toInt().coerceAtMost(dpToPx(620))
+        val baseCardHeight = expandedCardHeightPx(dm.heightPixels)
 
         val insets = lastWindowInsets ?: ViewCompat.getRootWindowInsets(root)
         val sysTop = insets?.getInsets(WindowInsetsCompat.Type.statusBars() or WindowInsetsCompat.Type.displayCutout())?.top ?: 0
@@ -4022,7 +4056,7 @@ class FloatingBubbleService : Service() {
     ) {
         val isEn = UserPreferences.getInstance(this).getAppLanguage() == com.csorca.orcaaitu.ui.locale.AppLanguage.ENGLISH
         renderSessionChips(shell.sessionsLayout, shell.addSessionBtn, root)
-        shell.modelTv.text = if (latestModelInfo.isNotBlank()) latestModelInfo else "Trợ lý AI điều phối thông minh"
+        shell.modelTv.text = formatCompactModelLabel(latestModelInfo, isEn)
 
         val theme = resolveBubbleThemeColors(this)
         ensureSendBtnDrawables(theme)
@@ -4330,6 +4364,21 @@ class FloatingBubbleService : Service() {
         const val EXTRA_SUMMARY_CONTENT = "extra_summary_content"
         const val EXTRA_MODEL_INFO = "extra_model_info"
         const val EXTRA_SESSION_ID = "extra_session_id"
+
+        internal fun formatCompactModelLabel(rawModelInfo: String, isEn: Boolean): String {
+            val trimmed = rawModelInfo.trim()
+            if (trimmed.isNotBlank()) {
+                val afterBullet = if ('•' in trimmed) {
+                    trimmed.substringAfterLast('•').trim()
+                } else {
+                    trimmed
+                }
+                if (afterBullet.isNotBlank()) return afterBullet
+                val beforeBullet = trimmed.substringBefore('•').trim()
+                if (beforeBullet.isNotBlank()) return beforeBullet
+            }
+            return if (isEn) "Smart AI" else "Trợ lý AI"
+        }
 
         fun isPhysicalNetworkOffline(context: Context?, t: Throwable?): Boolean {
             if (context != null) {

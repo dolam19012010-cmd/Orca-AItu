@@ -184,4 +184,22 @@ class FloatingBubbleImeLayoutHelperTest {
         assertEquals(924, spec.bottomMargin)
         assertEquals(1344, spec.height)
     }
+
+    @Test
+    fun resolveBaseCardHeightPx_expandsTo80PercentCappedAtMaxHeight() {
+        assertEquals(1920, FloatingBubbleImeLayoutHelper.resolveBaseCardHeightPx(screenHeightPx = 2400, maxHeightPx = 2040))
+        assertEquals(2040, FloatingBubbleImeLayoutHelper.resolveBaseCardHeightPx(screenHeightPx = 2800, maxHeightPx = 2040))
+        assertEquals(680, FloatingBubbleImeLayoutHelper.EXPANDED_CARD_MAX_HEIGHT_DP)
+    }
+
+    @Test
+    fun formatCompactModelLabel_stripsProviderSourceAndPreservesModelOrSessionFallback() {
+        assertEquals("gemini-3.8-flash", FloatingBubbleService.formatCompactModelLabel("Google Gemini • gemini-3.8-flash", isEn = false))
+        assertEquals("gemini-2.5-pro", FloatingBubbleService.formatCompactModelLabel("Key sẵn • gemini-2.5-pro", isEn = true))
+        assertEquals("gemini-3.1-flash-lite-preview", FloatingBubbleService.formatCompactModelLabel("Managed Proxy • gemini-3.1-flash-lite-preview", isEn = false))
+        assertEquals("⚡ Phiên chính", FloatingBubbleService.formatCompactModelLabel("⚡ Phiên chính", isEn = false))
+        assertEquals("Key sẵn", FloatingBubbleService.formatCompactModelLabel("Key sẵn •   ", isEn = false))
+        assertEquals("Trợ lý AI", FloatingBubbleService.formatCompactModelLabel("   ", isEn = false))
+        assertEquals("Smart AI", FloatingBubbleService.formatCompactModelLabel("", isEn = true))
+    }
 }

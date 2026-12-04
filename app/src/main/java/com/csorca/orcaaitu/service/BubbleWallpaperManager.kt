@@ -60,7 +60,10 @@ class BubbleWallpaperManager(
             try {
                 val dm = appContext.resources.displayMetrics
                 val cardWidth = (dm.widthPixels * 0.94f).toInt().coerceAtMost(dpToPx(500))
-                val cardHeight = (dm.heightPixels * 0.74f).toInt().coerceAtMost(dpToPx(620))
+                val cardHeight = FloatingBubbleImeLayoutHelper.resolveBaseCardHeightPx(
+                    dm.heightPixels,
+                    dpToPx(FloatingBubbleImeLayoutHelper.EXPANDED_CARD_MAX_HEIGHT_DP)
+                )
                 val bmp = loadWallpaperBitmapOptimized(cardWidth, cardHeight)
                 if (targetCardProvider != null) {
                     withContext(Dispatchers.Main) {

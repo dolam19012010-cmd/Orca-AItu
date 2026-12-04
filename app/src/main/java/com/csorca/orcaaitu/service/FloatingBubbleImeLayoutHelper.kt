@@ -8,6 +8,13 @@ package com.csorca.orcaaitu.service
  */
 internal object FloatingBubbleImeLayoutHelper {
 
+    const val EXPANDED_CARD_HEIGHT_RATIO = 0.80f
+    const val EXPANDED_CARD_MAX_HEIGHT_DP = 680
+
+    fun resolveBaseCardHeightPx(screenHeightPx: Int, maxHeightPx: Int): Int {
+        return (screenHeightPx * EXPANDED_CARD_HEIGHT_RATIO).toInt().coerceAtMost(maxHeightPx)
+    }
+
     enum class VerticalPlacement {
         CENTER,
         ABOVE_IME
