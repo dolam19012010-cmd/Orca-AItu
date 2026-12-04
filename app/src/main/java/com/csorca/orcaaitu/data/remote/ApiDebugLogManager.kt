@@ -159,13 +159,13 @@ object ApiDebugLogManager {
             sb.append("Thời gian phản hồi: ${log.durationMs}ms\n")
             sb.append("Endpoint: ${redactSecrets(log.endpoint)}\n")
             if (log.promptPreview.isNotBlank()) {
-                sb.append("Prompt tóm tắt: ${redactSecrets(log.promptPreview.take(160))}...\n")
+                sb.append("Prompt:\n${redactSecrets(log.promptPreview.take(4000))}\n")
             }
             if (!log.errorMessage.isNullOrBlank()) {
                 sb.append("Chi tiết lỗi máy chủ:\n${redactSecrets(log.errorMessage)}\n")
             }
             if (log.rawResponseSnippet.isNotBlank()) {
-                sb.append("Phản hồi thô (Snippet):\n${redactSecrets(log.rawResponseSnippet.take(300))}\n")
+                sb.append("Phản hồi thô:\n${redactSecrets(log.rawResponseSnippet.take(8000))}\n")
             }
             sb.append("\n")
         }

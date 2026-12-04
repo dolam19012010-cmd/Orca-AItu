@@ -110,7 +110,9 @@ object SummaryParser {
     private val NUMBERED_LIST_ITEM_REGEX = Regex("""^\d+\..*""")
 
     private val TASK_LINE_PREFIX_REGEX = Regex("^[\\-•*\\d.]+\\s*")
+    private val TASK_LEADING_EMOJI_REGEX = Regex("^[📌🔴🟡🟢▸▪→✅⏰⚡]+\\s*")
     private val TASK_LINE_CHECKBOX_REGEX = Regex("^\\[[ xX]?\\]\\s*")
+    private val PLACEHOLDER_NORMALIZE_REGEX = Regex("[\\p{P}\\p{S}]")
 
     private val STANDALONE_ADVICE_HEADERS = setOf(
         "lời khuyên:", "lời nhắn:", "lưu ý:", "chú ý:",
@@ -238,6 +240,50 @@ object SummaryParser {
             if (cleaned.isNotBlank()) cleaned else null
         }
         return cleanedLines.joinToString("\n").trim()
+    }
+
+    fun hasPart2Header(rawText: String): Boolean {
+        if (rawText.isBlank()) return false
+        return ScratchpadExtractor.stripReasoning(rawText).lines().any { line ->
+            val trimmed = line.trim()
+            if (trimmed.isBlank()) return@any false
+            val lower = trimmed.lowercase()
+            val isBullet = isBulletLine(trimmed)
+            isPart2OrTaskHeader(lower, isBullet)
+        }
+    }
+
+    private fun isPlaceholderTaskTitle(title: String): Boolean {
+        val norm = title.lowercase()
+            .replace(PLACEHOLDER_NORMALIZE_REGEX, " ")
+            .replace(MULTI_HSPACE_REGEX, " ")
+            .trim()
+        if (norm.isEmpty()) return true
+        if (norm == "không có" || norm == "không" || norm == "none" || norm == "n a" || norm == "trống") {
+            return true
+        }
+        return norm.startsWith("không có nhiệm vụ") ||
+            norm.startsWith("không có việc") ||
+            norm.startsWith("chưa có nhiệm vụ") ||
+            norm.startsWith("chưa có việc") ||
+            norm.startsWith("no tasks") ||
+            norm.startsWith("no new tasks") ||
+            norm.startsWith("no actionable")
+    }
+
+    private fun isStructuredNonBulletTaskLine(trimmed: String): Boolean {
+        if (!trimmed.contains('|')) return false
+        if (trimmed.startsWith("(") && trimmed.endsWith(")")) return false
+        val strippedDivider = trimmed.replace("|", "").replace("-", "").replace(":", "").trim()
+        if (strippedDivider.isEmpty()) return false
+        val lower = trimmed.lowercase()
+        if (lower.startsWith("=== ") || lower.startsWith("### ")) return false
+        val firstCell = trimmed.trim().trim('|').substringBefore('|').trim().lowercase()
+        if (firstCell in setOf("nhiệm vụ", "tên nhiệm vụ", "công việc", "task", "tasks")) return false
+        return lower.contains("nguồn:") || lower.contains("hạn:") || lower.contains("hạn chót:") ||
+            lower.contains("mục tiêu:") || lower.contains("thời gian:") ||
+            lower.contains("source:") || lower.contains("due:") || lower.contains("deadline:") ||
+            lower.contains("target:") || lower.contains("time:")
     }
 
     fun hasStructuredHeaders(rawText: String): Boolean {
@@ -387,7 +433,7 @@ object SummaryParser {
 
             // Section 2, 3, 4: Tasks parsing
             if (currentSection in 2..4) {
-                if (trimmed.startsWith("-") || trimmed.startsWith("•") || trimmed.startsWith("*") || trimmed.startsWith("[") || trimmed.matches(NUMBERED_LIST_ITEM_REGEX)) {
+                if (trimmed.startsWith("-") || trimmed.startsWith("•") || trimmed.startsWith("*") || trimmed.startsWith("[") || trimmed.matches(NUMBERED_LIST_ITEM_REGEX) || isStructuredNonBulletTaskLine(trimmed)) {
                     val taskItem = parseTaskLine(trimmed, when (currentSection) {
                         2 -> TaskStatus.TODO
                         3 -> TaskStatus.DONE
@@ -461,18 +507,18 @@ object SummaryParser {
 
         val refMatch = CHAT_REF_ID_REGEX.find(line)
         val chatRefId = refMatch?.groupValues?.get(1)?.lowercase()
-        val cleanLineWithoutRef = line.replace(CHAT_REF_ID_REGEX, "").trim()
+        val cleanLineWithoutRef = line.replace(CHAT_REF_ID_REGEX, "").trim().trim('|').trim()
 
         // Format expected: [Title] | Nguồn: [Source] | Hạn chót: [Deadline]
         val parts = cleanLineWithoutRef.split("|").map { it.trim() }
         var rawTitle = parts.getOrNull(0) ?: cleanLineWithoutRef
-        // Strip bullet / number prefix: "- ", "* ", "1. ", etc.
+        // Strip leading emoji markers, bullet / number prefix, and markdown checkboxes
+        rawTitle = rawTitle.replace(TASK_LEADING_EMOJI_REGEX, "")
         rawTitle = rawTitle.replace(TASK_LINE_PREFIX_REGEX, "")
-        // Strip markdown checkbox: "[ ] ", "[x] ", "[X] ", etc.
         rawTitle = rawTitle.replace(TASK_LINE_CHECKBOX_REGEX, "")
         rawTitle = rawTitle.trim()
         val title = cleanMarkdown(rawTitle)
-        if (title.isBlank()) return null
+        if (title.isBlank() || isPlaceholderTaskTitle(title)) return null
 
         var source = ""
         var deadline = ""

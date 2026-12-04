@@ -138,7 +138,7 @@ class UniversalAiClient {
                         httpCode = null,
                         isSuccess = false,
                         durationMs = dur,
-                        promptPreview = prompt.take(160),
+                        promptPreview = prompt.take(4000),
                         errorMessage = "Network/Socket Exception: ${e.message}"
                     )
                 )
@@ -159,8 +159,8 @@ class UniversalAiClient {
                         httpCode = code,
                         isSuccess = false,
                         durationMs = dur,
-                        promptPreview = prompt.take(160),
-                        rawResponseSnippet = responseBody.take(400),
+                        promptPreview = prompt.take(4000),
+                        rawResponseSnippet = responseBody.take(8000),
                         errorMessage = lastError
                     )
                 )
@@ -201,8 +201,8 @@ class UniversalAiClient {
                             httpCode = code,
                             isSuccess = true,
                             durationMs = dur,
-                            promptPreview = prompt.take(160),
-                            rawResponseSnippet = rawText.take(400)
+                            promptPreview = prompt.take(4000),
+                            rawResponseSnippet = rawText.take(8000)
                         )
                     )
                     return Result.success(SummaryParser.parse(rawText).rawCleanText)
@@ -318,7 +318,7 @@ class UniversalAiClient {
                         httpCode = null,
                         isSuccess = false,
                         durationMs = dur,
-                        promptPreview = prompt.take(160),
+                        promptPreview = prompt.take(4000),
                         errorMessage = "Network Exception: ${e.message}"
                     )
                 )
@@ -339,8 +339,8 @@ class UniversalAiClient {
                         httpCode = code,
                         isSuccess = false,
                         durationMs = dur,
-                        promptPreview = prompt.take(160),
-                        rawResponseSnippet = responseBody.take(400),
+                        promptPreview = prompt.take(4000),
+                        rawResponseSnippet = responseBody.take(8000),
                         errorMessage = lastError
                     )
                 )
@@ -368,8 +368,8 @@ class UniversalAiClient {
                             httpCode = code,
                             isSuccess = true,
                             durationMs = dur,
-                            promptPreview = prompt.take(160),
-                            rawResponseSnippet = content.take(400)
+                            promptPreview = prompt.take(4000),
+                            rawResponseSnippet = content.take(8000)
                         )
                     )
                     return Result.success(SummaryParser.parse(content).rawCleanText)
@@ -385,8 +385,8 @@ class UniversalAiClient {
                     httpCode = code,
                     isSuccess = false,
                     durationMs = dur,
-                    promptPreview = prompt.take(160),
-                    rawResponseSnippet = responseBody.take(400),
+                    promptPreview = prompt.take(4000),
+                    rawResponseSnippet = responseBody.take(8000),
                     errorMessage = lastError
                 )
             )

@@ -423,7 +423,7 @@ class StreamingAiClient(
                             httpCode = code,
                             isSuccess = false,
                             durationMs = System.currentTimeMillis() - totalStartTime,
-                            promptPreview = prompt.take(160),
+                            promptPreview = prompt.take(4000),
                             errorMessage = "HTTP $code: $errBody"
                         )
                     )
@@ -437,6 +437,7 @@ class StreamingAiClient(
             val body = effectiveResponse.body ?: throw IOException("Empty response body from ${key.provider.displayName}")
             val source = body.source()
             var startedEmitted = false
+            var lastFinishReason: String? = null
 
             while (coroutineContext.isActive && !Thread.currentThread().isInterrupted) {
                 val line = try {
@@ -450,6 +451,15 @@ class StreamingAiClient(
 
                 if (StreamingSseParser.isDone(line)) {
                     break
+                }
+
+                val chunkFinishReason = if (key.provider == AiProviderType.GEMINI) {
+                    StreamingSseParser.parseGeminiFinishReason(line)
+                } else {
+                    StreamingSseParser.parseOpenAiFinishReason(line)
+                }
+                if (chunkFinishReason != null) {
+                    lastFinishReason = chunkFinishReason
                 }
 
                 val parsedPairs = if (key.provider == AiProviderType.GEMINI) {
@@ -505,6 +515,26 @@ class StreamingAiClient(
                 throw IOException("Stream ended prematurely without emitting visible content from ${key.provider.displayName}")
             }
 
+            if (currentLeader == handle.workerId &&
+                (lastFinishReason.equals("MAX_TOKENS", ignoreCase = true) || lastFinishReason.equals("LENGTH", ignoreCase = true))
+            ) {
+                val finalPartial = fullContentAcc.toString()
+                ApiDebugLogManager.log(
+                    ApiDebugLogEntry(
+                        provider = key.provider.displayName,
+                        model = key.modelName,
+                        endpoint = maskedUrl,
+                        httpCode = 200,
+                        isSuccess = false,
+                        durationMs = System.currentTimeMillis() - totalStartTime,
+                        promptPreview = prompt.take(4000),
+                        rawResponseSnippet = ("[finish=$lastFinishReason, thoughtChars=${fullThoughtAcc.length}]\n$finalPartial").take(8000),
+                        errorMessage = "Phản hồi AI bị cắt ngang do giới hạn độ dài ($lastFinishReason)."
+                    )
+                )
+                throw IOException("Phản hồi AI bị cắt ngang do giới hạn độ dài ($lastFinishReason).")
+            }
+
             // Stream completed successfully by the Leader
             if (currentLeader == handle.workerId && !isCompleted.getAndSet(true)) {
                 val totalDuration = System.currentTimeMillis() - totalStartTime
@@ -519,8 +549,8 @@ class StreamingAiClient(
                         httpCode = 200,
                         isSuccess = true,
                         durationMs = totalDuration,
-                        promptPreview = prompt.take(160),
-                        rawResponseSnippet = finalContent.take(200)
+                        promptPreview = prompt.take(4000),
+                        rawResponseSnippet = ("[finish=${lastFinishReason ?: "NONE"}, thoughtChars=${finalThought.length}]\n$finalContent").take(8000)
                     )
                 )
 

@@ -107,8 +107,6 @@ import com.csorca.orcaaitu.data.remote.RateLimitDetector
 import com.csorca.orcaaitu.domain.LiveAiChatHelper
 import com.csorca.orcaaitu.domain.alarm.AlarmCascadeMode
 import com.csorca.orcaaitu.domain.alarm.SystemAlarmHelper
-import com.csorca.orcaaitu.domain.assistant.AssistantPipeline
-import com.csorca.orcaaitu.domain.assistant.AssistantStep
 import com.csorca.orcaaitu.domain.assistant.CommandStripper
 import com.csorca.orcaaitu.domain.filter.ParsedSummary
 import com.csorca.orcaaitu.domain.filter.SummaryParser
@@ -524,18 +522,12 @@ class FloatingBubbleService : Service() {
                             lastKnownSummaryId = latest.id
 
                             val parsedLatest = SummaryParser.parse(latest.summaryContent)
-                            val hasTasks = parsedLatest.totalTaskCount > 0
-
-                            val currentHasTasks = latestSummaryText.isNotBlank() && SummaryParser.parse(latestSummaryText).totalTaskCount > 0
-                            if (hasTasks || !currentHasTasks) {
-                                latestSummaryText = latest.summaryContent
-                                cachedParsedSummary = parsedLatest
-                                activeChatAnswer = null
-                            }
+                            updateSummaryTextAndParseEagerly(latest.summaryContent, preParsed = parsedLatest)
+                            activeChatAnswer = null
                             if (latest.modelInfo.isNotBlank()) {
                                 latestModelInfo = latest.modelInfo
                             }
-                            if (isNewSummary && hasTasks) {
+                            if (isNewSummary) {
                                 taskBoardController.resetDismissedTasks()
                                 UserPreferences.getInstance(this@FloatingBubbleService).setHasUnreadSummary(true)
                                 withContext(Dispatchers.Main) {
@@ -2983,7 +2975,7 @@ class FloatingBubbleService : Service() {
                 hasPendingAiErrorInShell = false
                 activeStreamingJob?.cancel()
 
-                val promptToSend = queryText.ifBlank { if (isEn) "Summarize recent key tasks and messages" else "Tóm tắt các tin nhắn quan trọng gần đây" }
+                val promptToSend = queryText.trim()
                 queryEt.setText("")
                 queryEt.clearFocus()
                 queryEt.isEnabled = false
@@ -3579,17 +3571,15 @@ class FloatingBubbleService : Service() {
                             v.animate().scaleX(1.0f).scaleY(1.0f).setDuration(80L).start()
                             if (!isCallingAi) {
                                 val q = queryEt.text.toString().trim()
-                                if (q.isBlank()) {
-                                    if (isDeferModeInBubble) {
+                                if (isDeferModeInBubble) {
+                                    if (q.isBlank()) {
                                         Toast.makeText(
                                             this@FloatingBubbleService,
                                             if (isEn) "Type or hold Send to speak a note to queue." else "Hãy nhập hoặc giữ nút Gửi để nói lời nhắc đợi ca.",
                                             Toast.LENGTH_SHORT
                                         ).show()
+                                        return@setOnTouchListener true
                                     }
-                                    return@setOnTouchListener true
-                                }
-                                if (isDeferModeInBubble) {
                                     val targetSession = prefs.getSelectedSession()
                                     prefs.enqueueSessionPrompt(targetSession.id, q)
                                     queryEt.setText("")

@@ -187,7 +187,9 @@ class SummaryWorker(
                     context = applicationContext,
                     session = session,
                     userQueryOrInstruction = queuedInstruction,
-                    nominalShiftTag = nominalShiftTag
+                    nominalShiftTag = nominalShiftTag,
+                    thinkingLevelOverride = com.csorca.orcaaitu.data.preferences.AssistantThinkingLevel.DEEP,
+                    forceStream = true
                 )
 
                 if (result.isSuccess) {

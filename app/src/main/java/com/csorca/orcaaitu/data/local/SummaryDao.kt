@@ -53,21 +53,10 @@ interface SummaryDao {
 }
 
 /**
- * Returns the best authoritative summary record for the given session.
- * Prioritizes recent valid summaries with tasks (totalTaskCount > 0),
- * safely falling back to the most recent summary if no tasks are present.
+ * Returns the latest authoritative non-blank summary record for the given session,
+ * preserving 0-task updates so the floating bubble, AI context, and History tab remain synced.
  */
 suspend fun SummaryDao.getBestSummaryForSession(sessionId: String): SummaryHistoryEntity? {
-    val recents = getRecentSummariesForSession(sessionId, limit = 10).filter { it.summaryContent.isNotBlank() }
-    if (recents.size <= 1) return recents.firstOrNull()
-    return recents.firstOrNull { entity ->
-        val content = entity.summaryContent
-        // Fast pre-check matching SummaryParser task bullet markers before full regex parse
-        val mightHaveTask = content.contains('-') ||
-            content.contains('•') ||
-            content.contains('*') ||
-            content.contains('[') ||
-            content.contains('.')
-        mightHaveTask && com.csorca.orcaaitu.domain.filter.SummaryParser.parse(content).totalTaskCount > 0
-    } ?: recents.firstOrNull()
+    return getRecentSummariesForSession(sessionId, limit = 10)
+        .firstOrNull { it.summaryContent.isNotBlank() }
 }

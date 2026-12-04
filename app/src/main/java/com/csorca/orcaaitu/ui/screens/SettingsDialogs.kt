@@ -859,11 +859,42 @@ internal fun ApiDebugConsoleDialog(
                                 if (isExpanded) {
                                     Spacer(modifier = Modifier.height(4.dp))
                                     HorizontalDivider(color = GlassBorderSubtle, thickness = 0.6.dp)
-                                    Text(
-                                        text = "Endpoint: ${log.endpoint}",
-                                        fontSize = 10.sp,
-                                        color = AccentCyan
-                                    )
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            text = "Endpoint: ${log.endpoint}",
+                                            fontSize = 10.sp,
+                                            color = AccentCyan,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        TextButton(
+                                            onClick = {
+                                                val fullDetail = buildString {
+                                                    appendLine("${log.provider} • ${log.model} | HTTP ${log.httpCode ?: "N/A"} | ${log.durationMs}ms")
+                                                    if (!log.errorMessage.isNullOrBlank()) {
+                                                        appendLine("ERROR: ${ApiDebugLogManager.redactSecrets(log.errorMessage)}")
+                                                    }
+                                                    if (log.promptPreview.isNotBlank()) {
+                                                        appendLine("=== PROMPT ===")
+                                                        appendLine(ApiDebugLogManager.redactSecrets(log.promptPreview))
+                                                    }
+                                                    if (log.rawResponseSnippet.isNotBlank()) {
+                                                        appendLine("=== RAW RESPONSE ===")
+                                                        appendLine(ApiDebugLogManager.redactSecrets(log.rawResponseSnippet))
+                                                    }
+                                                }.trim()
+                                                clipboardManager.setText(androidx.compose.ui.text.AnnotatedString(fullDetail))
+                                                Toast.makeText(context, "Đã sao chép log chi tiết!", Toast.LENGTH_SHORT).show()
+                                            },
+                                            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                                            modifier = Modifier.height(26.dp)
+                                        ) {
+                                            Text("Sao chép", fontSize = 10.sp, color = AccentCyan, fontWeight = FontWeight.Bold)
+                                        }
+                                    }
                                     if (log.promptPreview.isNotBlank()) {
                                         Text(
                                             text = "Prompt: ${log.promptPreview}",

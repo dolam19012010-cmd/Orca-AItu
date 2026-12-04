@@ -118,4 +118,65 @@ object StreamingSseParser {
             emptyList()
         }
     }
+
+    /**
+     * Extracts candidates[0].finishReason from a Google Gemini SSE line if present.
+     */
+    fun parseGeminiFinishReason(line: String): String? {
+        val trimmed = line.trim()
+        if (trimmed.isEmpty() || trimmed.startsWith(":") || trimmed.startsWith("event:") || trimmed.startsWith("id:")) {
+            return null
+        }
+        val jsonStr = if (trimmed.startsWith("data:")) trimmed.substring(5).trim() else trimmed
+        if (jsonStr.isEmpty() || jsonStr == "[DONE]") return null
+        return try {
+            val element = JsonParser.parseString(jsonStr)
+            if (!element.isJsonObject) return null
+            val candidates = element.asJsonObject.getAsJsonArray("candidates") ?: return null
+            for (candElem in candidates) {
+                if (!candElem.isJsonObject) continue
+                val fr = candElem.asJsonObject.get("finishReason")?.let {
+                    if (!it.isJsonNull) it.asString.trim() else null
+                }
+                if (!fr.isNullOrEmpty()) return fr.uppercase()
+            }
+            null
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    /**
+     * Extracts choices[0].finish_reason from an OpenAI-compatible SSE line if present (normalized).
+     */
+    fun parseOpenAiFinishReason(line: String): String? {
+        val trimmed = line.trim()
+        if (trimmed.isEmpty() || trimmed.startsWith(":") || trimmed.startsWith("event:") || trimmed.startsWith("id:")) {
+            return null
+        }
+        val jsonStr = if (trimmed.startsWith("data:")) trimmed.substring(5).trim() else trimmed
+        if (jsonStr.isEmpty() || jsonStr == "[DONE]") return null
+        return try {
+            val element = JsonParser.parseString(jsonStr)
+            if (!element.isJsonObject) return null
+            val choices = element.asJsonObject.getAsJsonArray("choices") ?: return null
+            for (choiceElem in choices) {
+                if (!choiceElem.isJsonObject) continue
+                val fr = choiceElem.asJsonObject.get("finish_reason")?.let {
+                    if (!it.isJsonNull) it.asString.trim() else null
+                }
+                if (!fr.isNullOrEmpty()) {
+                    return when (fr.lowercase()) {
+                        "stop" -> "STOP"
+                        "length" -> "MAX_TOKENS"
+                        "content_filter" -> "SAFETY"
+                        else -> fr.uppercase()
+                    }
+                }
+            }
+            null
+        } catch (_: Exception) {
+            null
+        }
+    }
 }

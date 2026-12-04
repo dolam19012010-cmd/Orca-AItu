@@ -290,8 +290,8 @@ class ManagedProxyClient(
                             httpCode = response.code,
                             isSuccess = false,
                             durationMs = dur,
-                            promptPreview = prompt.take(160),
-                            rawResponseSnippet = rawBody.take(400),
+                            promptPreview = prompt.take(4000),
+                            rawResponseSnippet = rawBody.take(8000),
                             errorMessage = proxyErr.message ?: "HTTP ${response.code}"
                         )
                     )
@@ -316,8 +316,8 @@ class ManagedProxyClient(
                         httpCode = response.code,
                         isSuccess = true,
                         durationMs = dur,
-                        promptPreview = prompt.take(160),
-                        rawResponseSnippet = extracted.take(400)
+                        promptPreview = prompt.take(4000),
+                        rawResponseSnippet = extracted.take(8000)
                     )
                 )
                 Result.success(Pair(SummaryParser.parse(extracted).rawCleanText, displayConfig))
@@ -402,8 +402,8 @@ class ManagedProxyClient(
                                     httpCode = response.code,
                                     isSuccess = false,
                                     durationMs = System.currentTimeMillis() - startMs,
-                                    promptPreview = prompt.take(160),
-                                    rawResponseSnippet = errBody.take(400),
+                                    promptPreview = prompt.take(4000),
+                                    rawResponseSnippet = errBody.take(8000),
                                     errorMessage = proxyErr.message ?: "HTTP ${response.code}"
                                 )
                             )
@@ -426,10 +426,16 @@ class ManagedProxyClient(
                         val fullContentAcc = StringBuilder()
                         val fullThoughtAcc = StringBuilder()
                         var startedEmitted = false
+                        var sawDone = false
+                        var lastFinishReason: String? = null
 
                         while (!cancelled.get()) {
                             val line = source.readUtf8Line() ?: break
-                            if (StreamingSseParser.isDone(line)) break
+                            if (StreamingSseParser.isDone(line)) {
+                                sawDone = true
+                                break
+                            }
+                            StreamingSseParser.parseGeminiFinishReason(line)?.let { lastFinishReason = it }
 
                             val parsedPairs = StreamingSseParser.parseGeminiLine(line)
                             if (parsedPairs.isEmpty()) continue
@@ -461,8 +467,48 @@ class ManagedProxyClient(
                         val totalDuration = System.currentTimeMillis() - startMs
                         val finalContent = fullContentAcc.toString()
                         val finalThought = fullThoughtAcc.toString()
+                        val streamMeta = "[finish=${lastFinishReason ?: "NONE"}, done=$sawDone, thoughtChars=${finalThought.length}]\n"
                         if (finalContent.isEmpty()) {
+                            ApiDebugLogManager.log(
+                                ApiDebugLogEntry(
+                                    provider = displayConfig.provider.displayName,
+                                    model = displayConfig.modelName,
+                                    endpoint = maskedEndpoint,
+                                    httpCode = 200,
+                                    isSuccess = false,
+                                    durationMs = totalDuration,
+                                    promptPreview = prompt.take(4000),
+                                    rawResponseSnippet = "$streamMeta(empty content)",
+                                    errorMessage = "Luồng phản hồi từ Key sẵn bị ngắt trước khi nhận đủ nội dung."
+                                )
+                            )
                             send(StreamUiEvent.Error(IOException("Luồng phản hồi từ Key sẵn bị ngắt trước khi nhận đủ nội dung.")))
+                            return@withTimeout
+                        }
+
+                        val isLengthCut = lastFinishReason.equals("MAX_TOKENS", ignoreCase = true) ||
+                            lastFinishReason.equals("LENGTH", ignoreCase = true)
+                        val isAbruptPartialCut = !sawDone && lastFinishReason == null && !SummaryParser.hasPart2Header(finalContent)
+                        if (isLengthCut || isAbruptPartialCut) {
+                            val errMsg = if (isLengthCut) {
+                                "Phản hồi AI bị cắt ngang do chạm giới hạn độ dài ($lastFinishReason). Vui lòng thử lại."
+                            } else {
+                                "Luồng phản hồi bị ngắt giữa chừng trước khi hoàn tất bảng nhiệm vụ. Vui lòng thử lại."
+                            }
+                            ApiDebugLogManager.log(
+                                ApiDebugLogEntry(
+                                    provider = displayConfig.provider.displayName,
+                                    model = displayConfig.modelName,
+                                    endpoint = maskedEndpoint,
+                                    httpCode = 200,
+                                    isSuccess = false,
+                                    durationMs = totalDuration,
+                                    promptPreview = prompt.take(4000),
+                                    rawResponseSnippet = (streamMeta + finalContent).take(8000),
+                                    errorMessage = errMsg
+                                )
+                            )
+                            send(StreamUiEvent.Error(IOException(errMsg)))
                             return@withTimeout
                         }
 
@@ -474,8 +520,8 @@ class ManagedProxyClient(
                                 httpCode = 200,
                                 isSuccess = true,
                                 durationMs = totalDuration,
-                                promptPreview = prompt.take(160),
-                                rawResponseSnippet = finalContent.take(200)
+                                promptPreview = prompt.take(4000),
+                                rawResponseSnippet = (streamMeta + finalContent).take(8000)
                             )
                         )
 

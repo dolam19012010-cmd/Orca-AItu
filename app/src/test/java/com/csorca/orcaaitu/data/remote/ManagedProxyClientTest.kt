@@ -428,4 +428,50 @@ class ManagedProxyClientTest {
         assertFalse(caught?.message.orEmpty().contains("Flow exception transparency"))
         assertTrue(caught?.message.orEmpty().contains("bị ngắt trước khi nhận đủ nội dung"))
     }
+
+    @Test
+    fun streamChat_rejectsMaxTokensAndAbruptPartialCutWithoutPart2_butAcceptsCleanStop() = runBlocking {
+        fun clientWithSse(sseBody: String) = ManagedProxyClient(
+            OkHttpClient.Builder()
+                .addInterceptor(Interceptor { chain ->
+                    Response.Builder()
+                        .request(chain.request())
+                        .protocol(Protocol.HTTP_1_1)
+                        .code(200)
+                        .message("OK")
+                        .addHeader("X-Proxy-Provider", "intern")
+                        .addHeader("X-Proxy-Model", "deepseek-v4.1-flash-1017")
+                        .body(sseBody.toResponseBody("text/event-stream".toMediaType()))
+                        .build()
+                })
+                .build()
+        )
+        val cfg = ProxyExecutionConfig("https://example.workers.dev", "ORCA2026", "client-uuid-123456")
+
+        // 1. MAX_TOKENS must fail so truncated reports aren't persisted
+        val maxTokensSse = """
+            data: {"candidates":[{"content":{"parts":[{"text":"=== PHẦN 1 ===\nChào bạn"}]},"finishReason":"MAX_TOKENS"}]}
+            data: [DONE]
+        """.trimIndent()
+        val maxEvents = clientWithSse(maxTokensSse).streamChat(cfg, "Test", turnId = "t-max", round = "2").toList()
+        val maxErr = maxEvents.filterIsInstance<StreamUiEvent.Error>().singleOrNull()
+        assertNotNull(maxErr)
+        assertTrue(maxErr!!.throwable.message.orEmpty().contains("MAX_TOKENS"))
+        assertTrue(maxEvents.none { it is StreamUiEvent.Complete })
+
+        // 2. Abrupt EOF without finishReason, without [DONE], and missing Part 2 must fail
+        val partialCutSse = """
+            data: {"candidates":[{"content":{"parts":[{"text":"=== PHẦN 1 ===\n1. Đã rõ."}]}}]}
+        """.trimIndent()
+        val partialEvents = clientWithSse(partialCutSse).streamChat(cfg, "Test", turnId = "t-cut", round = "2").toList()
+        assertTrue(partialEvents.any { it is StreamUiEvent.Error })
+        assertTrue(partialEvents.none { it is StreamUiEvent.Complete })
+
+        // 3. Clean finishReason=STOP completes even if [DONE] marker is omitted
+        val cleanStopSse = """
+            data: {"candidates":[{"content":{"parts":[{"text":"=== PHẦN 1 ===\nỔn."}]},"finishReason":"STOP"}]}
+        """.trimIndent()
+        val cleanEvents = clientWithSse(cleanStopSse).streamChat(cfg, "Test", turnId = "t-stop", round = "2").toList()
+        assertEquals("=== PHẦN 1 ===\nỔn.", cleanEvents.filterIsInstance<StreamUiEvent.Complete>().single().fullContent)
+    }
 }

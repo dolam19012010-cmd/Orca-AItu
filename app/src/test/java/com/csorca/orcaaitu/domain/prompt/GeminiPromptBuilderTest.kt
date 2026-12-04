@@ -181,4 +181,38 @@ class GeminiPromptBuilderTest {
         assertTrue("Hội thoại Zalo phải được gắn tag [#z...]", prompt.contains("[#z"))
         assertTrue("Hội thoại phải chứa tên người gửi Sếp Hùng", prompt.contains("💬 Hội thoại: Sếp Hùng [#z"))
     }
+
+    @Test
+    fun testBuildSummaryPromptAlwaysIncludesFixedUserMessageAndRetainRules() {
+        val viEmpty = GeminiPromptBuilder.buildSummaryPrompt(
+            notifications = emptyList(),
+            sessionInstruction = "Ưu tiên việc trường học",
+            userQueryOrInstruction = "",
+            language = com.csorca.orcaaitu.ui.locale.AppLanguage.VIETNAMESE
+        )
+        assertTrue(viEmpty.contains("=== CHỈ THỊ RIÊNG CỦA PHIÊN ==="))
+        assertTrue(viEmpty.contains("Ưu tiên việc trường học"))
+        assertTrue(viEmpty.contains("=== LỜI NHẮN CỦA NGƯỜI DÙNG (NẾU CÓ) ==="))
+        assertTrue(viEmpty.contains("(Không có)"))
+        assertTrue(viEmpty.contains("BẮT BUỘC duy trì ở Phần 2"))
+        assertTrue(viEmpty.contains("TUYỆT ĐỐI KHÔNG tự viết dòng giả"))
+
+        val viWithMsg = GeminiPromptBuilder.buildSummaryPrompt(
+            notifications = emptyList(),
+            userQueryOrInstruction = "Kiểm tra lịch học cuối tuần",
+            language = com.csorca.orcaaitu.ui.locale.AppLanguage.VIETNAMESE
+        )
+        assertTrue(viWithMsg.contains("=== LỜI NHẮN CỦA NGƯỜI DÙNG (NẾU CÓ) ==="))
+        assertTrue(viWithMsg.contains("Kiểm tra lịch học cuối tuần"))
+        assertFalse(viWithMsg.contains("=== LỜI NHẮN CỦA NGƯỜI DÙNG (NẾU CÓ) ===\n(Không có)"))
+
+        val enEmpty = GeminiPromptBuilder.buildSummaryPrompt(
+            notifications = emptyList(),
+            userQueryOrInstruction = "",
+            language = com.csorca.orcaaitu.ui.locale.AppLanguage.ENGLISH
+        )
+        assertTrue(enEmpty.contains("=== USER MESSAGE (IF ANY) ==="))
+        assertTrue(enEmpty.contains("(None)"))
+        assertTrue(enEmpty.contains("MUST retain in Part 2"))
+    }
 }

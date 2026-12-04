@@ -233,4 +233,15 @@ class StreamingSseParserTest {
             assertTrue("OpenAI parser không được crash với input: $input", openAiResult.isEmpty())
         }
     }
+
+    @Test
+    fun finishReasonParsers_extractAndNormalizeGeminiAndOpenAiReasons() {
+        assertEquals("STOP", StreamingSseParser.parseGeminiFinishReason("""data: {"candidates":[{"finishReason":"stop","index":0}]}"""))
+        assertEquals("MAX_TOKENS", StreamingSseParser.parseGeminiFinishReason("""data: {"candidates":[{"finishReason":"MAX_TOKENS"}]}"""))
+        assertEquals(null, StreamingSseParser.parseGeminiFinishReason("data: [DONE]"))
+
+        assertEquals("STOP", StreamingSseParser.parseOpenAiFinishReason("""data: {"choices":[{"finish_reason":"stop"}]}"""))
+        assertEquals("MAX_TOKENS", StreamingSseParser.parseOpenAiFinishReason("""data: {"choices":[{"finish_reason":"length"}]}"""))
+        assertEquals("SAFETY", StreamingSseParser.parseOpenAiFinishReason("""data: {"choices":[{"finish_reason":"content_filter"}]}"""))
+    }
 }

@@ -28,6 +28,7 @@ object GeminiPromptBuilder {
         customFixedContext: String = "",
         persona: PromptPersona = PromptPersona.GENTLE_ASSISTANT,
         userQueryOrInstruction: String = "",
+        sessionInstruction: String = "",
         previousSummary: String = "",
         activeAlarms: List<SmartAlarmEntity> = emptyList(),
         cancelledTasks: List<SmartAlarmEntity> = emptyList(),
@@ -44,6 +45,7 @@ object GeminiPromptBuilder {
                 customFixedContext = customFixedContext,
                 persona = persona,
                 userQueryOrInstruction = userQueryOrInstruction,
+                sessionInstruction = sessionInstruction,
                 previousSummary = previousSummary,
                 activeAlarms = activeAlarms,
                 cancelledTasks = cancelledTasks,
@@ -59,6 +61,7 @@ object GeminiPromptBuilder {
                 customFixedContext = customFixedContext,
                 persona = persona,
                 userQueryOrInstruction = userQueryOrInstruction,
+                sessionInstruction = sessionInstruction,
                 previousSummary = previousSummary,
                 activeAlarms = activeAlarms,
                 cancelledTasks = cancelledTasks,
@@ -76,6 +79,7 @@ object GeminiPromptBuilder {
         customFixedContext: String,
         persona: PromptPersona,
         userQueryOrInstruction: String,
+        sessionInstruction: String,
         previousSummary: String,
         activeAlarms: List<SmartAlarmEntity>,
         cancelledTasks: List<SmartAlarmEntity>,
@@ -170,18 +174,26 @@ object GeminiPromptBuilder {
             contentBuilder.append("- Để tạo ghi chú mới: [CREATE:tiêu đề|nội dung]. Để thêm vào ghi chú: [APPEND:id|nội dung].\n\n")
         }
 
-        // 10. Live User Query
-        if (userQueryOrInstruction.isNotBlank()) {
-            contentBuilder.append("=== YÊU CẦU / CÂU HỎI TRỰC TIẾP TỪ NGƯỜI DÙNG ===\n")
-            contentBuilder.append("💬 \"${userQueryOrInstruction.trim()}\"\n")
-            contentBuilder.append("👉 Hãy trả lời trực tiếp trong phần [${persona.adviceSectionTitle}] và điều phối bảng nhiệm vụ cho phù hợp.\n\n")
+        // 10. Session Instruction + Permanent Fixed User Message Section
+        if (sessionInstruction.isNotBlank()) {
+            contentBuilder.append("=== CHỈ THỊ RIÊNG CỦA PHIÊN ===\n")
+            contentBuilder.append(sessionInstruction.trim())
+            contentBuilder.append("\n\n")
+        }
+        val cleanUserQuery = userQueryOrInstruction.trim()
+        contentBuilder.append("=== LỜI NHẮN CỦA NGƯỜI DÙNG (NẾU CÓ) ===\n")
+        if (cleanUserQuery.isNotEmpty()) {
+            contentBuilder.append("$cleanUserQuery\n")
+            contentBuilder.append("👉 Trả lời trực tiếp trong [${persona.adviceSectionTitle}], đồng thời VẪN giữ và cập nhật đầy đủ bảng nhiệm vụ ở Phần 2.\n\n")
+        } else {
+            contentBuilder.append("(Không có)\n\n")
         }
 
         // 11. Notifications Data
         contentBuilder.append("=== DỮ LIỆU TIN NHẮN (${notifications.size} tin nhắn) ===\n")
 
         if (notifications.isEmpty()) {
-            contentBuilder.append("(Không có tin nhắn mới nào trong ca. Hãy trả lời trực tiếp câu hỏi/yêu cầu của người dùng ở trên).\n")
+            contentBuilder.append("(Không có tin nhắn mới nào trong ca).\n")
         } else {
             val coalesced = MessageCoalescer.coalesce(
                 notifications = notifications,
@@ -210,7 +222,9 @@ object GeminiPromptBuilder {
 
         contentBuilder.append("=== PHẦN 2: BẢNG ĐIỀU PHỐI NHIỆM VỤ ===\n")
         contentBuilder.append("QUY TẮC CÚ PHÁP TỪNG DÒNG NHIỆM VỤ (BẮT BUỘC CHUẨN XÁC ĐỂ HỆ THỐNG PARSE MÁY):\n")
-        contentBuilder.append("• Mỗi nhiệm vụ trên ĐÚNG 1 DÒNG DUY NHẤT theo cú pháp: [Tên nhiệm vụ ngắn gọn] | Nguồn: [Tên người gửi ngắn] [#refId] | Hạn: [Thời gian/Giờ đề xuất]\n")
+        contentBuilder.append("• BẮT BUỘC duy trì ở Phần 2 MỌI nhiệm vụ, lịch học, lịch hẹn còn tồn/chưa hoàn thành từ BÁO CÁO CA TRƯỚC hoặc đã nhắc ở Phần 1 — tuyệt đối không bỏ trống Phần 2 kể cả khi chỉ cập nhật nhẹ hoặc trả lời lời nhắn người dùng.\n")
+        contentBuilder.append("• Nếu nhóm nào thật sự không có đầu việc hợp lệ, để trống dưới tiêu đề nhóm — TUYỆT ĐỐI KHÔNG tự viết dòng giả kiểu '- Không có nhiệm vụ... | Nguồn: Hệ thống'.\n")
+        contentBuilder.append("• Mỗi nhiệm vụ trên ĐÚNG 1 DÒNG DUY NHẤT bắt đầu bằng '- ' theo cú pháp: - [Tên nhiệm vụ ngắn gọn] | Nguồn: [Tên người gửi ngắn] [#refId] | Hạn: [Thời gian/Giờ đề xuất]\n")
         contentBuilder.append("• Nếu nguồn việc xuất phát từ tin nhắn/hội thoại có mã [#refId] (ví dụ [#z4k9m]), BẮT BUỘC gắn kèm mã [#refId] ngay sau tên Người gửi ở trường Nguồn: (ví dụ: Nguồn: Sếp Hùng [#z4k9m]).\n")
         contentBuilder.append("• Nếu nhiệm vụ do người dùng tự yêu cầu trực tiếp hoặc không bắt nguồn từ tin nhắn hội thoại, để trống/không ghi mã [#refId] (ví dụ: Nguồn: Người dùng).\n")
         contentBuilder.append("• TUYỆT ĐỐI KHÔNG dùng dấu sao in đậm (**) trong tên nhiệm vụ.\n")
@@ -236,6 +250,7 @@ object GeminiPromptBuilder {
         customFixedContext: String,
         persona: PromptPersona,
         userQueryOrInstruction: String,
+        sessionInstruction: String,
         previousSummary: String,
         activeAlarms: List<SmartAlarmEntity>,
         cancelledTasks: List<SmartAlarmEntity>,
@@ -329,18 +344,26 @@ object GeminiPromptBuilder {
             contentBuilder.append("- To create a new note: [CREATE:title|content]. To append to a note: [APPEND:id|content].\n\n")
         }
 
-        // 10. Live User Query
-        if (userQueryOrInstruction.isNotBlank()) {
-            contentBuilder.append("=== DIRECT USER REQUEST / INSTRUCTION ===\n")
-            contentBuilder.append("💬 \"${userQueryOrInstruction.trim()}\"\n")
-            contentBuilder.append("👉 Address this directly in [${persona.getAdviceSectionTitle(AppLanguage.ENGLISH)}] and coordinate the task board accordingly.\n\n")
+        // 10. Session Instruction + Permanent Fixed User Message Section
+        if (sessionInstruction.isNotBlank()) {
+            contentBuilder.append("=== SESSION INSTRUCTION ===\n")
+            contentBuilder.append(sessionInstruction.trim())
+            contentBuilder.append("\n\n")
+        }
+        val cleanUserQuery = userQueryOrInstruction.trim()
+        contentBuilder.append("=== USER MESSAGE (IF ANY) ===\n")
+        if (cleanUserQuery.isNotEmpty()) {
+            contentBuilder.append("$cleanUserQuery\n")
+            contentBuilder.append("👉 Address this directly in [${persona.getAdviceSectionTitle(AppLanguage.ENGLISH)}] while STILL keeping and updating the full Part 2 task board.\n\n")
+        } else {
+            contentBuilder.append("(None)\n\n")
         }
 
         // 11. Notifications Data
         contentBuilder.append("=== MESSAGE DATA (${notifications.size} messages) ===\n")
 
         if (notifications.isEmpty()) {
-            contentBuilder.append("(No new messages in this shift. Please answer the user's direct query/request above in English).\n")
+            contentBuilder.append("(No new messages in this shift).\n")
         } else {
             val coalesced = MessageCoalescer.coalesce(
                 notifications = notifications,
@@ -371,7 +394,9 @@ object GeminiPromptBuilder {
 
         contentBuilder.append("=== PART 2: TASK DISPATCH BOARD ===\n")
         contentBuilder.append("LINE-BY-LINE SYNTAX RULES (CRITICAL FOR PARSER COMPATIBILITY):\n")
-        contentBuilder.append("• Each task MUST be on EXACTLY ONE SINGLE LINE using syntax: [Concise task title] | Source: [Sender name] [#refId] | Due: [Proposed time/date]\n")
+        contentBuilder.append("• You MUST retain in Part 2 EVERY unfinished/non-overdue task, class, or event from PREVIOUS SHIFT REPORT or mentioned in Part 1 — never leave Part 2 empty just because there is a user message or casual reply.\n")
+        contentBuilder.append("• If a section genuinely has zero valid tasks, leave it empty under its heading — NEVER emit placeholder lines like '- No tasks | Source: System'.\n")
+        contentBuilder.append("• Each task MUST be on EXACTLY ONE SINGLE LINE starting with '- ' using syntax: - [Concise task title] | Source: [Sender name] [#refId] | Due: [Proposed time/date]\n")
         contentBuilder.append("• If the task originates from a chat conversation with a [#refId] tag (e.g. [#z4k9m]), you MUST append [#refId] directly after the sender name in the Source field (e.g., Source: Boss [#z4k9m]).\n")
         contentBuilder.append("• If the task was requested directly by the user or has no chat origin, omit the [#refId] tag (e.g., Source: User).\n")
         contentBuilder.append("• NEVER use bold markdown (**) within the task title.\n")

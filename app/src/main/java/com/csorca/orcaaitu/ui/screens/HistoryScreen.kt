@@ -419,17 +419,15 @@ fun HistoryScreen(
                                             runState = inAppRunState,
                                             isEn = isEn,
                                             onRetry = {
-                                                val retryPrompt = inAppRunState.prompt.trim()
-                                                if (retryPrompt.isNotBlank()) {
-                                                    val targetSession = sessions.find { it.id == selectedSessionId }
-                                                        ?: preferences.getSelectedSession()
-                                                    LiveAiChatHelper.startInAppSessionRun(
-                                                        context = context.applicationContext,
-                                                        session = targetSession,
-                                                        query = retryPrompt,
-                                                        isEnglish = isEn
-                                                    )
-                                                }
+                                                val targetSession = sessions.find { it.id == inAppRunState.sessionId }
+                                                    ?: sessions.find { it.id == selectedSessionId }
+                                                    ?: preferences.getSelectedSession()
+                                                LiveAiChatHelper.startInAppSessionRun(
+                                                    context = context.applicationContext,
+                                                    session = targetSession,
+                                                    query = inAppRunState.rawQuery,
+                                                    isEnglish = isEn
+                                                )
                                             },
                                             onDismissError = { LiveAiChatHelper.dismissInAppError() },
                                             onOpenSettings = onOpenApiKeySettings?.let { openSettings ->
@@ -505,26 +503,24 @@ fun HistoryScreen(
                     nextShiftLabel = nextShiftLabel,
                     onSubmitQuery = { query ->
                         val cleanQuery = query?.trim().orEmpty()
-                        if (cleanQuery.isNotBlank()) {
-                            selectedTab = 0
-                            headerOffsetPx = 0f
-                            val targetSession = sessions.find { it.id == selectedSessionId }
-                                ?: preferences.getSelectedSession()
-                            val started = LiveAiChatHelper.startInAppSessionRun(
-                                context = context.applicationContext,
-                                session = targetSession,
-                                query = cleanQuery,
-                                isEnglish = isEn
-                            )
-                            if (started) {
-                                scope.launch { summaryListState.animateScrollToItem(0) }
-                            } else {
-                                Toast.makeText(
-                                    context,
-                                    if (isEn) "AI is already summarizing, tap Stop first." else "AI đang chạy xử lý, hãy bấm Dừng nếu muốn hủy.",
-                                    Toast.LENGTH_SHORT
-                                ).show()
-                            }
+                        selectedTab = 0
+                        headerOffsetPx = 0f
+                        val targetSession = sessions.find { it.id == selectedSessionId }
+                            ?: preferences.getSelectedSession()
+                        val started = LiveAiChatHelper.startInAppSessionRun(
+                            context = context.applicationContext,
+                            session = targetSession,
+                            query = cleanQuery,
+                            isEnglish = isEn
+                        )
+                        if (started) {
+                            scope.launch { summaryListState.animateScrollToItem(0) }
+                        } else {
+                            Toast.makeText(
+                                context,
+                                if (isEn) "AI is already summarizing, tap Stop first." else "AI đang chạy xử lý, hãy bấm Dừng nếu muốn hủy.",
+                                Toast.LENGTH_SHORT
+                            ).show()
                         }
                     },
                     onStopRun = { LiveAiChatHelper.cancelInAppSessionRun() }
@@ -995,10 +991,7 @@ private fun HistoryAiPromptCard(
             ).show()
         } else {
             promptInput = ""
-            val queryToSend = trimmed.ifBlank {
-                if (currentIsEn) "Summarize recent key tasks and messages" else "Tóm tắt các tin nhắn quan trọng gần đây"
-            }
-            currentOnSubmitQuery(queryToSend)
+            currentOnSubmitQuery(trimmed)
         }
     }
 
@@ -1342,9 +1335,7 @@ private fun HistoryAiPromptCard(
                     keyboardActions = KeyboardActions(
                         onSend = {
                             if (isRunning) return@KeyboardActions
-                            if (promptInput.isNotBlank()) {
-                                handleSubmitOrQueue()
-                            }
+                            handleSubmitOrQueue()
                         }
                     )
                 )

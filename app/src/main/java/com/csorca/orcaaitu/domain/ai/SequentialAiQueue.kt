@@ -2,6 +2,7 @@ package com.csorca.orcaaitu.domain.ai
 
 import android.content.Context
 import android.util.Log
+import com.csorca.orcaaitu.data.preferences.AssistantThinkingLevel
 import com.csorca.orcaaitu.data.preferences.SummarySessionConfig
 import com.csorca.orcaaitu.data.preferences.UserPreferences
 import com.csorca.orcaaitu.data.remote.ApiKeyConfig
@@ -46,7 +47,9 @@ object SequentialAiQueue {
         onStatusUpdate: ((String) -> Unit)? = null,
         proxyConfig: ProxyExecutionConfig? = null,
         proxyRoundContext: ProxyRoundContext? = null,
-        onThinkingHeartbeat: (() -> Unit)? = null
+        onThinkingHeartbeat: (() -> Unit)? = null,
+        thinkingLevelOverride: AssistantThinkingLevel? = null,
+        forceStream: Boolean = false
     ): Result<Pair<String, ApiKeyConfig>> {
         val userPrefs = UserPreferences.getInstance(context)
         val effectiveProxyConfig = proxyConfig ?: if (userPrefs.isManagedCodeMode()) userPrefs.getProxyExecutionConfig() else null
@@ -72,63 +75,84 @@ object SequentialAiQueue {
             Log.i(TAG, "[AI Queue Running] Session: '${session.name}' acquired execution lock. ProxyMode=${effectiveProxyConfig != null}, Resolved keys: ${resolvedKeys.size}")
             try {
                 if (effectiveProxyConfig != null) {
-                    val (turnId, round) = proxyRoundContext?.resolveRound2Args()
-                        ?: (java.util.UUID.randomUUID().toString() to "direct")
-                    val thinkingLevel = userPrefs.getAssistantThinkingLevel()
-                    if (onTokenDelta != null) {
-                        val rawContentAcc = StringBuilder()
-                        var usedKeyConfig: ApiKeyConfig? = null
-                        var completedFullContent = ""
-                        var hasNotifiedStarted = false
-                        var hasNotifiedThinking = false
+                    val thinkingLevel = thinkingLevelOverride ?: userPrefs.getAssistantThinkingLevel()
+                    if (onTokenDelta != null || forceStream) {
+                        var lastStreamErr: Throwable? = null
+                        for (attempt in 0..1) {
+                            val (turnId, round) = if (attempt == 0) {
+                                proxyRoundContext?.resolveRound2Args()
+                                    ?: (java.util.UUID.randomUUID().toString() to "direct")
+                            } else {
+                                onStatusUpdate?.invoke("🔄 Luồng phản hồi chưa hoàn tất, đang tự thử lại...")
+                                java.util.UUID.randomUUID().toString() to "direct"
+                            }
+                            val rawContentAcc = StringBuilder()
+                            var usedKeyConfig: ApiKeyConfig? = null
+                            var completedFullContent = ""
+                            var hasNotifiedStarted = false
+                            var hasNotifiedThinking = false
 
-                        proxyClient.streamChat(
-                            config = effectiveProxyConfig,
-                            prompt = prompt,
-                            thinkingLevel = thinkingLevel,
-                            turnId = turnId,
-                            round = round
-                        ).collect { event ->
-                            when (event) {
-                                is StreamUiEvent.Started -> {
-                                    onThinkingHeartbeat?.invoke()
-                                    if (!hasNotifiedStarted && !hasNotifiedThinking && rawContentAcc.isEmpty()) {
-                                        hasNotifiedStarted = true
-                                        onStatusUpdate?.invoke("🤖 Đang kết nối kênh AI...")
+                            try {
+                                proxyClient.streamChat(
+                                    config = effectiveProxyConfig,
+                                    prompt = prompt,
+                                    thinkingLevel = thinkingLevel,
+                                    turnId = turnId,
+                                    round = round
+                                ).collect { event ->
+                                    when (event) {
+                                        is StreamUiEvent.Started -> {
+                                            onThinkingHeartbeat?.invoke()
+                                            if (!hasNotifiedStarted && !hasNotifiedThinking && rawContentAcc.isEmpty()) {
+                                                hasNotifiedStarted = true
+                                                onStatusUpdate?.invoke("🤖 Đang kết nối kênh AI...")
+                                            }
+                                        }
+                                        is StreamUiEvent.ThoughtDelta -> {
+                                            onThinkingHeartbeat?.invoke()
+                                            if (!hasNotifiedThinking && rawContentAcc.isEmpty()) {
+                                                hasNotifiedThinking = true
+                                                onStatusUpdate?.invoke("🧠 AI đang suy nghĩ...")
+                                            }
+                                        }
+                                        is StreamUiEvent.ContentDelta -> {
+                                            rawContentAcc.append(event.text)
+                                            onTokenDelta?.invoke(event.text)
+                                        }
+                                        is StreamUiEvent.Complete -> {
+                                            usedKeyConfig = event.usedKey
+                                            completedFullContent = event.fullContent
+                                        }
+                                        is StreamUiEvent.Error -> throw event.throwable
+                                        else -> {}
                                     }
                                 }
-                                is StreamUiEvent.ThoughtDelta -> {
-                                    onThinkingHeartbeat?.invoke()
-                                    if (!hasNotifiedThinking && rawContentAcc.isEmpty()) {
-                                        hasNotifiedThinking = true
-                                        onStatusUpdate?.invoke("🧠 AI đang suy nghĩ...")
-                                    }
+
+                                val finalOutput = completedFullContent.ifBlank { rawContentAcc.toString() }
+                                if (finalOutput.isBlank()) {
+                                    throw java.io.IOException("AI trả về nội dung rỗng")
                                 }
-                                is StreamUiEvent.ContentDelta -> {
-                                    rawContentAcc.append(event.text)
-                                    onTokenDelta(event.text)
-                                }
-                                is StreamUiEvent.Complete -> {
-                                    usedKeyConfig = event.usedKey
-                                    completedFullContent = event.fullContent
-                                }
-                                is StreamUiEvent.Error -> throw event.throwable
-                                else -> {}
+                                val finalUsedKey = usedKeyConfig ?: ApiKeyConfig(
+                                    provider = com.csorca.orcaaitu.data.remote.AiProviderType.OPENROUTER,
+                                    rawKey = "managed-code-proxy",
+                                    modelName = "cloud-proxy",
+                                    endpointUrl = ManagedProxyClient.DEFAULT_PROXY_BASE_URL
+                                )
+                                return@withLock Result.success(Pair(finalOutput, finalUsedKey))
+                            } catch (e: CancellationException) {
+                                throw e
+                            } catch (e: ProxyServiceException) {
+                                return@withLock Result.failure(e)
+                            } catch (t: Throwable) {
+                                lastStreamErr = t
+                                Log.w(TAG, "[AI Queue Proxy Stream attempt ${attempt + 1} failed]: ${t.message}")
+                                if (attempt == 1) break
                             }
                         }
-
-                        val finalOutput = completedFullContent.ifBlank { rawContentAcc.toString() }
-                        if (finalOutput.isBlank()) {
-                            throw java.io.IOException("AI trả về nội dung rỗng")
-                        }
-                        val finalUsedKey = usedKeyConfig ?: ApiKeyConfig(
-                            provider = com.csorca.orcaaitu.data.remote.AiProviderType.OPENROUTER,
-                            rawKey = "managed-code-proxy",
-                            modelName = "cloud-proxy",
-                            endpointUrl = ManagedProxyClient.DEFAULT_PROXY_BASE_URL
-                        )
-                        return@withLock Result.success(Pair(finalOutput, finalUsedKey))
+                        return@withLock Result.failure(lastStreamErr ?: java.io.IOException("Lỗi luồng Cloud Proxy"))
                     } else {
+                        val (turnId, round) = proxyRoundContext?.resolveRound2Args()
+                            ?: (java.util.UUID.randomUUID().toString() to "direct")
                         return@withLock proxyClient.executeNonStream(
                             config = effectiveProxyConfig,
                             prompt = prompt,
@@ -139,9 +163,9 @@ object SequentialAiQueue {
                     }
                 }
 
-                if (onTokenDelta != null) {
+                if (onTokenDelta != null || forceStream) {
                     val streamingClient = StreamingAiClient()
-                    val thinkingLevel = userPrefs.getAssistantThinkingLevel()
+                    val thinkingLevel = thinkingLevelOverride ?: userPrefs.getAssistantThinkingLevel()
                     val rawContentAcc = StringBuilder()
                     var usedKeyConfig: ApiKeyConfig? = null
                     var completedFullContent = ""
@@ -172,7 +196,7 @@ object SequentialAiQueue {
                                 }
                                 is StreamUiEvent.ContentDelta -> {
                                     rawContentAcc.append(event.text)
-                                    onTokenDelta(event.text)
+                                    onTokenDelta?.invoke(event.text)
                                 }
                                 is StreamUiEvent.Complete -> {
                                     usedKeyConfig = event.usedKey

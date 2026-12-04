@@ -454,4 +454,39 @@ class SummaryParserTest {
             )
         )
     }
+
+    @Test
+    fun testParseFiltersPlaceholderLinesAndHandlesStructuredTableOrNoBulletLines() {
+        val aiOutput = """
+            === PHẦN 1: LỜI NHẮN NHẸ NHÀNG ===
+            Mọi thứ đều ổn.
+
+            === PHẦN 2: BẢNG ĐIỀU PHỐI NHIỆM VỤ ===
+            ### 🔴 NHIỆM VỤ PHẢI LÀM (TO-DO)
+            - Không có nhiệm vụ mới cần làm ngay | Nguồn: Hệ thống | Hạn: Không
+            📌 Nhắc Công Sơn nộp bài IELTS | Nguồn: Cô Sam [#z7g8h] | Hạn: Hôm nay
+
+            ### 🟡 KẾ HOẠCH DỰ KIẾN (PLANNED)
+            | Nhiệm vụ | Nguồn | Hạn |
+            |---|---|---|
+            | Học thêm Toán | Nguồn: Lịch học [#z3c4d] | Mục tiêu: Chiều Thứ 7 |
+            (Gợi ý định dạng nếu thiếu thông tin)
+        """.trimIndent()
+
+        val parsed = SummaryParser.parse(aiOutput)
+        assertTrue(SummaryParser.hasPart2Header(aiOutput))
+        assertFalse(SummaryParser.hasPart2Header("Chỉ có Phần 1 thôi."))
+
+        assertEquals(1, parsed.tasksToDo.size)
+        assertEquals("Nhắc Công Sơn nộp bài IELTS", parsed.tasksToDo[0].title)
+        assertEquals("Cô Sam", parsed.tasksToDo[0].source)
+        assertEquals("Hôm nay", parsed.tasksToDo[0].deadline)
+        assertEquals("z7g8h", parsed.tasksToDo[0].chatRefId)
+
+        assertEquals(1, parsed.tasksPlanned.size)
+        assertEquals("Học thêm Toán", parsed.tasksPlanned[0].title)
+        assertEquals("Lịch học", parsed.tasksPlanned[0].source)
+        assertEquals("Chiều Thứ 7", parsed.tasksPlanned[0].deadline)
+        assertEquals("z3c4d", parsed.tasksPlanned[0].chatRefId)
+    }
 }

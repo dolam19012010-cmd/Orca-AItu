@@ -72,7 +72,8 @@ data class InAppSessionRunState(
     val prompt: String = "",
     val statusText: String = "",
     val livePreview: String = "",
-    val errorMessage: String? = null
+    val errorMessage: String? = null,
+    val rawQuery: String = ""
 )
 
 object LiveAiChatHelper {
@@ -136,7 +137,6 @@ object LiveAiChatHelper {
         isEnglish: Boolean = false
     ): Boolean {
         val trimmed = query.trim()
-        if (trimmed.isBlank()) return false
         val appContext = context.applicationContext
 
         synchronized(inAppRunLock) {
@@ -168,8 +168,9 @@ object LiveAiChatHelper {
                 isRunning = true,
                 sessionId = session.id,
                 sessionName = session.name,
-                prompt = trimmed,
-                statusText = if (isEnglish) "Analyzing '${session.name}'..." else "🔍 Đang phân tích phiên '${session.name}'..."
+                prompt = trimmed.ifBlank { if (isEnglish) "Session summary" else "Tóm tắt phiên" },
+                statusText = if (isEnglish) "Analyzing '${session.name}'..." else "🔍 Đang phân tích phiên '${session.name}'...",
+                rawQuery = trimmed
             )
 
             activeInAppWatchdogJob = inAppScope.launch {
@@ -380,7 +381,9 @@ object LiveAiChatHelper {
         onTokenDelta: ((String) -> Unit)? = null,
         nominalShiftTag: String? = null,
         onStatusUpdate: ((String) -> Unit)? = null,
-        onThinkingHeartbeat: (() -> Unit)? = null
+        onThinkingHeartbeat: (() -> Unit)? = null,
+        thinkingLevelOverride: com.csorca.orcaaitu.data.preferences.AssistantThinkingLevel? = null,
+        forceStream: Boolean = false
     ): Result<SessionSummaryResult> = withContext(Dispatchers.IO) {
         val db = AppDatabase.getDatabase(context)
         val prefs = UserPreferences.getInstance(context)
@@ -432,15 +435,17 @@ object LiveAiChatHelper {
         }
         val activeAlarms = if (prefs.isContextualMemoryRollupEnabled() || prefs.isLongTermTasksContextEnabled()) db.smartAlarmDao().getActiveAlarms() else emptyList()
 
-        // Prepare effective instruction
+        // Prepare separate session instruction and user message (no fake filler in Round 2 prompt)
+        val cleanUserMessage = userQueryOrInstruction?.trim().orEmpty()
+        val cleanSessionInstruction = session.customInstruction.trim()
         val instructionParts = mutableListOf<String>()
-        if (session.customInstruction.isNotBlank()) {
-            instructionParts.add("【CHỈ THỊ RIÊNG CỦA PHIÊN '${session.name}'】:\n${session.customInstruction.trim()}")
+        if (cleanSessionInstruction.isNotEmpty()) {
+            instructionParts.add("【CHỈ THỊ RIÊNG CỦA PHIÊN '${session.name}'】:\n$cleanSessionInstruction")
         }
-        if (!userQueryOrInstruction.isNullOrBlank()) {
-            instructionParts.add(userQueryOrInstruction.trim())
+        if (cleanUserMessage.isNotEmpty()) {
+            instructionParts.add(cleanUserMessage)
         }
-        val effectiveInstruction = if (instructionParts.isNotEmpty()) {
+        val routerInstruction = if (instructionParts.isNotEmpty()) {
             instructionParts.joinToString("\n\n")
         } else {
             "Tóm tắt các tin nhắn quan trọng gần đây trong phiên '${session.name}'"
@@ -451,7 +456,7 @@ object LiveAiChatHelper {
         // =========================================================================
         onStatusUpdate?.invoke("🔍 Đang phân tích bối cảnh phiên '${session.name}'...")
         val packer = ContextPacker(noteRepo, notifDao)
-        val packagedContext = packer.pack(effectiveInstruction, preloadedNotifications = sessionNotifications)
+        val packagedContext = packer.pack(routerInstruction, preloadedNotifications = sessionNotifications)
 
         // =========================================================================
         // Round 1: Round1Router
@@ -459,7 +464,7 @@ object LiveAiChatHelper {
         val router = Round1Router(universalClient)
         val routerDecision = try {
             router.routeWithProxy(
-                userPrompt = effectiveInstruction,
+                userPrompt = routerInstruction,
                 packagedContext = packagedContext,
                 keyPool = resolvedKeys,
                 proxyConfig = proxyConfig,
@@ -556,7 +561,8 @@ object LiveAiChatHelper {
             notifications = filteredSessionNotifications,
             customFixedContext = fixedContext,
             persona = persona,
-            userQueryOrInstruction = effectiveInstruction,
+            sessionInstruction = cleanSessionInstruction,
+            userQueryOrInstruction = cleanUserMessage,
             previousSummary = previousSummary,
             activeAlarms = activeAlarms,
             cancelledTasks = cancelledTasks,
@@ -580,7 +586,9 @@ object LiveAiChatHelper {
             onStatusUpdate = onStatusUpdate,
             proxyConfig = proxyConfig,
             proxyRoundContext = proxyRoundContext,
-            onThinkingHeartbeat = onThinkingHeartbeat
+            onThinkingHeartbeat = onThinkingHeartbeat,
+            thinkingLevelOverride = thinkingLevelOverride,
+            forceStream = forceStream
         )
 
         if (result.isSuccess) {
