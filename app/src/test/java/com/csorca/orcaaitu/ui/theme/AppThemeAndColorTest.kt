@@ -131,4 +131,39 @@ class AppThemeAndColorTest {
         assertEquals(0, (avg ushr 8) and 0xFF)
         assertEquals(127, avg and 0xFF)
     }
+
+    @Test
+    fun `resolveCollapsedOrbStyle applies S3 for swiss paper, K1 for sakura, and keeps default orb for obsidian and custom wallpaper`() {
+        val obsidianOrb = resolveBubbleThemeColors(AppThemePreset.OBSIDIAN, useCustomWallpaper = false).collapsedOrb
+        assertEquals(listOf(0xFF27272A.toInt(), 0xFF09090B.toInt()), obsidianOrb.gradientColors)
+        assertEquals(0xFFFFFFFF.toInt(), obsidianOrb.borderColor)
+        assertEquals(null, obsidianOrb.logoTintColor)
+        assertFalse(obsidianOrb.hasSpecularArc)
+        assertFalse(obsidianOrb.radialCenterOffset)
+
+        val swissS3 = resolveBubbleThemeColors(AppThemePreset.SWISS_PAPER, useCustomWallpaper = false).collapsedOrb
+        assertEquals(listOf(0xFFFFFFFF.toInt(), 0xFFF4F4F5.toInt(), 0xFFE4E4E7.toInt()), swissS3.gradientColors)
+        assertEquals(0xFF18181B.toInt(), swissS3.borderColor)
+        assertEquals(0xFF09090B.toInt(), swissS3.logoTintColor)
+        assertTrue(swissS3.hasSpecularArc)
+        assertTrue(swissS3.radialCenterOffset)
+
+        val sakuraK1 = resolveBubbleThemeColors(AppThemePreset.SAKURA_BLUSH, useCustomWallpaper = false).collapsedOrb
+        assertEquals(listOf(0xFFFFFFFF.toInt(), 0xFFFDF2F8.toInt(), 0xFFFCE7F3.toInt()), sakuraK1.gradientColors)
+        assertEquals(0xFFEC4899.toInt(), sakuraK1.borderColor)
+        assertEquals(0xFF9D174D.toInt(), sakuraK1.logoTintColor)
+        assertTrue(sakuraK1.hasSpecularArc)
+        assertTrue(sakuraK1.radialCenterOffset)
+
+        val pixelOrb = resolveBubbleThemeColors(AppThemePreset.PIXEL_NATURE, useCustomWallpaper = false).collapsedOrb
+        assertEquals(listOf(0xFF38BDF8.toInt(), 0xFF0284C7.toInt()), pixelOrb.gradientColors)
+        assertEquals(null, pixelOrb.logoTintColor)
+        assertFalse(pixelOrb.hasSpecularArc)
+
+        // Custom Liquid Glass wallpaper keeps the default black-white orb regardless of underlying preset
+        AppThemePreset.entries.forEach { preset ->
+            val customOrb = resolveBubbleThemeColors(preset, useCustomWallpaper = true).collapsedOrb
+            assertEquals("Custom wallpaper on $preset should keep default orb", obsidianOrb, customOrb)
+        }
+    }
 }

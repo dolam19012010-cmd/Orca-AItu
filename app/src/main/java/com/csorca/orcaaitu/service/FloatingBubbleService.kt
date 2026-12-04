@@ -14,6 +14,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
+import android.content.res.ColorStateList
 import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -26,6 +27,7 @@ import android.graphics.Matrix
 import android.graphics.Outline
 import android.graphics.Paint
 import android.graphics.PixelFormat
+import android.graphics.PorterDuff
 import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.Shader
@@ -1104,7 +1106,8 @@ class FloatingBubbleService : Service() {
             } catch (e: Exception) {}
         }
 
-        val isPixelNatureOrb = resolveBubbleThemeColors(this).isPixelNature
+        val orbStyle = resolveBubbleThemeColors(this).collapsedOrb
+        val borderStrokePx = kotlin.math.round(dpToPxFloat(orbStyle.borderWidthDp)).toInt().coerceAtLeast(1)
         // Bubble Container: 44dp compact circle
         val bubble = FrameLayout(this).apply {
             alpha = currentAlpha
@@ -1115,22 +1118,45 @@ class FloatingBubbleService : Service() {
             }
             background = GradientDrawable().apply {
                 shape = GradientDrawable.OVAL
-                colors = if (isPixelNatureOrb) {
-                    intArrayOf(Color.parseColor("#38BDF8"), Color.parseColor("#0284C7"))
-                } else {
-                    intArrayOf(Color.parseColor("#27272A"), Color.parseColor("#09090B"))
-                }
+                colors = orbStyle.gradientColors.toIntArray()
                 gradientType = GradientDrawable.RADIAL_GRADIENT
-                gradientRadius = bubbleSize.toFloat()
-                setStroke(dpToPx(1), Color.parseColor("#FFFFFF"))
+                if (orbStyle.radialCenterOffset) {
+                    setGradientCenter(0.35f, 0.32f)
+                    gradientRadius = bubbleSize * 0.60f
+                } else {
+                    gradientRadius = bubbleSize.toFloat()
+                }
+                setStroke(borderStrokePx, orbStyle.borderColor)
             }
             elevation = dpToPx(6).toFloat()
         }
         activeBubbleView = bubble
 
+        if (orbStyle.hasSpecularArc) {
+            val specularHighlight = View(this).apply {
+                layoutParams = FrameLayout.LayoutParams(
+                    FrameLayout.LayoutParams.MATCH_PARENT,
+                    FrameLayout.LayoutParams.MATCH_PARENT
+                )
+                isClickable = false
+                isFocusable = false
+                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+                background = OrbSpecularHighlightDrawable(
+                    strokePx = dpToPxFloat(1.4f),
+                    insetPx = borderStrokePx + dpToPxFloat(1.5f)
+                )
+            }
+            bubble.addView(specularHighlight)
+        }
+
         // Inner Icon (28dp) - Sleek Vector AItu Logo (keeps brand mark across all themes)
         val icon = ImageView(this).apply {
             setImageResource(R.drawable.ic_aitu_logo)
+            orbStyle.logoTintColor?.let { tintColor ->
+                drawable?.mutate()
+                imageTintList = ColorStateList.valueOf(tintColor)
+                imageTintMode = PorterDuff.Mode.SRC_IN
+            }
             val iconSize = dpToPx(28)
             layoutParams = FrameLayout.LayoutParams(iconSize, iconSize).apply {
                 gravity = Gravity.CENTER
@@ -4145,6 +4171,14 @@ class FloatingBubbleService : Service() {
         ).toInt()
     }
 
+    private fun dpToPxFloat(dp: Float): Float {
+        return TypedValue.applyDimension(
+            TypedValue.COMPLEX_UNIT_DIP,
+            dp,
+            resources.displayMetrics
+        )
+    }
+
     /**
      * Reads clipboard directly for TYPE_APPLICATION_OVERLAY EditText fields, where Android
      * often suppresses the native Activity-bound floating Paste popup toolbar or throws BadTokenException
@@ -4493,5 +4527,47 @@ class FloatingBubbleService : Service() {
             val intent = Intent(context, FloatingBubbleService::class.java)
             context.stopService(intent)
         }
+    }
+
+    /** Draws a subtle top-left porcelain specular highlight arc inside the 44dp collapsed orb. */
+    private class OrbSpecularHighlightDrawable(
+        strokePx: Float,
+        private val insetPx: Float
+    ) : Drawable() {
+        private val arcPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeCap = Paint.Cap.ROUND
+            strokeWidth = strokePx
+            color = 0xEBFFFFFF.toInt()
+        }
+        private val arcBounds = RectF()
+
+        override fun onBoundsChange(bounds: Rect) {
+            super.onBoundsChange(bounds)
+            arcBounds.set(
+                bounds.left + insetPx,
+                bounds.top + insetPx,
+                bounds.right - insetPx,
+                bounds.bottom - insetPx
+            )
+        }
+
+        override fun draw(canvas: Canvas) {
+            if (arcBounds.width() <= 0f || arcBounds.height() <= 0f) return
+            canvas.drawArc(arcBounds, 195f, 68f, false, arcPaint)
+        }
+
+        override fun setAlpha(alpha: Int) {
+            arcPaint.alpha = (alpha * 235) / 255
+            invalidateSelf()
+        }
+
+        override fun setColorFilter(colorFilter: ColorFilter?) {
+            arcPaint.colorFilter = colorFilter
+            invalidateSelf()
+        }
+
+        @Suppress("OVERRIDE_DEPRECATION")
+        override fun getOpacity(): Int = PixelFormat.TRANSLUCENT
     }
 }

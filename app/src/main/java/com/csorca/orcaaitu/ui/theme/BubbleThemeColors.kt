@@ -18,11 +18,72 @@ private fun withAlphaInt(color: Color, alphaFactor: Float): Int {
 }
 
 @Immutable
+data class CollapsedOrbStyle(
+    val gradientColors: List<Int>,
+    val borderColor: Int,
+    val borderWidthDp: Float,
+    val logoTintColor: Int? = null,
+    val hasSpecularArc: Boolean = false,
+    val radialCenterOffset: Boolean = false
+)
+
+fun resolveCollapsedOrbStyle(
+    preset: AppThemePreset,
+    useCustomWallpaper: Boolean
+): CollapsedOrbStyle {
+    if (useCustomWallpaper) {
+        return CollapsedOrbStyle(
+            gradientColors = listOf(0xFF27272A.toInt(), 0xFF09090B.toInt()),
+            borderColor = 0xFFFFFFFF.toInt(),
+            borderWidthDp = 1.0f,
+            logoTintColor = null,
+            hasSpecularArc = false,
+            radialCenterOffset = false
+        )
+    }
+    return when (preset) {
+        AppThemePreset.PIXEL_NATURE -> CollapsedOrbStyle(
+            gradientColors = listOf(0xFF38BDF8.toInt(), 0xFF0284C7.toInt()),
+            borderColor = 0xFFFFFFFF.toInt(),
+            borderWidthDp = 1.0f,
+            logoTintColor = null,
+            hasSpecularArc = false,
+            radialCenterOffset = false
+        )
+        AppThemePreset.SWISS_PAPER -> CollapsedOrbStyle(
+            gradientColors = listOf(0xFFFFFFFF.toInt(), 0xFFF4F4F5.toInt(), 0xFFE4E4E7.toInt()),
+            borderColor = 0xFF18181B.toInt(),
+            borderWidthDp = 1.6f,
+            logoTintColor = 0xFF09090B.toInt(),
+            hasSpecularArc = true,
+            radialCenterOffset = true
+        )
+        AppThemePreset.SAKURA_BLUSH -> CollapsedOrbStyle(
+            gradientColors = listOf(0xFFFFFFFF.toInt(), 0xFFFDF2F8.toInt(), 0xFFFCE7F3.toInt()),
+            borderColor = 0xFFEC4899.toInt(),
+            borderWidthDp = 1.6f,
+            logoTintColor = 0xFF9D174D.toInt(),
+            hasSpecularArc = true,
+            radialCenterOffset = true
+        )
+        AppThemePreset.OBSIDIAN -> CollapsedOrbStyle(
+            gradientColors = listOf(0xFF27272A.toInt(), 0xFF09090B.toInt()),
+            borderColor = 0xFFFFFFFF.toInt(),
+            borderWidthDp = 1.0f,
+            logoTintColor = null,
+            hasSpecularArc = false,
+            radialCenterOffset = false
+        )
+    }
+}
+
+@Immutable
 data class BubbleThemeColors(
     val themeKey: String,
     val isLight: Boolean,
     val isCustomWallpaper: Boolean,
     val isPixelNature: Boolean = false,
+    val collapsedOrb: CollapsedOrbStyle = resolveCollapsedOrbStyle(AppThemePreset.OBSIDIAN, useCustomWallpaper = false),
     val wallpaperAvgColor: Int,
     val cardBg: Int,
     val cardStroke: Int,
@@ -142,6 +203,7 @@ fun resolveBubbleThemeColors(
         isLight = isLight,
         isCustomWallpaper = isPhoto,
         isPixelNature = isPixelNature,
+        collapsedOrb = resolveCollapsedOrbStyle(preset = preset, useCustomWallpaper = isPhoto),
         wallpaperAvgColor = wallpaperAvgColor,
         cardBg = cardBg,
         cardStroke = palette.glassBorder.toPureArgb(),
