@@ -132,10 +132,12 @@ internal class PixelNatureDockEngine(initialTab: Int = 0) {
     private var patrolPhase: Float = 0f
     private var lastTrailEmitSec: Float = 0f
 
-    // Pre-allocated fixed pools for zero-GC splash, wake trail, and ripples
+    // Pre-allocated fixed pools for zero-GC splash, wake trail, ripples, and ODE scratch buffers
     val droplets = Array(28) { OrcaSplashDroplet() }
     val trail = Array(20) { OrcaTrailParticle() }
     val ripples = Array(6) { OrcaRipple() }
+    private val springOut = FloatArray(2)
+    private val landingOut = FloatArray(2)
     private var dropletCursor = 0
     private var trailCursor = 0
     private var rippleCursor = 0
@@ -194,7 +196,7 @@ internal class PixelNatureDockEngine(initialTab: Int = 0) {
             redirectedMidAir = false
             orcaVyUnitsPerSec = if (distTabs >= 1.25f) LEAP_VY_FAR_UNITS else LEAP_VY_SHORT_UNITS
             val estAirSec = (-2f * orcaVyUnitsPerSec) / LEAP_GRAVITY_UNITS
-            val pred = solveFutureWaterLanding(
+            solveFutureWaterLandingInto(
                 head = waterHead,
                 headVel = waterHeadVel,
                 tail = waterTail,
@@ -203,7 +205,7 @@ internal class PixelNatureDockEngine(initialTab: Int = 0) {
                 omegaHead = waterOmega,
                 dtTotalSec = estAirSec
             )
-            orcaVxTabPerSec = (pred.xTab - orcaXTab) / max(0.32f, estAirSec)
+            orcaVxTabPerSec = (landingOut[0] - orcaXTab) / max(0.32f, estAirSec)
             if (abs(orcaVxTabPerSec) > 0.05f) {
                 orcaFacing = if (orcaVxTabPerSec >= 0f) 1 else -1
             }
@@ -231,13 +233,13 @@ internal class PixelNatureDockEngine(initialTab: Int = 0) {
         val sub = 4
         val sdt = dt / sub
         for (s in 0 until sub) {
-            val (nh, nhv) = stepSpring(waterHead, waterHeadVel, activeTarget, effectiveOmega, 0.85f, sdt)
-            waterHead = nh
-            waterHeadVel = nhv
+            stepSpringInto(waterHead, waterHeadVel, activeTarget, effectiveOmega, 0.85f, sdt)
+            waterHead = springOut[0]
+            waterHeadVel = springOut[1]
 
-            val (nt, ntv) = stepSpring(waterTail, waterTailVel, waterHead, 14.5f, 0.91f, sdt)
-            waterTail = nt
-            waterTailVel = ntv
+            stepSpringInto(waterTail, waterTailVel, waterHead, 14.5f, 0.91f, sdt)
+            waterTail = springOut[0]
+            waterTailVel = springOut[1]
 
             val focusTab = if (dragPosTab != null) activeTarget.roundToInt().coerceIn(0, 2) else targetTab
             for (i in 0..2) {
@@ -255,9 +257,9 @@ internal class PixelNatureDockEngine(initialTab: Int = 0) {
                     0f
                 }
                 val omegaPond = if (i == focusTab) 20f else 32f
-                val (nf, nfv) = stepSpring(pondFill[i], pondFillVel[i], tf, omegaPond, 0.94f, sdt)
-                pondFill[i] = nf.coerceIn(0f, 1.03f)
-                pondFillVel[i] = nfv
+                stepSpringInto(pondFill[i], pondFillVel[i], tf, omegaPond, 0.94f, sdt)
+                pondFill[i] = springOut[0].coerceIn(0f, 1.03f)
+                pondFillVel[i] = springOut[1]
             }
 
             if (orcaState == OrcaSwimState.SWIMMING || orcaState == OrcaSwimState.FAST_SWIM) {
@@ -271,9 +273,9 @@ internal class PixelNatureDockEngine(initialTab: Int = 0) {
                     } else {
                         waterTail * 0.56f + waterHead * 0.44f
                     }
-                    val (nx, nvx) = stepSpring(orcaXTab, orcaVxTabPerSec, followTab, if (isFast) 26f else 18f, 0.85f, sdt)
-                    orcaXTab = nx
-                    orcaVxTabPerSec = nvx
+                    stepSpringInto(orcaXTab, orcaVxTabPerSec, followTab, if (isFast) 26f else 18f, 0.85f, sdt)
+                    orcaXTab = springOut[0]
+                    orcaVxTabPerSec = springOut[1]
                     orcaSwimPhase += sdt * (if (isFast) 28f else 16f)
                     orcaYUnits = 0.08f + sin(orcaSwimPhase * 0.5f) * (if (isFast) 0.065f else 0.045f)
                     orcaAngleRad = (orcaVxTabPerSec * 0.065f).coerceIn(-0.20f, 0.20f)
@@ -291,9 +293,9 @@ internal class PixelNatureDockEngine(initialTab: Int = 0) {
                     patrolPhase += sdt * 2.0f
                     orcaSwimPhase += sdt * 9.5f
                     val patrolX = targetTab.toFloat() + sin(patrolPhase) * 0.15f
-                    val (nx, nvx) = stepSpring(orcaXTab, orcaVxTabPerSec, patrolX, 11f, 0.90f, sdt)
-                    orcaXTab = nx
-                    orcaVxTabPerSec = nvx
+                    stepSpringInto(orcaXTab, orcaVxTabPerSec, patrolX, 11f, 0.90f, sdt)
+                    orcaXTab = springOut[0]
+                    orcaVxTabPerSec = springOut[1]
                     orcaYUnits = 0.10f + cos(patrolPhase * 2f) * 0.04f
                     orcaAngleRad = cos(patrolPhase) * 0.06f
                     if (abs(orcaVxTabPerSec) > 0.03f) {
@@ -308,7 +310,7 @@ internal class PixelNatureDockEngine(initialTab: Int = 0) {
                 }
                 val disc = max(0f, orcaVyUnitsPerSec * orcaVyUnitsPerSec + 2f * gEff * (0f - orcaYUnits))
                 val remSec = max(0.05f, (-orcaVyUnitsPerSec + sqrt(disc)) / gEff)
-                val futureWater = solveFutureWaterLanding(
+                solveFutureWaterLandingInto(
                     head = waterHead,
                     headVel = waterHeadVel,
                     tail = waterTail,
@@ -317,7 +319,7 @@ internal class PixelNatureDockEngine(initialTab: Int = 0) {
                     omegaHead = waterOmega,
                     dtTotalSec = remSec
                 )
-                val neededVx = ((futureWater.xTab - orcaXTab) / remSec).coerceIn(-4.8f, 4.8f)
+                val neededVx = ((landingOut[0] - orcaXTab) / remSec).coerceIn(-4.8f, 4.8f)
                 val steerRate = if (redirectedMidAir) 16.0f else 10.5f
                 orcaVxTabPerSec += (neededVx - orcaVxTabPerSec) * min(1f, steerRate * sdt)
 
@@ -345,7 +347,7 @@ internal class PixelNatureDockEngine(initialTab: Int = 0) {
                 if (orcaYUnits >= 0f && orcaVyUnitsPerSec > 0f) {
                     orcaYUnits = 0.08f
                     orcaVyUnitsPerSec = 0f
-                    orcaVxTabPerSec = orcaVxTabPerSec * 0.45f + futureWater.vxTabPerSec * 0.55f
+                    orcaVxTabPerSec = orcaVxTabPerSec * 0.45f + landingOut[1] * 0.55f
                     orcaState = OrcaSwimState.SWIMMING
                     leapCooldownSec = LEAP_COOLDOWN_SEC
                     redirectedMidAir = false
@@ -426,6 +428,19 @@ internal class PixelNatureDockEngine(initialTab: Int = 0) {
         omegaHead: Float,
         dtTotalSec: Float
     ): WaterLandingPrediction {
+        solveFutureWaterLandingInto(head, headVel, tail, tailVel, targetTab, omegaHead, dtTotalSec)
+        return WaterLandingPrediction(xTab = landingOut[0], vxTabPerSec = landingOut[1])
+    }
+
+    private fun solveFutureWaterLandingInto(
+        head: Float,
+        headVel: Float,
+        tail: Float,
+        tailVel: Float,
+        targetTab: Int,
+        omegaHead: Float,
+        dtTotalSec: Float
+    ) {
         val steps = 8
         val dt = max(0.001f, dtTotalSec / steps)
         var h = head
@@ -434,30 +449,31 @@ internal class PixelNatureDockEngine(initialTab: Int = 0) {
         var tlv = tailVel
         val target = targetTab.toFloat()
         for (i in 0 until steps) {
-            val (nh, nhv) = stepSpring(h, hv, target, omegaHead, 0.85f, dt)
-            h = nh
-            hv = nhv
-            val (nt, ntv) = stepSpring(tl, tlv, h, 14.5f, 0.91f, dt)
-            tl = nt
-            tlv = ntv
+            stepSpringInto(h, hv, target, omegaHead, 0.85f, dt)
+            h = springOut[0]
+            hv = springOut[1]
+            stepSpringInto(tl, tlv, h, 14.5f, 0.91f, dt)
+            tl = springOut[0]
+            tlv = springOut[1]
         }
-        val predX = (h * 0.65f + tl * 0.35f).coerceIn(-0.15f, 2.15f)
-        return WaterLandingPrediction(xTab = predX, vxTabPerSec = hv)
+        landingOut[0] = (h * 0.65f + tl * 0.35f).coerceIn(-0.15f, 2.15f)
+        landingOut[1] = hv
     }
 
-    private fun stepSpring(
+    private fun stepSpringInto(
         x: Float,
         v: Float,
         target: Float,
         omega: Float,
         zeta: Float,
         dt: Float
-    ): Pair<Float, Float> {
+    ) {
         val f = 1f + 2f * dt * zeta * omega
         val oo = omega * omega
         val hoo = dt * oo
         val hhoo = dt * hoo
         val inv = 1f / (f + hhoo)
-        return ((f * x + dt * v + hhoo * target) * inv) to ((v + hoo * (target - x)) * inv)
+        springOut[0] = (f * x + dt * v + hhoo * target) * inv
+        springOut[1] = (v + hoo * (target - x)) * inv
     }
 }

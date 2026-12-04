@@ -20,6 +20,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -114,7 +115,7 @@ private class FluidSpringState(initialTab: Int) {
         this[initialTab.coerceIn(0, 2)] = 1f
     }
     val slotFillVel = floatArrayOf(0f, 0f, 0f)
-    var animTick by mutableFloatStateOf(0f)
+    var animTick by mutableLongStateOf(0L)
 
     fun isSettled(targetTab: Int): Boolean {
         if (abs(headPos - targetTab) >= 0.004f) return false
@@ -248,7 +249,7 @@ fun FluidBottomDock(
                                 spring.slotFillVel[i] = nfv
                             }
                         }
-                        spring.animTick = frameNanos.toFloat()
+                        spring.animTick = frameNanos
                         !currentEffectiveDragging && !touchState.isPressed && !touchState.isScrubbing &&
                             spring.isSettled(currentSelected)
                     }
@@ -261,7 +262,7 @@ fun FluidBottomDock(
                             spring.slotFill[i] = if (i == currentSelected) 1f else 0f
                             spring.slotFillVel[i] = 0f
                         }
-                        spring.animTick += 1f
+                        spring.animTick += 1L
                         break
                     }
                 }

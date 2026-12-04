@@ -1,14 +1,16 @@
 package com.csorca.orcaaitu.ui.components
 
+import android.graphics.Bitmap
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.withFrameNanos
@@ -16,16 +18,22 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.isActive
@@ -44,6 +52,11 @@ private val COL_WATER_FOAM = Color(0xFFE0F2FE)
 private val COL_WATER_RIM = Color(0xFF7DD3FC)
 private val COL_WATER_BODY = Color(0xFF38BDF8)
 private val COL_WATER_DEEP = Color(0xFF0284C7)
+
+private val COL_WATER_FOAM_ARGB = COL_WATER_FOAM.toArgb()
+private val COL_WATER_RIM_ARGB = COL_WATER_RIM.toArgb()
+private val COL_WATER_BODY_ARGB = COL_WATER_BODY.toArgb()
+private val COL_WATER_DEEP_ARGB = COL_WATER_DEEP.toArgb()
 
 private val COL_WOOD_DARK = Color(0xFF5C3A21)
 private val COL_WOOD_MID = Color(0xFF8B5A2B)
@@ -68,6 +81,221 @@ private val DROPLET_COLORS = arrayOf(
     Color(0xFF38BDF8)
 )
 
+private val ORCA_TAIL_FACTORS = FloatArray(ORCA_GRID_W) { rx ->
+    max(0f, 1f - rx / 29f).pow(1.45f)
+}
+
+private val ORCA_ARCH_FACTORS = FloatArray(ORCA_GRID_W) { rx ->
+    val u = (rx - 17f) / 17f
+    -(1f - u * u) + 0.45f
+}
+
+private data class OrcaColumnRun(
+    val rx: Int,
+    val ryStart: Int,
+    val count: Int,
+    val color: Color
+)
+
+private fun buildOrcaColumnRuns(maxRowExclusive: Int): Array<OrcaColumnRun> {
+    val runs = ArrayList<OrcaColumnRun>(96)
+    for (rx in 0 until ORCA_GRID_W) {
+        var ry = 0
+        while (ry < maxRowExclusive) {
+            val code = ORCA_C1_CELLS[ry * ORCA_GRID_W + rx].toInt()
+            if (code == 0) {
+                ry++
+                continue
+            }
+            var endRy = ry + 1
+            while (endRy < maxRowExclusive && ORCA_C1_CELLS[endRy * ORCA_GRID_W + rx].toInt() == code) {
+                endRy++
+            }
+            val color = when (code) {
+                1 -> COL_ORCA_K
+                2 -> COL_ORCA_D
+                3 -> COL_ORCA_W
+                else -> COL_ORCA_P
+            }
+            runs.add(OrcaColumnRun(rx = rx, ryStart = ry, count = endRy - ry, color = color))
+            ry = endRy
+        }
+    }
+    return runs.toTypedArray()
+}
+
+private val ORCA_FULL_RUNS: Array<OrcaColumnRun> = buildOrcaColumnRuns(ORCA_GRID_H)
+private val ORCA_SWIM_RUNS: Array<OrcaColumnRun> = buildOrcaColumnRuns(12)
+
+private class SignpostSpriteCache {
+    private val bitmaps = arrayOfNulls<Bitmap>(8)
+    private val images = arrayOfNulls<ImageBitmap>(8)
+    private var recycled = false
+
+    fun get(kind: Int, inWater: Boolean, showRedDot: Boolean): ImageBitmap? {
+        if (recycled) return null
+        val clampedKind = kind.coerceIn(0, 2)
+        val idx = if (clampedKind == 2 && showRedDot) {
+            6 + if (inWater) 1 else 0
+        } else {
+            clampedKind * 2 + if (inWater) 1 else 0
+        }
+        images[idx]?.let { existing ->
+            val bmp = bitmaps[idx]
+            if (bmp != null && !bmp.isRecycled) return existing
+        }
+        val bmp = renderSignpostBitmap(clampedKind, inWater, showRedDot)
+        val img = bmp.asImageBitmap()
+        bitmaps[idx] = bmp
+        images[idx] = img
+        return img
+    }
+
+    fun recycle() {
+        recycled = true
+        for (i in bitmaps.indices) {
+            images[i] = null
+            val bmp = bitmaps[i]
+            if (bmp != null && !bmp.isRecycled) {
+                bmp.recycle()
+            }
+            bitmaps[i] = null
+        }
+    }
+
+    private fun renderSignpostBitmap(kind: Int, inWater: Boolean, showRedDot: Boolean): Bitmap {
+        val w = 22
+        val h = 23
+        val pixels = IntArray(w * h)
+
+        fun px(x: Int, y: Int, col: Color, wCells: Int = 1, hCells: Int = 1) {
+            val argb = col.toArgb()
+            val xEnd = min(w, x + wCells)
+            val yEnd = min(h, y + hCells)
+            for (yy in max(0, y) until yEnd) {
+                val rowOff = yy * w
+                for (xx in max(0, x) until xEnd) {
+                    pixels[rowOff + xx] = argb
+                }
+            }
+        }
+
+        val rim = if (inWater) COL_SIGN_RIM_WET else COL_SIGN_RIM_DRY
+        val iconCol = if (inWater) COL_SIGN_ICON_WET else COL_SIGN_ICON_DRY
+
+        px(9, 13, COL_WOOD_DARK, 4, 10)
+        px(10, 13, COL_WOOD_MID, 2, 10)
+
+        px(1, 0, rim, 20, 13)
+        px(2, 1, COL_WOOD_MID, 18, 11)
+        px(2, 1, COL_WOOD_LIGHT, 18, 2)
+        px(2, 10, COL_WOOD_DARK, 18, 2)
+        px(3, 2, COL_SIGN_NAIL, 1, 1)
+        px(18, 2, COL_SIGN_NAIL, 1, 1)
+
+        when (kind) {
+            0 -> {
+                px(8, 3, iconCol, 6, 1)
+                px(7, 4, iconCol, 1, 5)
+                px(14, 4, iconCol, 1, 5)
+                px(8, 9, iconCol, 6, 1)
+                px(10, 5, iconCol, 1, 2)
+                px(10, 6, iconCol, 3, 1)
+            }
+            1 -> {
+                px(7, 3, iconCol, 8, 7)
+                px(8, 4, COL_WOOD_DARK, 6, 1)
+                px(8, 6, COL_WOOD_DARK, 6, 1)
+                px(8, 8, COL_WOOD_DARK, 4, 1)
+            }
+            else -> {
+                px(6, 4, iconCol, 10, 1)
+                val knobCol = if (inWater) COL_SIGN_KNOB_WET else COL_SIGN_KNOB_DRY
+                px(12, 3, knobCol, 2, 3)
+                px(6, 8, iconCol, 10, 1)
+                px(8, 7, knobCol, 2, 3)
+            }
+        }
+
+        if (showRedDot) {
+            px(17, 0, Color.White, 4, 4)
+            px(18, 1, Color(0xFFEF4444), 2, 2)
+        }
+
+        return Bitmap.createBitmap(pixels, w, h, Bitmap.Config.ARGB_8888)
+    }
+}
+
+private class PondRasterBuffer {
+    private var bitmap: Bitmap? = null
+    private var imageBitmap: ImageBitmap? = null
+    private var capW: Int = 0
+    private var capH: Int = 0
+    var pixels: IntArray = IntArray(0)
+        private set
+    var cosY: FloatArray = FloatArray(0)
+        private set
+    var sinPond0: FloatArray = FloatArray(0)
+        private set
+    var sinPond1: FloatArray = FloatArray(0)
+        private set
+    var sinPond2: FloatArray = FloatArray(0)
+        private set
+    var streamInvRy: FloatArray = FloatArray(0)
+        private set
+    var streamDxSqSin: FloatArray = FloatArray(0)
+        private set
+    private var recycled = false
+
+    fun ensureCapacity(cols: Int, rows: Int): ImageBitmap? {
+        if (recycled || cols <= 0 || rows <= 0) return null
+        val curBmp = bitmap
+        if (curBmp == null || curBmp.isRecycled || cols > capW || rows > capH) {
+            if (curBmp != null && !curBmp.isRecycled) {
+                curBmp.recycle()
+            }
+            val newW = max(cols + 16, 160)
+            val newH = max(rows + 8, 36)
+            val nextBmp = Bitmap.createBitmap(newW, newH, Bitmap.Config.ARGB_8888)
+            bitmap = nextBmp
+            imageBitmap = nextBmp.asImageBitmap()
+            capW = newW
+            capH = newH
+            pixels = IntArray(newW * newH)
+        }
+        if (rows > cosY.size) {
+            cosY = FloatArray(capH)
+        }
+        if (cols > sinPond0.size) {
+            sinPond0 = FloatArray(capW)
+            sinPond1 = FloatArray(capW)
+            sinPond2 = FloatArray(capW)
+            streamInvRy = FloatArray(capW)
+            streamDxSqSin = FloatArray(capW)
+        }
+        return imageBitmap
+    }
+
+    fun upload(cols: Int, rows: Int): ImageBitmap? {
+        val bmp = bitmap
+        if (recycled || bmp == null || bmp.isRecycled) return null
+        bmp.setPixels(pixels, 0, cols, 0, 0, cols, rows)
+        return imageBitmap
+    }
+
+    fun recycle() {
+        recycled = true
+        imageBitmap = null
+        val bmp = bitmap
+        if (bmp != null && !bmp.isRecycled) {
+            bmp.recycle()
+        }
+        bitmap = null
+        capW = 0
+        capH = 0
+    }
+}
+
 /**
  * Unclipped 16-bit Pixel Nature bottom dock visual layer featuring wooden signposts,
  * a curved azure metaball water pond, and a flexible-spine Model C1 Orca with
@@ -88,14 +316,24 @@ internal fun PixelNatureDockView(
     val currentOnTabSelected by rememberUpdatedState(onTabSelected)
 
     val engine = remember { PixelNatureDockEngine(initialTab = selectedTabIndex) }
-    val animTick = remember { mutableFloatStateOf(0f) }
+    val animTick = remember { mutableLongStateOf(0L) }
 
-    // Pre-allocated buffers for zero-GC pond rasterization inside Canvas onDraw
+    // Pre-allocated buffers for zero-GC pond rasterization and sprite caching inside Canvas onDraw
     val pondActive = remember { BooleanArray(3) }
     val pondCx = remember { FloatArray(3) }
-    val pondRx = remember { FloatArray(3) }
-    val pondRy = remember { FloatArray(3) }
+    val pondInvRx = remember { FloatArray(3) }
+    val pondInvRy = remember { FloatArray(3) }
     val pondPhase = remember { FloatArray(3) }
+    val colDyBuffer = remember { FloatArray(ORCA_GRID_W) }
+    val signpostCache = remember { SignpostSpriteCache() }
+    val pondRaster = remember { PondRasterBuffer() }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            signpostCache.recycle()
+            pondRaster.recycle()
+        }
+    }
 
     LaunchedEffect(focusTab) {
         val deterministicRoll = ((System.nanoTime().ushr(8) and 0xFFL).toFloat() / 256f)
@@ -118,7 +356,7 @@ internal fun PixelNatureDockView(
                         engine.onTargetTabChanged(currentFocusTab, random01 = deterministicRoll)
                     }
                     engine.step(dtSec = dt, dragPosTab = currentDragPos)
-                    animTick.floatValue = frameNs.toFloat()
+                    animTick.longValue = frameNs
                 }
             }
         }
@@ -131,7 +369,7 @@ internal fun PixelNatureDockView(
                 .graphicsLayer { clip = false }
         ) {
             @Suppress("UNUSED_VARIABLE")
-            val frame = animTick.floatValue
+            val frame = animTick.longValue
 
             val w = size.width
             val h = size.height
@@ -169,8 +407,8 @@ internal fun PixelNatureDockView(
                     val rx = (17f + 40f * clampedF.pow(0.76f)) * density
                     val ry = (9f + 13.5f * clampedF.pow(0.80f)) * density
                     pondCx[i] = scx
-                    pondRx[i] = rx
-                    pondRy[i] = ry
+                    pondInvRx[i] = 1f / rx
+                    pondInvRy[i] = 1f / ry
                     pondPhase[i] = i * 2.1f
                     scanMinX = min(scanMinX, scx - rx * 1.28f)
                     scanMaxX = max(scanMaxX, scx + rx * 1.28f)
@@ -188,68 +426,146 @@ internal fun PixelNatureDockView(
 
             val topScanY = surfaceY - maxRy * 1.18f
             val botScanY = surfaceY + maxRy * 1.18f + 4f * density
-            val startX = (floor(max(0f, scanMinX) / pixP) * pixP)
-            val endX = (ceil(min(w - pixP, scanMaxX) / pixP) * pixP)
-            val startY = (floor(topScanY / pixP) * pixP)
-            val endY = (ceil(botScanY / pixP) * pixP)
+            val startCol = floor(max(0f, scanMinX) / pixP).toInt()
+            val endCol = ceil(min(w - pixP, scanMaxX) / pixP).toInt()
+            val startRow = floor(topScanY / pixP).toInt()
+            val endRow = ceil(botScanY / pixP).toInt()
+            val cols = endCol - startCol + 1
+            val rows = endRow - startRow + 1
 
             val pondMidY = surfaceY + 4f * density
-            var py = startY
-            while (py <= endY) {
-                var px = startX
-                while (px <= endX) {
-                    var field = 0f
-                    for (i in 0..2) {
-                        if (!pondActive[i]) continue
-                        val dx = (px - pondCx[i]) / pondRx[i]
-                        val dy = (py - pondMidY) / pondRy[i]
-                        val org = sin(px * (0.12f / density) + engine.timeSec * 2.8f + pondPhase[i]) * 0.09f +
-                            cos(py * (0.22f / density) - engine.timeSec * 2.2f) * 0.07f
-                        val d2 = dx * dx + dy * dy + org
-                        if (d2 < 1.38f) {
-                            field += 1f / max(0.28f, d2)
-                        }
-                    }
-                    if (streamLen > 4f) {
+            if (cols > 0 && rows > 0 && pondRaster.ensureCapacity(cols, rows) != null) {
+                val pixels = pondRaster.pixels
+                val cosY = pondRaster.cosY
+                val sin0 = pondRaster.sinPond0
+                val sin1 = pondRaster.sinPond1
+                val sin2 = pondRaster.sinPond2
+                val streamInvRy = pondRaster.streamInvRy
+                val streamDxSqSin = pondRaster.streamDxSqSin
+                val hasStream = streamLen > 4f
+                val kX012 = 0.12f / density
+                val kY022 = 0.22f / density
+                val kX018 = 0.18f / density
+                val t28 = engine.timeSec * 2.8f
+                val t22 = engine.timeSec * 2.2f
+                val t90 = engine.timeSec * 9f
+                val invStreamDxScale = 1f / (20f * density)
+                val baseStreamRy = 12.5f * density
+
+                for (r in 0 until rows) {
+                    val py = (startRow + r) * pixP
+                    cosY[r] = cos(py * kY022 - t22) * 0.07f
+                }
+
+                val active0 = pondActive[0]
+                val active1 = pondActive[1]
+                val active2 = pondActive[2]
+                for (c in 0 until cols) {
+                    val px = (startCol + c) * pixP
+                    val baseAngle = px * kX012 + t28
+                    if (active0) sin0[c] = sin(baseAngle + pondPhase[0]) * 0.09f
+                    if (active1) sin1[c] = sin(baseAngle + pondPhase[1]) * 0.09f
+                    if (active2) sin2[c] = sin(baseAngle + pondPhase[2]) * 0.09f
+                    if (hasStream) {
                         val cx = px.coerceIn(minSX, maxSX)
                         val u = (cx - minSX) / streamLen
                         val waist = 1f - 0.30f * sin(u * PI.toFloat())
-                        val dx = (px - cx) / (20f * density)
-                        val dy = (py - pondMidY) / (12.5f * density * waist)
-                        val d2 = dx * dx + dy * dy + sin(px * (0.18f / density) + engine.timeSec * 9f) * 0.08f
-                        if (d2 < 1.25f) {
-                            field += 1.05f / max(0.32f, d2)
-                        }
+                        val sdx = (px - cx) * invStreamDxScale
+                        streamInvRy[c] = 1f / (baseStreamRy * waist)
+                        streamDxSqSin[c] = sdx * sdx + sin(px * kX018 + t90) * 0.08f
                     }
-                    if (field >= 1.02f) {
-                        val col = when {
-                            field < 1.24f -> {
-                                val checker = (((px / pixP).roundToInt() + (py / pixP).roundToInt()) and 1) == 0
-                                if (checker) COL_WATER_FOAM else COL_WATER_RIM
-                            }
-                            field < 1.95f -> COL_WATER_BODY
-                            else -> COL_WATER_DEEP
-                        }
-                        drawRect(col, Offset(px, py), Size(pixP + 0.3f, pixP + 0.3f))
-                    }
-                    px += pixP
                 }
-                py += pixP
+
+                val cx0 = pondCx[0]
+                val cx1 = pondCx[1]
+                val cx2 = pondCx[2]
+                val irx0 = pondInvRx[0]
+                val irx1 = pondInvRx[1]
+                val irx2 = pondInvRx[2]
+                val iry0 = pondInvRy[0]
+                val iry1 = pondInvRy[1]
+                val iry2 = pondInvRy[2]
+
+                for (r in 0 until rows) {
+                    val py = (startRow + r) * pixP
+                    val relY = py - pondMidY
+                    val cosTerm = cosY[r]
+                    val dySq0 = if (active0) { val dy = relY * iry0; dy * dy } else 0f
+                    val dySq1 = if (active1) { val dy = relY * iry1; dy * dy } else 0f
+                    val dySq2 = if (active2) { val dy = relY * iry2; dy * dy } else 0f
+                    val rowOff = r * cols
+                    val rowGrid = startRow + r
+
+                    for (c in 0 until cols) {
+                        val px = (startCol + c) * pixP
+                        var field = 0f
+                        if (active0) {
+                            val dx = (px - cx0) * irx0
+                            val d2 = dx * dx + dySq0 + sin0[c] + cosTerm
+                            if (d2 < 1.38f) field += 1f / max(0.28f, d2)
+                        }
+                        if (active1) {
+                            val dx = (px - cx1) * irx1
+                            val d2 = dx * dx + dySq1 + sin1[c] + cosTerm
+                            if (d2 < 1.38f) field += 1f / max(0.28f, d2)
+                        }
+                        if (active2) {
+                            val dx = (px - cx2) * irx2
+                            val d2 = dx * dx + dySq2 + sin2[c] + cosTerm
+                            if (d2 < 1.38f) field += 1f / max(0.28f, d2)
+                        }
+                        if (hasStream) {
+                            val sdy = relY * streamInvRy[c]
+                            val sd2 = streamDxSqSin[c] + sdy * sdy
+                            if (sd2 < 1.25f) field += 1.05f / max(0.32f, sd2)
+                        }
+                        pixels[rowOff + c] = if (field >= 1.02f) {
+                            when {
+                                field < 1.24f -> {
+                                    val checker = (((startCol + c) + rowGrid) and 1) == 0
+                                    if (checker) COL_WATER_FOAM_ARGB else COL_WATER_RIM_ARGB
+                                }
+                                field < 1.95f -> COL_WATER_BODY_ARGB
+                                else -> COL_WATER_DEEP_ARGB
+                            }
+                        } else {
+                            0
+                        }
+                    }
+                }
+
+                pondRaster.upload(cols, rows)?.let { pondImg ->
+                    drawImage(
+                        image = pondImg,
+                        srcOffset = IntOffset.Zero,
+                        srcSize = IntSize(cols, rows),
+                        dstOffset = IntOffset((startCol * pixP).roundToInt(), (startRow * pixP).roundToInt()),
+                        dstSize = IntSize((cols * pixP).roundToInt(), (rows * pixP).roundToInt()),
+                        filterQuality = FilterQuality.None
+                    )
+                }
             }
 
-            // 2. Three wooden pixel signposts with icons planted safely ABOVE the waterline
-            val signPx = (1.65f * density)
-            val signBaseY = surfaceY + 4f * density
+            // 2. Three wooden pixel signposts shifted closer to column vertical center
+            val signPx = 1.65f * density
+            val signBaseY = surfaceY + 9f * density
+            val signW = (22f * signPx).roundToInt()
+            val signH = (23f * signPx).roundToInt()
             for (i in 0..2) {
                 val inWater = engine.pondFill[i] > 0.38f || abs(engine.waterHead - i) < 0.28f
                 val liftY = if (inWater) -1.2f * density else 0f
-                drawWoodenPixelSignpost(
-                    cx = slotCenterPx(i),
-                    baseY = signBaseY + liftY,
-                    p = signPx,
+                val sprite = signpostCache.get(
                     kind = i,
                     inWater = inWater,
                     showRedDot = (i == 2 && showSettingsBadge)
+                ) ?: continue
+                val dstX = (slotCenterPx(i) - 11f * signPx).roundToInt()
+                val dstY = (signBaseY + liftY - 22f * signPx).roundToInt()
+                drawImage(
+                    image = sprite,
+                    dstOffset = IntOffset(dstX, dstY),
+                    dstSize = IntSize(signW, signH),
+                    filterQuality = FilterQuality.None
                 )
             }
 
@@ -288,7 +604,8 @@ internal fun PixelNatureDockView(
                 engine = engine,
                 centerX = orcaPxX,
                 centerY = orcaPxY,
-                sp = sp
+                sp = sp,
+                colDyBuffer = colDyBuffer
             )
 
             // 5. Crisp pixel splash droplets
@@ -326,75 +643,12 @@ internal fun PixelNatureDockView(
     }
 }
 
-private fun DrawScope.drawWoodenPixelSignpost(
-    cx: Float,
-    baseY: Float,
-    p: Float,
-    kind: Int,
-    inWater: Boolean,
-    showRedDot: Boolean
-) {
-    fun px(x: Int, y: Int, col: Color, wCells: Int = 1, hCells: Int = 1) {
-        drawRect(
-            color = col,
-            topLeft = Offset(cx + (x - 11f) * p, baseY + (y - 22f) * p),
-            size = Size(wCells * p + 0.35f, hCells * p + 0.35f)
-        )
-    }
-
-    val rim = if (inWater) COL_SIGN_RIM_WET else COL_SIGN_RIM_DRY
-    val iconCol = if (inWater) COL_SIGN_ICON_WET else COL_SIGN_ICON_DRY
-
-    // Wooden stake planted into grass / pond
-    px(9, 13, COL_WOOD_DARK, 4, 10)
-    px(10, 13, COL_WOOD_MID, 2, 10)
-
-    // Beveled signboard floating cleanly above waterline
-    px(1, 0, rim, 20, 13)
-    px(2, 1, COL_WOOD_MID, 18, 11)
-    px(2, 1, COL_WOOD_LIGHT, 18, 2)
-    px(2, 10, COL_WOOD_DARK, 18, 2)
-    px(3, 2, COL_SIGN_NAIL, 1, 1)
-    px(18, 2, COL_SIGN_NAIL, 1, 1)
-
-    when (kind) {
-        0 -> {
-            // History clock pixel emblem
-            px(8, 3, iconCol, 6, 1)
-            px(7, 4, iconCol, 1, 5)
-            px(14, 4, iconCol, 1, 5)
-            px(8, 9, iconCol, 6, 1)
-            px(10, 5, iconCol, 1, 2)
-            px(10, 6, iconCol, 3, 1)
-        }
-        1 -> {
-            // Notes scroll pixel emblem
-            px(7, 3, iconCol, 8, 7)
-            px(8, 4, COL_WOOD_DARK, 6, 1)
-            px(8, 6, COL_WOOD_DARK, 6, 1)
-            px(8, 8, COL_WOOD_DARK, 4, 1)
-        }
-        else -> {
-            // Settings dual sliders pixel emblem
-            px(6, 4, iconCol, 10, 1)
-            val knobCol = if (inWater) COL_SIGN_KNOB_WET else COL_SIGN_KNOB_DRY
-            px(12, 3, knobCol, 2, 3)
-            px(6, 8, iconCol, 10, 1)
-            px(8, 7, knobCol, 2, 3)
-        }
-    }
-
-    if (showRedDot) {
-        px(17, 0, Color.White, 4, 4)
-        px(18, 1, Color(0xFFEF4444), 2, 2)
-    }
-}
-
 private fun DrawScope.drawFlexibleModelC1Orca(
     engine: PixelNatureDockEngine,
     centerX: Float,
     centerY: Float,
-    sp: Float
+    sp: Float,
+    colDyBuffer: FloatArray
 ) {
     val ox = -(ORCA_GRID_W * sp) * 0.5f
     val oy = -(ORCA_GRID_H * sp) * 0.54f
@@ -410,35 +664,28 @@ private fun DrawScope.drawFlexibleModelC1Orca(
         engine.orcaBankScale
     }
     val angleDeg = (engine.orcaAngleRad * (180f / PI.toFloat()))
+    val densityScale = sp * 0.5f
+    val swimPhase = engine.orcaSwimPhase
+    val archCurv = engine.orcaArchCurvature
+    for (rx in 0 until ORCA_GRID_W) {
+        val waveDy = sin(swimPhase - rx * 0.24f) * ORCA_TAIL_FACTORS[rx] * waveAmp
+        val archDy = archCurv * ORCA_ARCH_FACTORS[rx]
+        colDyBuffer[rx] = (waveDy + archDy) * densityScale
+    }
+    val runs = if (isSwim) ORCA_SWIM_RUNS else ORCA_FULL_RUNS
 
     withTransform({
         translate(left = centerX, top = centerY)
         rotate(degrees = angleDeg, pivot = Offset.Zero)
         scale(scaleX = bankX, scaleY = 1f, pivot = Offset.Zero)
     }) {
-        val densityScale = sp * 0.5f
-        for (rx in 0 until ORCA_GRID_W) {
-            val tailFactor = max(0f, 1f - rx / 29f).pow(1.45f)
-            val waveDy = sin(engine.orcaSwimPhase - rx * 0.24f) * tailFactor * waveAmp
-            val u = (rx - 17f) / 17f
-            val archDy = -engine.orcaArchCurvature * (1f - u * u) + engine.orcaArchCurvature * 0.45f
-            val colDy = ((waveDy + archDy) * densityScale)
-            val cellLeft = ox + rx * sp
-            for (ry in 0 until ORCA_GRID_H) {
-                if (isSwim && ry > 11) continue
-                val col = when (ORCA_C1_CELLS[ry * ORCA_GRID_W + rx].toInt()) {
-                    1 -> COL_ORCA_K
-                    2 -> COL_ORCA_D
-                    3 -> COL_ORCA_W
-                    4 -> COL_ORCA_P
-                    else -> continue
-                }
-                drawRect(
-                    color = col,
-                    topLeft = Offset(cellLeft, oy + ry * sp + colDy),
-                    size = Size(sp + 0.35f, sp + 0.35f)
-                )
-            }
+        val rectWidth = sp + 0.35f
+        for (run in runs) {
+            drawRect(
+                color = run.color,
+                topLeft = Offset(ox + run.rx * sp, oy + run.ryStart * sp + colDyBuffer[run.rx]),
+                size = Size(rectWidth, run.count * sp + 0.35f)
+            )
         }
     }
 }
