@@ -2,6 +2,7 @@ package com.csorca.orcaaitu.ui.components
 
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -164,6 +165,96 @@ private val COL_CRACK_LIGHT = Color(0x6BFFFFFF)
 
 private val COL_DEW_SKY = Color(0xFFBAE6FD)
 private val COL_MUSH_STEM = Color(0xFFE7E5E4)
+
+internal fun computePixelPanelStepPx(density: Float): Float =
+    max(2f, (1.9f * max(1f, density)).roundToInt().toFloat())
+
+internal fun resolvePixelPanelCornerArcDists(w: Float, h: Float, r: Float): FloatArray {
+    if (w <= 0f || h <= 0f) return floatArrayOf(0f, 0f, 0f, 0f)
+    val cr = r.coerceIn(0f, min(w * 0.5f, h * 0.5f))
+    val straightTop = max(0f, w - 2f * cr)
+    val straightSide = max(0f, h - 2f * cr)
+    val arcLen = (PI.toFloat() * 0.5f) * cr
+    val total = 2f * straightTop + 2f * straightSide + 4f * arcLen
+    return floatArrayOf(
+        total - arcLen * 0.5f,                                         // Top-Left mid
+        straightTop + arcLen * 0.5f,                                   // Top-Right mid
+        straightTop + arcLen + straightSide + arcLen * 0.5f,           // Bottom-Right mid
+        2f * straightTop + 2f * arcLen + straightSide + arcLen * 0.5f  // Bottom-Left mid
+    )
+}
+
+/**
+ * Lightweight, restrained Pixel Nature panel frame for larger cards/containers
+ * (History, Notes, Settings). Keeps interiors spacious & readable while giving
+ * cards cohesive 16-bit stepped corners and sunlit sage rim accents.
+ * Uses [drawWithCache] so `onDrawWithContent` performs zero per-frame heap allocations.
+ */
+fun Modifier.pixelPanelFrame(
+    accentColor: Color = Color(0xFF4A8B4B),
+    cornerRadiusDp: Dp = 14.dp,
+    subtle: Boolean = false
+): Modifier = drawWithCache {
+    val w = size.width
+    val h = size.height
+    if (w <= 0f || h <= 0f) {
+        return@drawWithCache onDrawWithContent { drawContent() }
+    }
+
+    val p = computePixelPanelStepPx(density)
+    val r = cornerRadiusDp.toPx().coerceIn(0f, min(w * 0.45f, h * 0.45f))
+    val cornerRadius = CornerRadius(r, r)
+    val rimStroke = Stroke(width = if (subtle) 1.15.dp.toPx() else 1.4.dp.toPx())
+    val rimCol = if (subtle) Color(0x9A558B65) else Color(0xCC3E734E)
+
+    val insetX = max(r + p, p * 4f)
+    val stripW = w - insetX * 2f
+    val hasStrips = stripW > p * 2f
+    val topHlCol = if (subtle) Color(0x96FFFFFF) else Color(0xD0FFFFFF)
+    val botShCol = if (subtle) Color(0x282D5A36) else Color(0x402D5A36)
+    val topHlPos = Offset(insetX, p * 0.45f)
+    val botShPos = Offset(insetX, h - p)
+    val stripSize = Size(stripW, p * 0.55f)
+
+    val cornerDists = resolvePixelPanelCornerArcDists(w, h, r)
+    val c0 = roundedRectBorderPoint(w, h, r, cornerDists[0])
+    val c1 = roundedRectBorderPoint(w, h, r, cornerDists[1])
+    val c2 = roundedRectBorderPoint(w, h, r, cornerDists[2])
+    val c3 = roundedRectBorderPoint(w, h, r, cornerDists[3])
+
+    val studDark = if (subtle) Color(0xA64A7C59) else COL_LEAF_D
+    val studLight = if (subtle) Color(0xB8BAE6FD) else COL_DEW_SKY
+    val trAccentCol = accentColor.copy(alpha = 0.78f)
+    val blLeafCol = COL_LEAF_M.copy(alpha = 0.80f)
+
+    onDrawWithContent {
+        drawContent()
+        drawRoundRect(
+            color = rimCol,
+            cornerRadius = cornerRadius,
+            style = rimStroke
+        )
+        if (hasStrips) {
+            drawRect(color = topHlCol, topLeft = topHlPos, size = stripSize)
+            drawRect(color = botShCol, topLeft = botShPos, size = stripSize)
+        }
+
+        pxRect(c0.x - p * 0.5f, c0.y - p * 0.5f, studDark, p, p, p)
+        pxRect(c0.x - c0.nx * p - p * 0.5f, c0.y - c0.ny * p - p * 0.5f, studLight, p, p, p)
+
+        pxRect(c1.x - p * 0.5f, c1.y - p * 0.5f, studDark, p, p, p)
+        pxRect(c1.x - c1.nx * p - p * 0.5f, c1.y - c1.ny * p - p * 0.5f, studLight, p, p, p)
+
+        pxRect(c2.x - p * 0.5f, c2.y - p * 0.5f, studDark, p, p, p)
+        pxRect(c3.x - p * 0.5f, c3.y - p * 0.5f, studDark, p, p, p)
+
+        if (!subtle) {
+            pxRect(c1.x - p * 2f, c1.y - p * 1.4f, trAccentCol, p, p, p)
+            pxRect(c1.x - p, c1.y - p * 1.4f, COL_LEAF_L, p, p, p)
+            pxRect(c3.x + p, c3.y + p * 0.4f, blLeafCol, p, p, p)
+        }
+    }
+}
 
 internal fun Modifier.pixelTaskCardFrame(
     state: PixelTaskVisualState,

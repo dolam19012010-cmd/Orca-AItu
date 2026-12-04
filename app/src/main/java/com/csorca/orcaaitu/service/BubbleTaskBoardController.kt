@@ -7,6 +7,7 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Color
 import android.graphics.Rect
+import android.graphics.RectF
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.os.Handler
@@ -88,6 +89,7 @@ class BubbleTaskBoardController(
 
     private var currentTasksBoardLayout: LinearLayout? = null
     private var currentCardLayoutRef: View? = null
+    private val activeRootVfxOverlays = mutableListOf<Pair<TaskDissolveOverlayView, ValueAnimator>>()
 
     private val px1 by lazy { dpToPx(1) }
     private val px2 by lazy { dpToPx(2) }
@@ -255,7 +257,24 @@ class BubbleTaskBoardController(
         }
     }
 
+    fun clearActiveVfxOverlays() {
+        val snapshot = activeRootVfxOverlays.toList()
+        activeRootVfxOverlays.clear()
+        for ((overlay, anim) in snapshot) {
+            anim.cancel()
+            (overlay.parent as? ViewGroup)?.removeView(overlay)
+        }
+    }
+
     fun clearSessionTransientState() {
+        clearActiveVfxOverlays()
+        currentTasksBoardLayout?.let { board ->
+            for (i in 0 until board.childCount) {
+                val holder = board.getChildAt(i).tag as? TaskRowHolder ?: continue
+                holder.collapseAnimator?.cancel()
+                holder.collapseAnimator = null
+            }
+        }
         currentTasksBoardLayout = null
         currentCardLayoutRef = null
         dismissedTaskTitles.clear()
@@ -553,60 +572,148 @@ class BubbleTaskBoardController(
             container.clipToPadding = false
             currentTasksBoardLayout?.clipChildren = false
             val runtimeSeed = PixelVfxParticleEngine.uniqueRuntimeSeed(seedTitle.hashCode(), System.nanoTime())
-            val overlay = TaskDissolveOverlayView(context).apply {
-                layoutParams = FrameLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT,
-                    ViewGroup.LayoutParams.MATCH_PARENT
-                )
-                configure(
-                    seed = runtimeSeed,
-                    kind = kind,
-                    baseColor = theme.textSecondary,
-                    accentColor = if (kind.isCompleteKind) theme.emerald else theme.rose
-                )
-            }
-            container.addView(overlay)
-            overlay.bringToFront()
-            rowHolder?.dissolveOverlay = overlay
-
-            val dissolveAnim = ValueAnimator.ofFloat(0f, 1f).apply {
-                duration = if (kind == TaskDissolveKind.PIXEL_SMOKE || kind == TaskDissolveKind.PIXEL_BURN) 420L else 380L
-                interpolator = android.view.animation.LinearInterpolator()
-                addUpdateListener { va ->
-                    val p = va.animatedValue as Float
-                    if (taskRowView != null) {
-                        if (startTx != 0f) {
-                            val snapT = (p * 4f).coerceIn(0f, 1f)
-                            taskRowView.translationX = startTx * (1f - snapT)
-                        }
-                        taskRowView.alpha = TaskDissolveEngine.sampleCardContentAlpha(p)
-                    }
-                    overlay.progress = p
+            val isPixelVfx = kind == TaskDissolveKind.PIXEL_SMOKE || kind == TaskDissolveKind.PIXEL_BURN
+            val rootHost = if (isPixelVfx) getBubbleRootView() else null
+            val rootRect = if (rootHost != null && container.width > 0 && container.height > 0) {
+                try {
+                    val r = Rect(0, 0, container.width, container.height)
+                    rootHost.offsetDescendantRectToMyCoords(container, r)
+                    RectF(r)
+                } catch (_: IllegalArgumentException) {
+                    null
                 }
-                addListener(object : AnimatorListenerAdapter() {
-                    private var wasCancelled = false
-
-                    override fun onAnimationCancel(animation: Animator) {
-                        wasCancelled = true
-                        container.removeView(overlay)
-                        if (rowHolder?.dissolveOverlay === overlay) rowHolder.dissolveOverlay = null
-                        if (rowHolder?.collapseAnimator === animation) rowHolder.collapseAnimator = null
-                        taskRowView?.translationX = 0f
-                        taskRowView?.alpha = 1.0f
-                        isSwipeAnimating = false
-                    }
-
-                    override fun onAnimationEnd(animation: Animator) {
-                        container.removeView(overlay)
-                        if (rowHolder?.dissolveOverlay === overlay) rowHolder.dissolveOverlay = null
-                        if (rowHolder?.collapseAnimator === animation) rowHolder.collapseAnimator = null
-                        if (wasCancelled) return
-                        collapseAndRemoveRow()
-                    }
-                })
+            } else {
+                null
             }
-            rowHolder?.collapseAnimator = dissolveAnim
-            dissolveAnim.start()
+
+            if (rootHost != null && rootRect != null) {
+                val overlay = TaskDissolveOverlayView(context).apply {
+                    layoutParams = FrameLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.MATCH_PARENT
+                    )
+                    configure(
+                        seed = runtimeSeed,
+                        kind = kind,
+                        baseColor = theme.textSecondary,
+                        accentColor = if (kind.isCompleteKind) theme.emerald else theme.rose,
+                        originRect = rootRect
+                    )
+                }
+                rootHost.clipChildren = false
+                rootHost.clipToPadding = false
+                rootHost.addView(overlay)
+                overlay.bringToFront()
+
+                val vfxAnim = ValueAnimator.ofFloat(0f, 1f).apply {
+                    duration = 720L
+                    interpolator = android.view.animation.LinearInterpolator()
+                    addUpdateListener { va ->
+                        overlay.progress = va.animatedValue as Float
+                    }
+                }
+                val overlayEntry = overlay to vfxAnim
+                activeRootVfxOverlays.add(overlayEntry)
+                vfxAnim.addListener(object : AnimatorListenerAdapter() {
+                    private var cleaned = false
+                    private fun cleanup() {
+                        if (cleaned) return
+                        cleaned = true
+                        (overlay.parent as? ViewGroup)?.removeView(overlay)
+                        activeRootVfxOverlays.remove(overlayEntry)
+                    }
+                    override fun onAnimationCancel(animation: Animator) = cleanup()
+                    override fun onAnimationEnd(animation: Animator) = cleanup()
+                })
+                vfxAnim.start()
+
+                val rowFadeAnim = ValueAnimator.ofFloat(0f, 1f).apply {
+                    duration = 340L
+                    interpolator = android.view.animation.LinearInterpolator()
+                    addUpdateListener { va ->
+                        val p = va.animatedValue as Float
+                        if (taskRowView != null) {
+                            if (startTx != 0f) {
+                                val snapT = (p * 4f).coerceIn(0f, 1f)
+                                taskRowView.translationX = startTx * (1f - snapT)
+                            }
+                            taskRowView.alpha = TaskDissolveEngine.sampleCardContentAlpha(p)
+                        }
+                    }
+                    addListener(object : AnimatorListenerAdapter() {
+                        private var wasCancelled = false
+                        override fun onAnimationCancel(animation: Animator) {
+                            wasCancelled = true
+                            if (rowHolder?.collapseAnimator === animation) rowHolder.collapseAnimator = null
+                            taskRowView?.translationX = 0f
+                            taskRowView?.alpha = 1.0f
+                            isSwipeAnimating = false
+                        }
+                        override fun onAnimationEnd(animation: Animator) {
+                            if (rowHolder?.collapseAnimator === animation) rowHolder.collapseAnimator = null
+                            if (wasCancelled) return
+                            collapseAndRemoveRow()
+                        }
+                    })
+                }
+                rowHolder?.collapseAnimator = rowFadeAnim
+                rowFadeAnim.start()
+            } else {
+                val overlay = TaskDissolveOverlayView(context).apply {
+                    layoutParams = FrameLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.MATCH_PARENT
+                    )
+                    configure(
+                        seed = runtimeSeed,
+                        kind = kind,
+                        baseColor = theme.textSecondary,
+                        accentColor = if (kind.isCompleteKind) theme.emerald else theme.rose
+                    )
+                }
+                container.addView(overlay)
+                overlay.bringToFront()
+                rowHolder?.dissolveOverlay = overlay
+
+                val dissolveAnim = ValueAnimator.ofFloat(0f, 1f).apply {
+                    duration = if (isPixelVfx) 420L else 380L
+                    interpolator = android.view.animation.LinearInterpolator()
+                    addUpdateListener { va ->
+                        val p = va.animatedValue as Float
+                        if (taskRowView != null) {
+                            if (startTx != 0f) {
+                                val snapT = (p * 4f).coerceIn(0f, 1f)
+                                taskRowView.translationX = startTx * (1f - snapT)
+                            }
+                            taskRowView.alpha = TaskDissolveEngine.sampleCardContentAlpha(p)
+                        }
+                        overlay.progress = p
+                    }
+                    addListener(object : AnimatorListenerAdapter() {
+                        private var wasCancelled = false
+
+                        override fun onAnimationCancel(animation: Animator) {
+                            wasCancelled = true
+                            container.removeView(overlay)
+                            if (rowHolder?.dissolveOverlay === overlay) rowHolder.dissolveOverlay = null
+                            if (rowHolder?.collapseAnimator === animation) rowHolder.collapseAnimator = null
+                            taskRowView?.translationX = 0f
+                            taskRowView?.alpha = 1.0f
+                            isSwipeAnimating = false
+                        }
+
+                        override fun onAnimationEnd(animation: Animator) {
+                            container.removeView(overlay)
+                            if (rowHolder?.dissolveOverlay === overlay) rowHolder.dissolveOverlay = null
+                            if (rowHolder?.collapseAnimator === animation) rowHolder.collapseAnimator = null
+                            if (wasCancelled) return
+                            collapseAndRemoveRow()
+                        }
+                    })
+                }
+                rowHolder?.collapseAnimator = dissolveAnim
+                dissolveAnim.start()
+            }
         }
 
         // Swipe Background Action View

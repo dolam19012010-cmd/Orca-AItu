@@ -83,7 +83,9 @@ import com.csorca.orcaaitu.domain.filter.NotificationFilter
 import com.csorca.orcaaitu.domain.notes.SharedNoteRepositoryImpl
 import com.csorca.orcaaitu.ui.components.AituIconKind
 import com.csorca.orcaaitu.ui.components.AituVectorIcon
+import com.csorca.orcaaitu.ui.components.pixelPanelFrame
 import com.csorca.orcaaitu.ui.locale.LocalAppStrings
+import com.csorca.orcaaitu.ui.theme.AppThemePreset
 import com.csorca.orcaaitu.ui.theme.LocalAituColors
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
@@ -184,6 +186,7 @@ fun NotesScreen() {
                 enter = expandVertically() + fadeIn(),
                 exit = shrinkVertically() + fadeOut()
             ) {
+                val isPixelNatureSearch = !palette.isCustomWallpaper && palette.preset == AppThemePreset.PIXEL_NATURE
                 OutlinedTextField(
                     value = searchQuery,
                     onValueChange = { searchQuery = it },
@@ -217,14 +220,25 @@ fun NotesScreen() {
                         unfocusedTextColor = palette.textPrimary,
                         focusedContainerColor = palette.glassSurfaceInner,
                         unfocusedContainerColor = palette.glassSurfaceInner,
-                        focusedBorderColor = palette.accent,
-                        unfocusedBorderColor = palette.glassBorderSubtle
+                        focusedBorderColor = if (isPixelNatureSearch) Color.Transparent else palette.accent,
+                        unfocusedBorderColor = if (isPixelNatureSearch) Color.Transparent else palette.glassBorderSubtle
                     ),
                     shape = RoundedCornerShape(14.dp),
                     singleLine = true,
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(top = 8.dp, bottom = 4.dp)
+                        .then(
+                            if (isPixelNatureSearch) {
+                                Modifier.pixelPanelFrame(
+                                    accentColor = palette.accent,
+                                    cornerRadiusDp = 14.dp,
+                                    subtle = true
+                                )
+                            } else {
+                                Modifier
+                            }
+                        )
                         .focusRequester(searchFocusRequester)
                 )
             }
@@ -637,15 +651,26 @@ private fun FilterChipItem(
     onClick: () -> Unit
 ) {
     val palette = LocalAituColors.current
+    val isPixelNature = !palette.isCustomWallpaper && palette.preset == AppThemePreset.PIXEL_NATURE
     val containerBg = if (selected) highlightColor.copy(alpha = 0.16f) else palette.glassSurface
     val borderCol = if (selected) highlightColor else palette.glassBorderSubtle
     val textCol = if (selected) highlightColor else palette.textSecondary
 
     Box(
         modifier = Modifier
+            .then(
+                if (isPixelNature) {
+                    Modifier.pixelPanelFrame(
+                        accentColor = highlightColor,
+                        cornerRadiusDp = 10.dp,
+                        subtle = !selected
+                    )
+                } else {
+                    Modifier.border(1.dp, borderCol, RoundedCornerShape(10.dp))
+                }
+            )
             .clip(RoundedCornerShape(10.dp))
             .background(containerBg)
-            .border(1.dp, borderCol, RoundedCornerShape(10.dp))
             .clickable { onClick() }
             .padding(horizontal = 12.dp, vertical = 6.dp)
     ) {
@@ -678,11 +703,24 @@ private fun TrashModeBanner(
     onClearTrash: () -> Unit
 ) {
     val palette = LocalAituColors.current
+    val isPixelNature = !palette.isCustomWallpaper && palette.preset == AppThemePreset.PIXEL_NATURE
     Card(
         shape = RoundedCornerShape(12.dp),
         colors = CardDefaults.cardColors(containerColor = palette.rose.copy(alpha = 0.12f)),
-        border = BorderStroke(1.dp, palette.rose.copy(alpha = 0.35f)),
-        modifier = Modifier.fillMaxWidth()
+        border = if (isPixelNature) null else BorderStroke(1.dp, palette.rose.copy(alpha = 0.35f)),
+        modifier = Modifier
+            .fillMaxWidth()
+            .then(
+                if (isPixelNature) {
+                    Modifier.pixelPanelFrame(
+                        accentColor = palette.rose,
+                        cornerRadiusDp = 12.dp,
+                        subtle = true
+                    )
+                } else {
+                    Modifier
+                }
+            )
     ) {
         Row(
             modifier = Modifier
@@ -750,12 +788,24 @@ private fun NoteCardItem(
         BorderStroke(1.dp, palette.glassBorderSubtle)
     }
 
+    val isPixelNature = !palette.isCustomWallpaper && palette.preset == AppThemePreset.PIXEL_NATURE
     Card(
         shape = RoundedCornerShape(16.dp),
         colors = CardDefaults.cardColors(containerColor = palette.glassSurface),
-        border = cardBorder,
+        border = if (isPixelNature) null else cardBorder,
         modifier = Modifier
             .fillMaxWidth()
+            .then(
+                if (isPixelNature) {
+                    Modifier.pixelPanelFrame(
+                        accentColor = if (note.isPrivate) palette.accent else palette.primary,
+                        cornerRadiusDp = 16.dp,
+                        subtle = !note.isPrivate
+                    )
+                } else {
+                    Modifier
+                }
+            )
             .clickable { onClick() }
     ) {
         Column(

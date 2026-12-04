@@ -94,4 +94,26 @@ class TaskDissolveEngineTest {
         activeBurn.elapsedSec = 3.5f
         assertTrue("Burn ash flakes must finish after clearing bottom screen edge", activeBurn.isFinished(screenH, density))
     }
+
+    @Test
+    fun `pixelPanelFrame geometry helpers guard degenerate sizes and map 4 corners cleanly`() {
+        assertEquals(2f, computePixelPanelStepPx(0.5f), 1e-4f)
+        assertEquals(6f, computePixelPanelStepPx(3.0f), 1e-4f)
+
+        val zeroCorners = resolvePixelPanelCornerArcDists(0f, 0f, 24f)
+        assertTrue(zeroCorners.all { it == 0f })
+
+        val w = 360f
+        val h = 180f
+        val r = 32f
+        val corners = resolvePixelPanelCornerArcDists(w, h, r)
+        assertEquals(4, corners.size)
+        val samples = corners.map { d -> roundedRectBorderPoint(w, h, r, d) }
+        assertTrue(samples.all { s -> !s.x.isNaN() && !s.y.isNaN() && s.x in 0f..w && s.y in 0f..h })
+        // TL, TR, BR, BL quadrant ordering
+        assertTrue("Top-left corner must be in upper-left quadrant", samples[0].x < w * 0.5f && samples[0].y < h * 0.5f)
+        assertTrue("Top-right corner must be in upper-right quadrant", samples[1].x > w * 0.5f && samples[1].y < h * 0.5f)
+        assertTrue("Bottom-right corner must be in lower-right quadrant", samples[2].x > w * 0.5f && samples[2].y > h * 0.5f)
+        assertTrue("Bottom-left corner must be in lower-left quadrant", samples[3].x < w * 0.5f && samples[3].y > h * 0.5f)
+    }
 }

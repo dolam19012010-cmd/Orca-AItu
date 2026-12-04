@@ -76,9 +76,11 @@ import com.csorca.orcaaitu.data.remote.ApiKeyConfig
 import com.csorca.orcaaitu.data.remote.KeyTestReport
 import com.csorca.orcaaitu.data.remote.ProxyQuotaSnapshot
 import com.csorca.orcaaitu.domain.prompt.PromptPersona
+import com.csorca.orcaaitu.ui.components.pixelPanelFrame
 import com.csorca.orcaaitu.ui.theme.AccentCyan
 import com.csorca.orcaaitu.ui.theme.AccentEmerald
 import com.csorca.orcaaitu.ui.theme.AccentRose
+import com.csorca.orcaaitu.ui.theme.AppThemePreset
 import com.csorca.orcaaitu.ui.theme.CardBorder
 import com.csorca.orcaaitu.ui.theme.GlassBorder
 import com.csorca.orcaaitu.ui.theme.GlassBorderSubtle
@@ -568,10 +570,18 @@ internal fun PersonaStyleSection(
     currentPersona: PromptPersona,
     onSelectPersona: (PromptPersona) -> Unit
 ) {
+    val palette = LocalAituColors.current
+    val isPixelNature = !palette.isCustomWallpaper && palette.preset == AppThemePreset.PIXEL_NATURE
     Card(
         modifier = Modifier
             .fillMaxWidth()
-            .border(1.dp, GlassBorder, RoundedCornerShape(16.dp)),
+            .then(
+                if (isPixelNature) {
+                    Modifier.pixelPanelFrame(accentColor = palette.emerald, cornerRadiusDp = 16.dp)
+                } else {
+                    Modifier.border(1.dp, GlassBorder, RoundedCornerShape(16.dp))
+                }
+            ),
         shape = RoundedCornerShape(16.dp),
         colors = CardDefaults.cardColors(containerColor = GlassSurfaceDark)
     ) {
@@ -612,7 +622,17 @@ internal fun PersonaStyleSection(
                     Card(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .border(if (isSelected) 1.5.dp else 1.dp, borderColor, RoundedCornerShape(12.dp))
+                            .then(
+                                if (isPixelNature) {
+                                    Modifier.pixelPanelFrame(
+                                        accentColor = if (isSelected) PrimaryIndigo else palette.emerald,
+                                        cornerRadiusDp = 12.dp,
+                                        subtle = !isSelected
+                                    )
+                                } else {
+                                    Modifier.border(if (isSelected) 1.5.dp else 1.dp, borderColor, RoundedCornerShape(12.dp))
+                                }
+                            )
                             .clickable { onSelectPersona(persona) },
                         shape = RoundedCornerShape(12.dp),
                         colors = CardDefaults.cardColors(containerColor = bgColor)
@@ -674,12 +694,20 @@ internal fun FixedContextSection(
     onSaveContext: (String) -> Unit
 ) {
     val focusManager = LocalFocusManager.current
+    val palette = LocalAituColors.current
+    val isPixelNature = !palette.isCustomWallpaper && palette.preset == AppThemePreset.PIXEL_NATURE
     var fixedContextInput by remember(customFixedContext) { mutableStateOf(customFixedContext) }
 
     Card(
         modifier = Modifier
             .fillMaxWidth()
-            .border(1.dp, GlassBorder, RoundedCornerShape(16.dp)),
+            .then(
+                if (isPixelNature) {
+                    Modifier.pixelPanelFrame(accentColor = palette.accent, cornerRadiusDp = 16.dp)
+                } else {
+                    Modifier.border(1.dp, GlassBorder, RoundedCornerShape(16.dp))
+                }
+            ),
         shape = RoundedCornerShape(16.dp),
         colors = CardDefaults.cardColors(containerColor = GlassSurfaceDark)
     ) {
@@ -920,11 +948,23 @@ internal fun LanguageConfigSection(
 internal fun KeyReportItem(report: KeyTestReport) {
     val borderColor = if (report.isSuccess) AccentEmerald.copy(alpha = 0.5f) else AccentRose.copy(alpha = 0.5f)
     val bgColor = if (report.isSuccess) AccentEmerald.copy(alpha = 0.08f) else AccentRose.copy(alpha = 0.08f)
+    val palette = LocalAituColors.current
+    val isPixelNature = !palette.isCustomWallpaper && palette.preset == AppThemePreset.PIXEL_NATURE
 
     Card(
         modifier = Modifier
             .fillMaxWidth()
-            .border(1.dp, borderColor, RoundedCornerShape(10.dp)),
+            .then(
+                if (isPixelNature) {
+                    Modifier.pixelPanelFrame(
+                        accentColor = if (report.isSuccess) AccentEmerald else AccentRose,
+                        cornerRadiusDp = 10.dp,
+                        subtle = true
+                    )
+                } else {
+                    Modifier.border(1.dp, borderColor, RoundedCornerShape(10.dp))
+                }
+            ),
         colors = CardDefaults.cardColors(containerColor = bgColor),
         shape = RoundedCornerShape(10.dp)
     ) {

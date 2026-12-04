@@ -143,26 +143,21 @@ fun TaskDissolveContainer(
     useExternalHost: Boolean = false,
     content: @Composable () -> Unit
 ) {
-    if (dissolveKind == null) {
-        Box(modifier = modifier) {
-            content()
-        }
-        return
-    }
-
-    val particles = remember(dissolveKind, seedKey, useExternalHost) {
-        if (useExternalHost) emptyList()
-        else TaskDissolveEngine.generateDustParticles(seed = seedKey.hashCode(), kind = dissolveKind)
+    val activeKind = dissolveKind
+    val particles = remember(activeKind, seedKey, useExternalHost) {
+        if (activeKind == null || useExternalHost) emptyList()
+        else TaskDissolveEngine.generateDustParticles(seed = seedKey.hashCode(), kind = activeKind)
     }
     val durationMs = when {
-        useExternalHost && dissolveKind == TaskDissolveKind.PIXEL_SMOKE -> 250
-        useExternalHost && dissolveKind == TaskDissolveKind.PIXEL_BURN -> 330
+        activeKind != null && useExternalHost && activeKind == TaskDissolveKind.PIXEL_SMOKE -> 250
+        activeKind != null && useExternalHost && activeKind == TaskDissolveKind.PIXEL_BURN -> 330
         else -> TaskDissolveEngine.DEFAULT_DURATION_MS.toInt()
     }
-    val progress = remember(dissolveKind, seedKey) { Animatable(0f) }
+    val progress = remember(activeKind, seedKey) { Animatable(0f) }
     val latestOnFinished by rememberUpdatedState(onDissolveFinished)
 
-    LaunchedEffect(dissolveKind, seedKey) {
+    LaunchedEffect(activeKind, seedKey) {
+        if (activeKind == null) return@LaunchedEffect
         progress.snapTo(0f)
         progress.animateTo(
             targetValue = 1f,
@@ -177,21 +172,27 @@ fun TaskDissolveContainer(
     Box(modifier = modifier) {
         Box(
             modifier = Modifier.graphicsLayer {
-                val p = progress.value
-                alpha = if (useExternalHost && dissolveKind == TaskDissolveKind.PIXEL_BURN) {
-                    if (p < 0.26f) 1f else (1f - (p - 0.26f) / 0.56f).coerceIn(0f, 1f)
+                if (activeKind != null) {
+                    val p = progress.value
+                    alpha = if (useExternalHost && activeKind == TaskDissolveKind.PIXEL_BURN) {
+                        if (p < 0.26f) 1f else (1f - (p - 0.26f) / 0.56f).coerceIn(0f, 1f)
+                    } else {
+                        TaskDissolveEngine.sampleCardContentAlpha(p)
+                    }
+                    val shrink = 1f - 0.04f * p
+                    scaleX = shrink
+                    scaleY = shrink
                 } else {
-                    TaskDissolveEngine.sampleCardContentAlpha(p)
+                    alpha = 1f
+                    scaleX = 1f
+                    scaleY = 1f
                 }
-                val shrink = 1f - 0.04f * p
-                scaleX = shrink
-                scaleY = shrink
             }
         ) {
             content()
         }
 
-        if (!useExternalHost) {
+        if (activeKind != null && !useExternalHost) {
             Canvas(modifier = Modifier.matchParentSize()) {
                 val p = progress.value
                 val w = size.width
@@ -226,6 +227,11 @@ fun TaskDissolveContainer(
  * for floating bubble task rows with zero per-frame allocations inside [onDraw].
  */
 class TaskDissolveOverlayView(context: Context) : View(context) {
+    init {
+        isClickable = false
+        isFocusable = false
+    }
+
     private val paint = AndroidPaint(AndroidPaint.ANTI_ALIAS_FLAG).apply {
         style = AndroidPaint.Style.FILL
     }
@@ -235,6 +241,7 @@ class TaskDissolveOverlayView(context: Context) : View(context) {
     }
     private val drawRect = AndroidRectF()
     private val density = context.resources.displayMetrics.density
+    private var originRect: AndroidRectF? = null
 
     private var activeKind: TaskDissolveKind = TaskDissolveKind.DUST_COMPLETE
     private var activeSeed: Int = 0
@@ -268,7 +275,14 @@ class TaskDissolveOverlayView(context: Context) : View(context) {
             invalidate()
         }
 
-    fun configure(seed: Int, kind: TaskDissolveKind, baseColor: Int, accentColor: Int) {
+    fun configure(
+        seed: Int,
+        kind: TaskDissolveKind,
+        baseColor: Int,
+        accentColor: Int,
+        originRect: AndroidRectF? = null
+    ) {
+        this.originRect = originRect
         activeKind = kind
         activeSeed = seed
         if (kind == TaskDissolveKind.DUST_COMPLETE || kind == TaskDissolveKind.DUST_CANCEL) {
@@ -320,8 +334,14 @@ class TaskDissolveOverlayView(context: Context) : View(context) {
 
     override fun onDraw(canvas: AndroidCanvas) {
         super.onDraw(canvas)
-        val w = width.toFloat()
-        val h = height.toFloat()
+        val viewW = width.toFloat()
+        val viewH = height.toFloat()
+        if (viewW <= 0f || viewH <= 0f) return
+
+        val ox = originRect?.left ?: 0f
+        val oy = originRect?.top ?: 0f
+        val w = originRect?.width() ?: viewW
+        val h = originRect?.height() ?: viewH
         if (w <= 0f || h <= 0f) return
 
         when (activeKind) {
@@ -336,8 +356,8 @@ class TaskDissolveOverlayView(context: Context) : View(context) {
 
                     val pxSize = particle.sizeDp * density * sampled.scale
                     val half = pxSize * 0.5f
-                    val cx = sampled.xNorm * w
-                    val cy = sampled.yNorm * h
+                    val cx = ox + sampled.xNorm * w
+                    val cy = oy + sampled.yNorm * h
                     drawRect.set(cx - half, cy - half, cx + half, cy + half)
                     paint.color = resolvedColors[i]
                     paint.alpha = (sampled.alpha * 255f).toInt().coerceIn(0, 255)
@@ -355,8 +375,8 @@ class TaskDissolveOverlayView(context: Context) : View(context) {
                 for (i in 0 until smokePuffCount) {
                     val lt = ((t - puffDelay[i]) / max(0.2f, 1f - puffDelay[i])).coerceIn(0f, 1f)
                     if (lt <= 0f) continue
-                    val cx = puffNx[i] * w + puffDrift[i] * lt
-                    val cy = h * 0.52f - puffSpeed[i] * lt
+                    val cx = ox + puffNx[i] * w + puffDrift[i] * lt
+                    val cy = oy + h * 0.52f - puffSpeed[i] * lt
                     val rad = (13f + lt * 16f) * density * puffRxScale[i]
                     drawSteppedBubblePuff(canvas, cx, cy, rad, step, aInt)
                 }
@@ -383,17 +403,17 @@ class TaskDissolveOverlayView(context: Context) : View(context) {
                             band in 2f..5.5f -> {
                                 pixelPaint.color = 0xFFFEF08A.toInt()
                                 pixelPaint.alpha = 255
-                                canvas.drawRect(px, py, px + step, py + step, pixelPaint)
+                                canvas.drawRect(ox + px, oy + py, ox + px + step, oy + py + step, pixelPaint)
                             }
                             band in -1.5f..2f -> {
                                 pixelPaint.color = 0xFFF97316.toInt()
                                 pixelPaint.alpha = 255
-                                canvas.drawRect(px, py, px + step, py + step, pixelPaint)
+                                canvas.drawRect(ox + px, oy + py, ox + px + step, oy + py + step, pixelPaint)
                             }
                             band in -5.5f..-1.5f -> {
                                 pixelPaint.color = 0xFF292524.toInt()
                                 pixelPaint.alpha = 230
-                                canvas.drawRect(px, py, px + step, py + step, pixelPaint)
+                                canvas.drawRect(ox + px, oy + py, ox + px + step, oy + py + step, pixelPaint)
                             }
                         }
                         px += step
@@ -403,8 +423,8 @@ class TaskDissolveOverlayView(context: Context) : View(context) {
                 for (i in 0 until ashCount) {
                     val lt = ((t - ashDelay[i]) / max(0.2f, 1f - ashDelay[i])).coerceIn(0f, 1f)
                     if (lt <= 0f) continue
-                    val fx = floor((ashNx[i] * w + ashVx[i] * lt + sin(lt * 10f + i) * 7f * density) / step) * step
-                    val fy = floor((ashNy[i] * h + ashVy[i] * lt) / step) * step
+                    val fx = floor((ox + ashNx[i] * w + ashVx[i] * lt + sin(lt * 10f + i) * 7f * density) / step) * step
+                    val fy = floor((oy + ashNy[i] * h + ashVy[i] * lt) / step) * step
                     val aInt = ((1f - lt * 0.65f) * 245f).toInt().coerceIn(0, 255)
                     pixelPaint.color = if (ashEmber[i]) 0xFFFB923C.toInt() else 0xFF27272A.toInt()
                     pixelPaint.alpha = aInt

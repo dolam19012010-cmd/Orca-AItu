@@ -156,6 +156,8 @@ import com.csorca.orcaaitu.service.FloatingBubbleVoiceHelper
 import com.csorca.orcaaitu.ui.components.AituIconKind
 import com.csorca.orcaaitu.ui.components.AituVectorIcon
 import com.csorca.orcaaitu.ui.components.SoundWaveVisualizerView
+import com.csorca.orcaaitu.ui.components.pixelPanelFrame
+import com.csorca.orcaaitu.ui.theme.AppThemePreset
 import com.csorca.orcaaitu.ui.theme.LocalAituColors
 import com.csorca.orcaaitu.worker.WorkScheduler
 import java.util.concurrent.atomic.AtomicBoolean
@@ -310,6 +312,7 @@ fun HistoryScreen(
             .padding(16.dp)
     ) {
         // Switch Tabs: Shift Summaries vs Raw Notifications (Only 2 clean tabs!)
+        val isPixelNature = !palette.isCustomWallpaper && palette.preset == AppThemePreset.PIXEL_NATURE
         TabRow(
             selectedTabIndex = selectedTab,
             containerColor = palette.glassSurface,
@@ -323,7 +326,17 @@ fun HistoryScreen(
             divider = {},
             modifier = Modifier
                 .clip(RoundedCornerShape(12.dp))
-                .border(1.dp, palette.glassBorder, RoundedCornerShape(12.dp))
+                .then(
+                    if (isPixelNature) {
+                        Modifier.pixelPanelFrame(
+                            accentColor = palette.primary,
+                            cornerRadiusDp = 12.dp,
+                            subtle = true
+                        )
+                    } else {
+                        Modifier.border(1.dp, palette.glassBorder, RoundedCornerShape(12.dp))
+                    }
+                )
         ) {
             Tab(
                 selected = selectedTab == 0,
@@ -1069,11 +1082,23 @@ private fun HistoryAiPromptCard(
         )
     }
 
+    val isPixelNature = !palette.isCustomWallpaper && palette.preset == AppThemePreset.PIXEL_NATURE
     Card(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .then(
+                if (isPixelNature) {
+                    Modifier.pixelPanelFrame(
+                        accentColor = if (isDeferMode) palette.amber else palette.accent,
+                        cornerRadiusDp = 16.dp
+                    )
+                } else {
+                    Modifier
+                }
+            ),
         shape = RoundedCornerShape(16.dp),
         colors = CardDefaults.cardColors(containerColor = palette.glassSurface),
-        border = BorderStroke(1.dp, if (isDeferMode) palette.amber.copy(alpha = 0.45f) else palette.cardBorder)
+        border = if (isPixelNature) null else BorderStroke(1.dp, if (isDeferMode) palette.amber.copy(alpha = 0.45f) else palette.cardBorder)
     ) {
         Column(
             modifier = Modifier
@@ -1514,14 +1539,26 @@ private fun InAppLiveRunCard(
     onOpenSettings: (() -> Unit)? = null
 ) {
     val palette = LocalAituColors.current
+    val isPixelNature = !palette.isCustomWallpaper && palette.preset == AppThemePreset.PIXEL_NATURE
     val isError = !runState.isRunning && !runState.errorMessage.isNullOrBlank()
     Card(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .then(
+                if (isPixelNature) {
+                    Modifier.pixelPanelFrame(
+                        accentColor = if (isError) palette.rose else palette.accent,
+                        cornerRadiusDp = 16.dp
+                    )
+                } else {
+                    Modifier
+                }
+            ),
         shape = RoundedCornerShape(16.dp),
         colors = CardDefaults.cardColors(
             containerColor = if (isError) palette.rose.copy(alpha = 0.10f) else palette.glassSurface
         ),
-        border = BorderStroke(
+        border = if (isPixelNature) null else BorderStroke(
             1.dp,
             if (isError) palette.rose.copy(alpha = 0.5f) else palette.accent.copy(alpha = 0.45f)
         )
@@ -1695,10 +1732,21 @@ fun RawNotificationCard(
         }
     }
 
+    val isPixelNature = !palette.isCustomWallpaper && palette.preset == AppThemePreset.PIXEL_NATURE
     Card(
         modifier = Modifier
             .fillMaxWidth()
-            .border(1.dp, palette.glassBorder, RoundedCornerShape(12.dp)),
+            .then(
+                if (isPixelNature) {
+                    Modifier.pixelPanelFrame(
+                        accentColor = appColor,
+                        cornerRadiusDp = 12.dp,
+                        subtle = true
+                    )
+                } else {
+                    Modifier.border(1.dp, palette.glassBorder, RoundedCornerShape(12.dp))
+                }
+            ),
         shape = RoundedCornerShape(12.dp),
         colors = CardDefaults.cardColors(containerColor = palette.glassSurface)
     ) {

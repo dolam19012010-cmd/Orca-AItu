@@ -93,6 +93,7 @@ import com.csorca.orcaaitu.service.OemSurvivalHelper
 import kotlinx.coroutines.launch
 import com.csorca.orcaaitu.ui.components.AituIconKind
 import com.csorca.orcaaitu.ui.components.AituVectorIcon
+import com.csorca.orcaaitu.ui.components.pixelPanelFrame
 import com.csorca.orcaaitu.ui.theme.AccentCyan
 import com.csorca.orcaaitu.ui.theme.AccentEmerald
 import com.csorca.orcaaitu.ui.theme.AccentRose
@@ -184,8 +185,20 @@ private fun RemovableHourChip(
     modifier: Modifier = Modifier,
     onRemove: () -> Unit
 ) {
+    val palette = LocalAituColors.current
+    val isPixelNature = !palette.isCustomWallpaper && palette.preset == AppThemePreset.PIXEL_NATURE
     Card(
-        modifier = modifier.border(1.dp, CardBorder, RoundedCornerShape(12.dp)),
+        modifier = modifier.then(
+            if (isPixelNature) {
+                Modifier.pixelPanelFrame(
+                    accentColor = AccentCyan,
+                    cornerRadiusDp = 12.dp,
+                    subtle = true
+                )
+            } else {
+                Modifier.border(1.dp, CardBorder, RoundedCornerShape(12.dp))
+            }
+        ),
         shape = RoundedCornerShape(12.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.background)
     ) {
@@ -336,11 +349,19 @@ internal fun RecommendedPermissionsBanner(
 ) {
     val context = LocalContext.current
     val strings = LocalAppStrings.current
+    val palette = LocalAituColors.current
+    val isPixelNature = !palette.isCustomWallpaper && palette.preset == AppThemePreset.PIXEL_NATURE
 
     Card(
         modifier = Modifier
             .fillMaxWidth()
-            .border(1.dp, PrimaryIndigo.copy(alpha = 0.5f), RoundedCornerShape(16.dp)),
+            .then(
+                if (isPixelNature) {
+                    Modifier.pixelPanelFrame(accentColor = PrimaryIndigo, cornerRadiusDp = 16.dp)
+                } else {
+                    Modifier.border(1.dp, PrimaryIndigo.copy(alpha = 0.5f), RoundedCornerShape(16.dp))
+                }
+            ),
         shape = RoundedCornerShape(16.dp),
         colors = CardDefaults.cardColors(containerColor = SurfaceDark)
     ) {
@@ -1209,10 +1230,18 @@ internal fun AppInfoSection(
     onBackupClick: () -> Unit,
     onRestoreClick: () -> Unit
 ) {
+    val palette = LocalAituColors.current
+    val isPixelNature = !palette.isCustomWallpaper && palette.preset == AppThemePreset.PIXEL_NATURE
     Card(
         modifier = Modifier
             .fillMaxWidth()
-            .border(1.dp, GlassBorder, RoundedCornerShape(16.dp)),
+            .then(
+                if (isPixelNature) {
+                    Modifier.pixelPanelFrame(accentColor = palette.primary, cornerRadiusDp = 16.dp)
+                } else {
+                    Modifier.border(1.dp, GlassBorder, RoundedCornerShape(16.dp))
+                }
+            ),
         shape = RoundedCornerShape(16.dp),
         colors = CardDefaults.cardColors(containerColor = GlassSurfaceDark)
     ) {
@@ -1387,7 +1416,17 @@ internal fun AppInfoSection(
                     Card(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .border(1.dp, AccentCyan.copy(alpha = 0.45f), RoundedCornerShape(10.dp)),
+                            .then(
+                                if (isPixelNature) {
+                                    Modifier.pixelPanelFrame(
+                                        accentColor = AccentCyan,
+                                        cornerRadiusDp = 10.dp,
+                                        subtle = true
+                                    )
+                                } else {
+                                    Modifier.border(1.dp, AccentCyan.copy(alpha = 0.45f), RoundedCornerShape(10.dp))
+                                }
+                            ),
                         shape = RoundedCornerShape(10.dp),
                         colors = CardDefaults.cardColors(containerColor = AccentCyan.copy(alpha = 0.08f))
                     ) {

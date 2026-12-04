@@ -79,6 +79,7 @@ import com.csorca.orcaaitu.ui.components.LocalPixelVfxController
 import com.csorca.orcaaitu.ui.components.PixelTaskVisualState
 import com.csorca.orcaaitu.ui.components.TaskDissolveContainer
 import com.csorca.orcaaitu.ui.components.TaskDissolveKind
+import com.csorca.orcaaitu.ui.components.pixelPanelFrame
 import com.csorca.orcaaitu.ui.components.pixelTaskCardFrame
 import com.csorca.orcaaitu.ui.components.resolvePixelTaskVisualState
 import com.csorca.orcaaitu.ui.locale.AppLanguage
@@ -268,7 +269,13 @@ fun TwoPartSummaryCard(
     Card(
         modifier = Modifier
             .fillMaxWidth()
-            .border(1.dp, palette.glassBorder, RoundedCornerShape(16.dp)),
+            .then(
+                if (isPixelNature) {
+                    Modifier.pixelPanelFrame(accentColor = palette.primary, cornerRadiusDp = 16.dp)
+                } else {
+                    Modifier.border(1.dp, palette.glassBorder, RoundedCornerShape(16.dp))
+                }
+            ),
         shape = RoundedCornerShape(16.dp),
         colors = CardDefaults.cardColors(containerColor = palette.glassSurface)
     ) {
@@ -344,10 +351,20 @@ fun TwoPartSummaryCard(
             Card(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .border(
-                        width = 1.dp,
-                        color = if (isThisCardSpeaking) palette.accent else palette.glassBorderSubtle,
-                        shape = RoundedCornerShape(12.dp)
+                    .then(
+                        if (isPixelNature) {
+                            Modifier.pixelPanelFrame(
+                                accentColor = if (isThisCardSpeaking) palette.accent else palette.emerald,
+                                cornerRadiusDp = 12.dp,
+                                subtle = !isThisCardSpeaking
+                            )
+                        } else {
+                            Modifier.border(
+                                width = 1.dp,
+                                color = if (isThisCardSpeaking) palette.accent else palette.glassBorderSubtle,
+                                shape = RoundedCornerShape(12.dp)
+                            )
+                        }
                     )
                     .combinedClickable(
                         onClick = {
@@ -467,7 +484,17 @@ fun TwoPartSummaryCard(
                     Card(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .border(1.dp, palette.glassBorderSubtle, RoundedCornerShape(12.dp)),
+                            .then(
+                                if (isPixelNature) {
+                                    Modifier.pixelPanelFrame(
+                                        accentColor = palette.emerald,
+                                        cornerRadiusDp = 12.dp,
+                                        subtle = true
+                                    )
+                                } else {
+                                    Modifier.border(1.dp, palette.glassBorderSubtle, RoundedCornerShape(12.dp))
+                                }
+                            ),
                         shape = RoundedCornerShape(12.dp),
                         colors = CardDefaults.cardColors(containerColor = palette.glassSurfaceInner)
                     ) {
@@ -517,9 +544,9 @@ fun TwoPartSummaryCard(
                                         onOpenAlarmDetail = { selectedTaskForAlarm = task },
                                         onComplete = {
                                             if (dissolvingTasks.containsKey(task.title)) return@SwipeableTaskItemRow
+                                            dissolvingTasks[task.title] = DissolvingTaskState(completeDissolveKind, fromDoneList = false)
                                             prefs.setTaskPinned(task.title, false)
                                             SystemAlarmHelper.markTaskCompleted(context, task.title, alarmId)
-                                            dissolvingTasks[task.title] = DissolvingTaskState(completeDissolveKind, fromDoneList = false)
                                             Toast.makeText(context, "✓ Đã hoàn thành: ${task.title.take(20)}...", Toast.LENGTH_SHORT).show()
                                         },
                                         onRequestCancel = {
@@ -563,9 +590,9 @@ fun TwoPartSummaryCard(
                                         onOpenAlarmDetail = { selectedTaskForAlarm = task },
                                         onComplete = {
                                             if (dissolvingTasks.containsKey(task.title)) return@SwipeableTaskItemRow
+                                            dissolvingTasks[task.title] = DissolvingTaskState(completeDissolveKind, fromDoneList = false)
                                             prefs.setTaskPinned(task.title, false)
                                             SystemAlarmHelper.markTaskCompleted(context, task.title, alarmId)
-                                            dissolvingTasks[task.title] = DissolvingTaskState(completeDissolveKind, fromDoneList = false)
                                             Toast.makeText(context, "✓ Đã hoàn thành: ${task.title.take(20)}...", Toast.LENGTH_SHORT).show()
                                         },
                                         onRequestCancel = {
@@ -700,14 +727,14 @@ fun TwoPartSummaryCard(
             confirmButton = {
                 Button(
                     onClick = {
-                        prefs.setTaskPinned(cancellingTask.title, false)
-                        SystemAlarmHelper.markTaskCancelled(context, cancellingTask.title, cancellingAlarmId)
                         if (!dissolvingTasks.containsKey(cancellingTask.title)) {
                             dissolvingTasks[cancellingTask.title] = DissolvingTaskState(
                                 kind = cancelDissolveKind,
                                 fromDoneList = fromDoneList
                             )
                         }
+                        prefs.setTaskPinned(cancellingTask.title, false)
+                        SystemAlarmHelper.markTaskCancelled(context, cancellingTask.title, cancellingAlarmId)
                         Toast.makeText(context, "Đã hủy nhiệm vụ. AI sẽ không đề xuất lại.", Toast.LENGTH_SHORT).show()
                         taskToConfirmCancel = null
                     },
@@ -833,20 +860,19 @@ private fun SwipeableTaskItemRow(
     val proposedTimeLabel = parsedDt?.timeLabel ?: (if (isEn) "Alarm" else "Hẹn giờ")
     var cardRootBounds by remember(task.title) { mutableStateOf<Rect?>(null) }
     val isExternalPixelVfx = pixelVfxController != null &&
-        cardRootBounds != null &&
         (dissolveKind == TaskDissolveKind.PIXEL_SMOKE || dissolveKind == TaskDissolveKind.PIXEL_BURN)
+    var hasLaunchedExternalVfx by remember(dissolveKind, task.title) { mutableStateOf(false) }
 
-    LaunchedEffect(dissolveKind, task.title) {
-        if ((dissolveKind == TaskDissolveKind.PIXEL_SMOKE || dissolveKind == TaskDissolveKind.PIXEL_BURN) &&
-            pixelVfxController != null
-        ) {
-            cardRootBounds?.let { bounds ->
-                pixelVfxController.launch(
-                    kind = dissolveKind,
-                    boundsInRoot = bounds,
-                    seedBase = task.title.hashCode()
-                )
-            }
+    LaunchedEffect(dissolveKind, task.title, cardRootBounds) {
+        val controller = pixelVfxController ?: return@LaunchedEffect
+        if (!hasLaunchedExternalVfx && isExternalPixelVfx) {
+            val bounds = cardRootBounds ?: return@LaunchedEffect
+            hasLaunchedExternalVfx = true
+            controller.launch(
+                kind = dissolveKind!!,
+                boundsInRoot = bounds,
+                seedBase = task.title.hashCode()
+            )
         }
     }
 
@@ -885,6 +911,9 @@ private fun SwipeableTaskItemRow(
 
     SwipeToDismissBox(
         state = dismissState,
+        modifier = Modifier.onGloballyPositioned { coords ->
+            cardRootBounds = coords.boundsInRoot()
+        },
         enableDismissFromStartToEnd = dissolveKind == null && !isCompleted && !isCancelled,
         enableDismissFromEndToStart = dissolveKind == null && !isCompleted && !isCancelled,
         backgroundContent = {
@@ -973,9 +1002,6 @@ private fun SwipeableTaskItemRow(
             Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .onGloballyPositioned { coords ->
-                    cardRootBounds = coords.boundsInRoot()
-                }
                 .background(cardBgColor, RoundedCornerShape(10.dp))
                 .then(borderMod)
                 .combinedClickable(

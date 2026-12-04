@@ -121,6 +121,7 @@ import com.csorca.orcaaitu.service.FloatingBubbleService
 import com.csorca.orcaaitu.service.OemSurvivalHelper
 import com.csorca.orcaaitu.ui.components.MultiSessionManagementSection
 import com.csorca.orcaaitu.ui.components.OnboardingGuideDialog
+import com.csorca.orcaaitu.ui.components.pixelPanelFrame
 import com.csorca.orcaaitu.ui.theme.AccentCyan
 import com.csorca.orcaaitu.ui.theme.AccentEmerald
 import com.csorca.orcaaitu.ui.theme.AccentRose
@@ -167,13 +168,25 @@ private fun SettingsCategoryCard(
         label = "arrowRotation"
     )
 
+    val palette = LocalAituColors.current
+    val isPixelNature = !palette.isCustomWallpaper && palette.preset == AppThemePreset.PIXEL_NATURE
     Card(
         modifier = Modifier
             .fillMaxWidth()
-            .border(
-                1.dp,
-                if (isExpanded) iconBgColor.copy(alpha = 0.5f) else GlassBorder,
-                RoundedCornerShape(16.dp)
+            .then(
+                if (isPixelNature) {
+                    Modifier.pixelPanelFrame(
+                        accentColor = iconBgColor,
+                        cornerRadiusDp = 16.dp,
+                        subtle = !isExpanded
+                    )
+                } else {
+                    Modifier.border(
+                        1.dp,
+                        if (isExpanded) iconBgColor.copy(alpha = 0.5f) else GlassBorder,
+                        RoundedCornerShape(16.dp)
+                    )
+                }
             ),
         shape = RoundedCornerShape(16.dp),
         colors = CardDefaults.cardColors(containerColor = GlassSurfaceDark)
@@ -257,12 +270,24 @@ private fun SettingsContextToggleRow(
     onLongClick: (() -> Unit)? = null
 ) {
     val haptic = LocalHapticFeedback.current
+    val palette = LocalAituColors.current
+    val isPixelNature = !palette.isCustomWallpaper && palette.preset == AppThemePreset.PIXEL_NATURE
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(10.dp))
             .background(SurfaceVariantDark.copy(alpha = 0.4f))
-            .border(1.dp, CardBorder, RoundedCornerShape(10.dp))
+            .then(
+                if (isPixelNature) {
+                    Modifier.pixelPanelFrame(
+                        accentColor = palette.primary,
+                        cornerRadiusDp = 10.dp,
+                        subtle = true
+                    )
+                } else {
+                    Modifier.border(1.dp, CardBorder, RoundedCornerShape(10.dp))
+                }
+            )
             .combinedClickable(
                 onClick = { onCheckedChange(!checked) },
                 onLongClick = onLongClick?.let { callback ->
@@ -563,11 +588,24 @@ fun SettingsScreen(
 
         // Top-level Session Switcher Bar (App-Cloning Độc Lập)
         item(key = "session_switcher") {
+        val switcherPalette = LocalAituColors.current
+        val isPixelNatureSwitcher = !switcherPalette.isCustomWallpaper && switcherPalette.preset == AppThemePreset.PIXEL_NATURE
         Card(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .then(
+                    if (isPixelNatureSwitcher) {
+                        Modifier.pixelPanelFrame(
+                            accentColor = switcherPalette.primary,
+                            cornerRadiusDp = 16.dp
+                        )
+                    } else {
+                        Modifier
+                    }
+                ),
             shape = RoundedCornerShape(16.dp),
             colors = CardDefaults.cardColors(containerColor = GlassSurfaceDark),
-            border = BorderStroke(1.dp, GlassBorder)
+            border = if (isPixelNatureSwitcher) null else BorderStroke(1.dp, GlassBorder)
         ) {
             Column(
                 modifier = Modifier.padding(14.dp),
@@ -1712,10 +1750,22 @@ fun SettingsScreen(
                                         SmartAlarmStatus.CANCELLED -> AccentRose
                                         SmartAlarmStatus.EXPIRED -> TextMutedDark
                                     }
+                                    val diagPalette = LocalAituColors.current
+                                    val isPixelNatureDiag = !diagPalette.isCustomWallpaper && diagPalette.preset == AppThemePreset.PIXEL_NATURE
                                     Card(
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .border(1.dp, statusColor.copy(alpha = 0.35f), RoundedCornerShape(10.dp)),
+                                            .then(
+                                                if (isPixelNatureDiag) {
+                                                    Modifier.pixelPanelFrame(
+                                                        accentColor = statusColor,
+                                                        cornerRadiusDp = 10.dp,
+                                                        subtle = true
+                                                    )
+                                                } else {
+                                                    Modifier.border(1.dp, statusColor.copy(alpha = 0.35f), RoundedCornerShape(10.dp))
+                                                }
+                                            ),
                                         shape = RoundedCornerShape(10.dp),
                                         colors = CardDefaults.cardColors(containerColor = GlassSurfaceInner)
                                     ) {
@@ -1806,10 +1856,22 @@ fun SettingsScreen(
                             verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
                             items(contextualMemories, key = { it.id }) { memory ->
+                                val memPalette = LocalAituColors.current
+                                val isPixelNatureMem = !memPalette.isCustomWallpaper && memPalette.preset == AppThemePreset.PIXEL_NATURE
                                 Card(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .border(1.dp, AccentEmerald.copy(alpha = 0.35f), RoundedCornerShape(10.dp)),
+                                        .then(
+                                            if (isPixelNatureMem) {
+                                                Modifier.pixelPanelFrame(
+                                                    accentColor = AccentEmerald,
+                                                    cornerRadiusDp = 10.dp,
+                                                    subtle = true
+                                                )
+                                            } else {
+                                                Modifier.border(1.dp, AccentEmerald.copy(alpha = 0.35f), RoundedCornerShape(10.dp))
+                                            }
+                                        ),
                                     shape = RoundedCornerShape(10.dp),
                                     colors = CardDefaults.cardColors(containerColor = GlassSurfaceInner)
                                 ) {
