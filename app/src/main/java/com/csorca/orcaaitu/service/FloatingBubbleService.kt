@@ -28,10 +28,12 @@ import android.graphics.Outline
 import android.graphics.Paint
 import android.graphics.PixelFormat
 import android.graphics.PorterDuff
+import android.graphics.PorterDuffColorFilter
 import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.Shader
 import android.graphics.Typeface
+import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
 import android.hardware.SensorManager
@@ -113,6 +115,8 @@ import com.csorca.orcaaitu.domain.filter.TaskItem
 import com.csorca.orcaaitu.domain.filter.TaskStatus
 import com.csorca.orcaaitu.ui.MainActivity
 import com.csorca.orcaaitu.ui.theme.BubbleThemeColors
+import com.csorca.orcaaitu.ui.theme.CollapsedOrbStyle
+import com.csorca.orcaaitu.ui.theme.PixelMeadowOrbArt
 import com.csorca.orcaaitu.ui.theme.resolveBubbleThemeColors
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CancellationException
@@ -205,6 +209,10 @@ class FloatingBubbleService : Service() {
         }
     }
     private var unreadDotView: View? = null
+    private var pixelMeadowOrbBitmap: Bitmap? = null
+    private var pixelPoppyBadgeBitmap: Bitmap? = null
+    private var pixelHaloLogoBitmap: Bitmap? = null
+    private var pixelHaloLogoSizePx: Int = 0
     private var lastKnownSummaryId: Long? = null
     private var prewarmedCardShell: CardShellHolder? = null
     private var lastWindowInsets: WindowInsetsCompat? = null
@@ -805,11 +813,71 @@ class FloatingBubbleService : Service() {
         }
     }
 
+    private fun collapsedBubbleSizePx(
+        orbStyle: CollapsedOrbStyle = resolveBubbleThemeColors(this).collapsedOrb
+    ): Int = dpToPx(orbStyle.containerSizeDp)
+
+    private fun getOrCreatePixelMeadowOrbBitmap(): Bitmap {
+        pixelMeadowOrbBitmap?.let { if (!it.isRecycled) return it }
+        val n = PixelMeadowOrbArt.ORB_GRID_SIZE
+        val bmp = Bitmap.createBitmap(PixelMeadowOrbArt.buildMeadowOrbPixels(), n, n, Bitmap.Config.ARGB_8888)
+        pixelMeadowOrbBitmap = bmp
+        return bmp
+    }
+
+    private fun getOrCreatePixelPoppyBadgeBitmap(): Bitmap {
+        pixelPoppyBadgeBitmap?.let { if (!it.isRecycled) return it }
+        val n = PixelMeadowOrbArt.POPPY_BADGE_GRID_SIZE
+        val bmp = Bitmap.createBitmap(PixelMeadowOrbArt.buildPixelPoppyBadgePixels(), n, n, Bitmap.Config.ARGB_8888)
+        pixelPoppyBadgeBitmap = bmp
+        return bmp
+    }
+
+    private fun getOrCreatePixelHaloLogoBitmap(iconSizePx: Int): Bitmap {
+        pixelHaloLogoBitmap?.let { cached ->
+            if (!cached.isRecycled && pixelHaloLogoSizePx == iconSizePx) return cached
+        }
+        val size = iconSizePx.coerceAtLeast(16)
+        val raw = BitmapFactory.decodeResource(resources, R.drawable.ic_aitu_logo)
+        val out = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+        if (raw != null) {
+            val step = (size * 0.032f).coerceAtLeast(1f)
+            val pad = kotlin.math.ceil(step.toDouble()).toInt().coerceAtLeast(1)
+            val innerSize = (size - pad * 2).coerceAtLeast(8)
+            val innerBmp = if (raw.width != innerSize || raw.height != innerSize) {
+                Bitmap.createScaledBitmap(raw, innerSize, innerSize, true).also {
+                    if (it !== raw) raw.recycle()
+                }
+            } else {
+                raw
+            }
+            val canvas = Canvas(out)
+            val haloPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
+                colorFilter = PorterDuffColorFilter(0xF0FFFFFF.toInt(), PorterDuff.Mode.SRC_IN)
+            }
+            val left = pad.toFloat()
+            val top = pad.toFloat()
+            canvas.drawBitmap(innerBmp, left - step, top, haloPaint)
+            canvas.drawBitmap(innerBmp, left + step, top, haloPaint)
+            canvas.drawBitmap(innerBmp, left, top - step, haloPaint)
+            canvas.drawBitmap(innerBmp, left, top + step, haloPaint)
+
+            val fgPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
+                colorFilter = PorterDuffColorFilter(0xFF0B1120.toInt(), PorterDuff.Mode.SRC_IN)
+            }
+            canvas.drawBitmap(innerBmp, left, top, fgPaint)
+            innerBmp.recycle()
+        }
+        pixelHaloLogoBitmap = out
+        pixelHaloLogoSizePx = iconSizePx
+        return out
+    }
+
     @SuppressLint("ClickableViewAccessibility")
     private fun createFloatingBubble() {
         val layoutFlag = WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
 
-        val bubbleSize = dpToPx(44)
+        val bubbleSize = collapsedBubbleSizePx()
         isAttachedLeft = true
         lastCollapsedX = dpToPx(8)
         lastCollapsedY = dpToPx(180)
@@ -1057,10 +1125,11 @@ class FloatingBubbleService : Service() {
         isExpanded = false
         root.alpha = 1.0f
 
+        val orbStyle = resolveBubbleThemeColors(this).collapsedOrb
         val dm = resources.displayMetrics
         val screenWidth = dm.widthPixels
         val screenHeight = dm.heightPixels
-        val bubbleSize = dpToPx(44)
+        val bubbleSize = collapsedBubbleSizePx(orbStyle)
         val minY = dpToPx(28) // Giảm bớt giới hạn trên, cho phép kéo lên gần sát thanh trạng thái
         val maxY = screenHeight - bubbleSize - dpToPx(32) // Giảm bớt giới hạn dưới, cho phép kéo xuống thấp hơn
 
@@ -1106,9 +1175,8 @@ class FloatingBubbleService : Service() {
             } catch (e: Exception) {}
         }
 
-        val orbStyle = resolveBubbleThemeColors(this).collapsedOrb
         val borderStrokePx = kotlin.math.round(dpToPxFloat(orbStyle.borderWidthDp)).toInt().coerceAtLeast(1)
-        // Bubble Container: 44dp compact circle
+        // Bubble Container: 44dp compact circle (50dp for unclipped PIXEL_NATURE meadow + canopy/branch)
         val bubble = FrameLayout(this).apply {
             alpha = currentAlpha
             scaleX = currentScale
@@ -1116,19 +1184,26 @@ class FloatingBubbleService : Service() {
             layoutParams = FrameLayout.LayoutParams(bubbleSize, bubbleSize).apply {
                 gravity = Gravity.CENTER
             }
-            background = GradientDrawable().apply {
-                shape = GradientDrawable.OVAL
-                colors = orbStyle.gradientColors.toIntArray()
-                gradientType = GradientDrawable.RADIAL_GRADIENT
-                if (orbStyle.radialCenterOffset) {
-                    setGradientCenter(0.35f, 0.32f)
-                    gradientRadius = bubbleSize * 0.60f
-                } else {
-                    gradientRadius = bubbleSize.toFloat()
+            if (orbStyle.usePixelMeadowArt) {
+                background = BitmapDrawable(resources, getOrCreatePixelMeadowOrbBitmap()).apply {
+                    isFilterBitmap = false
                 }
-                setStroke(borderStrokePx, orbStyle.borderColor)
+                elevation = 0f
+            } else {
+                background = GradientDrawable().apply {
+                    shape = GradientDrawable.OVAL
+                    colors = orbStyle.gradientColors.toIntArray()
+                    gradientType = GradientDrawable.RADIAL_GRADIENT
+                    if (orbStyle.radialCenterOffset) {
+                        setGradientCenter(0.35f, 0.32f)
+                        gradientRadius = bubbleSize * 0.60f
+                    } else {
+                        gradientRadius = bubbleSize.toFloat()
+                    }
+                    setStroke(borderStrokePx, orbStyle.borderColor)
+                }
+                elevation = dpToPx(6).toFloat()
             }
-            elevation = dpToPx(6).toFloat()
         }
         activeBubbleView = bubble
 
@@ -1149,34 +1224,47 @@ class FloatingBubbleService : Service() {
             bubble.addView(specularHighlight)
         }
 
-        // Inner Icon (28dp) - Sleek Vector AItu Logo (keeps brand mark across all themes)
+        // Inner Icon - Sleek AItu Logo (pixel-meadow uses crisp white-rimmed dark ink)
+        val iconSize = dpToPx(orbStyle.logoSizeDp)
         val icon = ImageView(this).apply {
-            setImageResource(R.drawable.ic_aitu_logo)
-            orbStyle.logoTintColor?.let { tintColor ->
-                drawable?.mutate()
-                imageTintList = ColorStateList.valueOf(tintColor)
-                imageTintMode = PorterDuff.Mode.SRC_IN
+            if (orbStyle.usePixelMeadowArt) {
+                setImageBitmap(getOrCreatePixelHaloLogoBitmap(iconSize))
+                translationX = dpToPxFloat(0.5f)
+                translationY = dpToPxFloat(0.5f)
+            } else {
+                setImageResource(R.drawable.ic_aitu_logo)
+                orbStyle.logoTintColor?.let { tintColor ->
+                    drawable?.mutate()
+                    imageTintList = ColorStateList.valueOf(tintColor)
+                    imageTintMode = PorterDuff.Mode.SRC_IN
+                }
             }
-            val iconSize = dpToPx(28)
             layoutParams = FrameLayout.LayoutParams(iconSize, iconSize).apply {
                 gravity = Gravity.CENTER
             }
         }
         bubble.addView(icon)
 
-        // Clean Red Dot Indicator (Chấm đỏ thông báo thuần, không số)
-        val dotSize = dpToPx(10)
+        // Unread Indicator: Scarlet Pixel Poppy on PIXEL_NATURE, clean red dot on other themes
+        val dotSize = if (orbStyle.usePixelPoppyUnreadBadge) dpToPx(14) else dpToPx(10)
+        val dotMargin = if (orbStyle.usePixelPoppyUnreadBadge) dpToPx(3) else dpToPx(2)
         val redDot = View(this).apply {
             tag = TAG_UNREAD_RED_DOT
-            background = GradientDrawable().apply {
-                shape = GradientDrawable.OVAL
-                setColor(Color.parseColor("#EF4444"))
-                setStroke(dpToPx(1.5f.toInt().coerceAtLeast(1)), Color.WHITE)
+            background = if (orbStyle.usePixelPoppyUnreadBadge) {
+                BitmapDrawable(resources, getOrCreatePixelPoppyBadgeBitmap()).apply {
+                    isFilterBitmap = false
+                }
+            } else {
+                GradientDrawable().apply {
+                    shape = GradientDrawable.OVAL
+                    setColor(Color.parseColor("#EF4444"))
+                    setStroke(dpToPx(1.5f.toInt().coerceAtLeast(1)), Color.WHITE)
+                }
             }
             layoutParams = FrameLayout.LayoutParams(dotSize, dotSize).apply {
                 gravity = Gravity.TOP or Gravity.END
-                topMargin = dpToPx(2)
-                marginEnd = dpToPx(2)
+                topMargin = dotMargin
+                marginEnd = dotMargin
             }
             visibility = if (UserPreferences.getInstance(this@FloatingBubbleService).hasUnreadSummary()) {
                 View.VISIBLE
@@ -1400,7 +1488,7 @@ class FloatingBubbleService : Service() {
         val p = windowParams ?: return
         val dm = resources.displayMetrics
         val screenWidth = dm.widthPixels
-        val bubbleSize = dpToPx(44)
+        val bubbleSize = collapsedBubbleSizePx()
         val isLeft = isAttachedLeft
 
         bubbleLifecycleHandler.removeCallbacks(toState2Runnable)
@@ -1483,7 +1571,7 @@ class FloatingBubbleService : Service() {
             bubbleView?.scaleX = 1.0f
             bubbleView?.scaleY = 1.0f
 
-            val startX = if (isLeft) -dpToPx(44) else screenWidth
+            val startX = if (isLeft) -bubbleSize else screenWidth
             p.x = startX
             p.y = lastCollapsedY
             try {
@@ -1686,7 +1774,7 @@ class FloatingBubbleService : Service() {
         val dm = resources.displayMetrics
         val screenWidth = dm.widthPixels
         val screenHeight = dm.heightPixels
-        val bubbleSize = dpToPx(44)
+        val bubbleSize = collapsedBubbleSizePx()
         val card = prewarmedCardShell?.cardLayout ?: root.getChildAt(0)
         val cardWidth = card?.width?.takeIf { it > 0 } ?: (screenWidth * 0.94f).toInt().coerceAtMost(dpToPx(500))
         val cardHeight = card?.height?.takeIf { it > 0 } ?: (screenHeight * 0.74f).toInt().coerceAtMost(dpToPx(620))
@@ -3575,7 +3663,7 @@ class FloatingBubbleService : Service() {
         val dm = resources.displayMetrics
         val screenWidth = dm.widthPixels
         val screenHeight = dm.heightPixels
-        val bubbleSize = dpToPx(44)
+        val bubbleSize = collapsedBubbleSizePx()
 
         // Enlarge expanded card: covers comfortable viewing area (~94% width, ~74% height for keyboard clearance)
         val cardWidth = (screenWidth * 0.94f).toInt().coerceAtMost(dpToPx(500))
@@ -4054,7 +4142,7 @@ class FloatingBubbleService : Service() {
         val dm = resources.displayMetrics
         val screenWidth = dm.widthPixels
         val screenHeight = dm.heightPixels
-        val bubbleSize = dpToPx(44)
+        val bubbleSize = collapsedBubbleSizePx()
         val minY = dpToPx(28)
         val maxY = (screenHeight - bubbleSize - dpToPx(32)).coerceAtLeast(minY)
 
@@ -4161,6 +4249,13 @@ class FloatingBubbleService : Service() {
         dismissCircleView = null
         activeBubbleView = null
         unreadDotView = null
+        pixelMeadowOrbBitmap?.let { if (!it.isRecycled) it.recycle() }
+        pixelMeadowOrbBitmap = null
+        pixelPoppyBadgeBitmap?.let { if (!it.isRecycled) it.recycle() }
+        pixelPoppyBadgeBitmap = null
+        pixelHaloLogoBitmap?.let { if (!it.isRecycled) it.recycle() }
+        pixelHaloLogoBitmap = null
+        pixelHaloLogoSizePx = 0
     }
 
     private fun dpToPx(dp: Int): Int {

@@ -24,7 +24,11 @@ data class CollapsedOrbStyle(
     val borderWidthDp: Float,
     val logoTintColor: Int? = null,
     val hasSpecularArc: Boolean = false,
-    val radialCenterOffset: Boolean = false
+    val radialCenterOffset: Boolean = false,
+    val containerSizeDp: Int = 44,
+    val logoSizeDp: Int = 28,
+    val usePixelMeadowArt: Boolean = false,
+    val usePixelPoppyUnreadBadge: Boolean = false
 )
 
 fun resolveCollapsedOrbStyle(
@@ -45,10 +49,14 @@ fun resolveCollapsedOrbStyle(
         AppThemePreset.PIXEL_NATURE -> CollapsedOrbStyle(
             gradientColors = listOf(0xFF38BDF8.toInt(), 0xFF0284C7.toInt()),
             borderColor = 0xFFFFFFFF.toInt(),
-            borderWidthDp = 1.0f,
-            logoTintColor = null,
+            borderWidthDp = 0f,
+            logoTintColor = 0xFF0B1120.toInt(),
             hasSpecularArc = false,
-            radialCenterOffset = false
+            radialCenterOffset = false,
+            containerSizeDp = 50,
+            logoSizeDp = 23,
+            usePixelMeadowArt = true,
+            usePixelPoppyUnreadBadge = true
         )
         AppThemePreset.SWISS_PAPER -> CollapsedOrbStyle(
             gradientColors = listOf(0xFFFFFFFF.toInt(), 0xFFF4F4F5.toInt(), 0xFFE4E4E7.toInt()),

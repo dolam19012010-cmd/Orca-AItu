@@ -157,13 +157,42 @@ class AppThemeAndColorTest {
 
         val pixelOrb = resolveBubbleThemeColors(AppThemePreset.PIXEL_NATURE, useCustomWallpaper = false).collapsedOrb
         assertEquals(listOf(0xFF38BDF8.toInt(), 0xFF0284C7.toInt()), pixelOrb.gradientColors)
-        assertEquals(null, pixelOrb.logoTintColor)
+        assertEquals(0xFF0B1120.toInt(), pixelOrb.logoTintColor)
+        assertEquals(50, pixelOrb.containerSizeDp)
+        assertEquals(23, pixelOrb.logoSizeDp)
+        assertTrue(pixelOrb.usePixelMeadowArt)
+        assertTrue(pixelOrb.usePixelPoppyUnreadBadge)
         assertFalse(pixelOrb.hasSpecularArc)
 
         // Custom Liquid Glass wallpaper keeps the default black-white orb regardless of underlying preset
         AppThemePreset.entries.forEach { preset ->
             val customOrb = resolveBubbleThemeColors(preset, useCustomWallpaper = true).collapsedOrb
             assertEquals("Custom wallpaper on $preset should keep default orb", obsidianOrb, customOrb)
+            assertEquals(44, customOrb.containerSizeDp)
+            assertFalse(customOrb.usePixelMeadowArt)
+            assertFalse(customOrb.usePixelPoppyUnreadBadge)
         }
+    }
+
+    @Test
+    fun `pixelMeadowOrbArt generates 64x64 Q4-B meadow orb and 16x16 scarlet poppy badge with transparent margins`() {
+        val orb = PixelMeadowOrbArt.buildMeadowOrbPixels()
+        assertEquals(64 * 64, orb.size)
+        // Outer corners stay transparent so overhanging foliage/wood keep a natural silhouette
+        assertEquals(0, orb[0])
+        assertEquals(0, orb[63])
+        assertEquals(0, orb[63 * 64])
+        assertEquals(0, orb[63 * 64 + 63])
+        // Center contains meadow/water sky pixels and overhanging top-left canopy / bottom-right oak branch
+        assertTrue(orb.any { it == 0xFF4ADE80.toInt() || it == 0xFFBEF264.toInt() })
+        assertTrue(orb.any { it == 0xFF3E2718.toInt() || it == 0xFF966A47.toInt() })
+
+        val poppy = PixelMeadowOrbArt.buildPixelPoppyBadgePixels()
+        assertEquals(16 * 16, poppy.size)
+        assertEquals(0, poppy[0])
+        assertEquals(0, poppy[15])
+        assertTrue(poppy.any { it == 0xFFEF4444.toInt() || it == 0xFFDC2626.toInt() })
+        assertTrue(poppy.any { it == 0xFFFDE047.toInt() })
+        assertTrue(poppy.any { it == 0xF0FFFFFF.toInt() })
     }
 }
