@@ -1183,7 +1183,7 @@ class BubbleTaskBoardController(
 
                         if (!isSwiping && Math.abs(dx) > touchSlop && Math.abs(dx) > Math.abs(dy) * 1.5f) {
                             val allowRight = !isCompleted && !isCancelled
-                            val allowLeft = !isCancelled
+                            val allowLeft = !isCompleted && !isCancelled
                             if ((dx > 0 && allowRight) || (dx < 0 && allowLeft)) {
                                 isSwiping = true
                                 hasCancelledHold = true
@@ -1195,7 +1195,7 @@ class BubbleTaskBoardController(
                         if (isSwiping) {
                             val clampedDx = when {
                                 dx > 0 && (isCompleted || isCancelled) -> 0f
-                                dx < 0 && isCancelled -> 0f
+                                dx < 0 && (isCompleted || isCancelled) -> 0f
                                 else -> dx
                             }
                             v.translationX = clampedDx
@@ -1323,7 +1323,7 @@ class BubbleTaskBoardController(
                                 TaskDissolveKind.DUST_COMPLETE
                             }
                             playDustDissolveAndRemove(completeKind, cleanTitle)
-                        } else if (dx < -swipeThreshold && !isCancelled) {
+                        } else if (dx < -swipeThreshold && !isCompleted && !isCancelled) {
                             isSwipeAnimating = true
                             dismissedTaskTitles.add(cleanTitle)
                             UserPreferences.getInstance(context).setTaskPinned(cleanTitle, false)

@@ -1,6 +1,5 @@
 package com.csorca.orcaaitu.ui.components
 
-import android.graphics.Bitmap
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.atan2
@@ -91,37 +90,6 @@ internal val ORCA_C1_CELLS: ByteArray = ByteArray(ORCA_GRID_W * ORCA_GRID_H).app
             }
         }
     }
-}
-
-/**
- * Creates a crisp upscaled Model C1 Orca bitmap (used by the collapsed floating bubble orb).
- */
-fun createOrcaC1PixelBitmap(scale: Int = 3): Bitmap {
-    val s = scale.coerceAtLeast(1)
-    val w = ORCA_GRID_W * s
-    val h = ORCA_GRID_H * s
-    val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
-    val pixels = IntArray(w * h)
-    for (gy in 0 until ORCA_GRID_H) {
-        for (gx in 0 until ORCA_GRID_W) {
-            val col = when (ORCA_C1_CELLS[gy * ORCA_GRID_W + gx].toInt()) {
-                1 -> 0xFF0B1120.toInt()
-                2 -> 0xFF273449.toInt()
-                3 -> 0xFFFFFFFF.toInt()
-                4 -> 0xFFE2E8F0.toInt()
-                else -> 0
-            }
-            if (col == 0) continue
-            for (dy in 0 until s) {
-                val py = gy * s + dy
-                for (dx in 0 until s) {
-                    pixels[py * w + (gx * s + dx)] = col
-                }
-            }
-        }
-    }
-    bmp.setPixels(pixels, 0, w, 0, 0, w, h)
-    return bmp
 }
 
 /**

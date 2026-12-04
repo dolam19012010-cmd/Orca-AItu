@@ -383,4 +383,49 @@ class ManagedProxyClientTest {
         assertTrue(res.isSuccess)
         assertEquals(AiProviderType.DEEPSEEK, res.getOrThrow().second.provider)
     }
+
+    @Test
+    fun streamChat_rethrowsCollectorErrorWithoutFlowTransparencyViolation() = runBlocking {
+        val truncatedSse = """
+            data: {"candidates":[{"content":{"parts":[{"text":"Suy nghĩ","thought":true}]}}]}
+
+            data: [DONE]
+        """.trimIndent()
+
+        val client = ManagedProxyClient(
+            OkHttpClient.Builder()
+                .addInterceptor(Interceptor { chain ->
+                    Response.Builder()
+                        .request(chain.request())
+                        .protocol(Protocol.HTTP_1_1)
+                        .code(200)
+                        .message("OK")
+                        .addHeader("X-Proxy-Provider", "openrouter")
+                        .addHeader("X-Proxy-Model", "test-model")
+                        .body(truncatedSse.toResponseBody("text/event-stream".toMediaType()))
+                        .build()
+                })
+                .build()
+        )
+
+        var caught: Throwable? = null
+        try {
+            client.streamChat(
+                config = ProxyExecutionConfig("https://example.workers.dev", "ORCA2026", "client-uuid-123456"),
+                prompt = "Test",
+                turnId = "t-empty-content",
+                round = "2"
+            ).collect { event ->
+                if (event is StreamUiEvent.Error) {
+                    throw event.throwable
+                }
+            }
+        } catch (t: Throwable) {
+            caught = t
+        }
+
+        assertTrue(caught is java.io.IOException)
+        assertFalse(caught?.message.orEmpty().contains("Flow exception transparency"))
+        assertTrue(caught?.message.orEmpty().contains("bị ngắt trước khi nhận đủ nội dung"))
+    }
 }

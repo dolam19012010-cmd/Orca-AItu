@@ -607,9 +607,7 @@ fun TwoPartSummaryCard(
                                             SystemAlarmHelper.markTaskCompleted(context, task.title, alarmId)
                                             Toast.makeText(context, "✓ Đã hoàn thành: ${task.title.take(20)}...", Toast.LENGTH_SHORT).show()
                                         },
-                                        onRequestCancel = {
-                                            taskToConfirmCancel = Triple(task, alarmId, true)
-                                        },
+                                        onRequestCancel = {},
                                         onRequestRestore = {
                                             taskToConfirmRestore = Pair(task, alarmId)
                                         },
@@ -888,7 +886,7 @@ private fun SwipeableTaskItemRow(
     SwipeToDismissBox(
         state = dismissState,
         enableDismissFromStartToEnd = dissolveKind == null && !isCompleted && !isCancelled,
-        enableDismissFromEndToStart = dissolveKind == null && !isCancelled,
+        enableDismissFromEndToStart = dissolveKind == null && !isCompleted && !isCancelled,
         backgroundContent = {
             if (dissolveKind != null) return@SwipeToDismissBox
             val direction = dismissState.dismissDirection

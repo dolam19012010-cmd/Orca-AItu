@@ -11,9 +11,8 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.TimeoutCancellationException
-import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.channelFlow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
@@ -338,7 +337,7 @@ class ManagedProxyClient(
         turnId: String,
         round: String,
         hardTimeoutMs: Long = 300_000L
-    ): Flow<StreamUiEvent> = flow {
+    ): Flow<StreamUiEvent> = channelFlow {
         val base = config.baseUrl.trimEnd('/')
         val jsonBody = buildGeminiPayload(prompt, systemInstruction, thinkingLevel)
         val request = Request.Builder()
@@ -360,7 +359,7 @@ class ManagedProxyClient(
         val cancelled = AtomicBoolean(false)
         val parentCancelled = AtomicBoolean(false)
         val timedOut = AtomicBoolean(false)
-        val completionHandle = currentCoroutineContext()[Job]?.invokeOnCompletion { cause ->
+        val completionHandle = coroutineContext[Job]?.invokeOnCompletion { cause ->
             if (cause != null) {
                 parentCancelled.set(true)
                 cancelled.set(true)
@@ -408,7 +407,7 @@ class ManagedProxyClient(
                                     errorMessage = proxyErr.message ?: "HTTP ${response.code}"
                                 )
                             )
-                            emit(StreamUiEvent.Error(proxyErr))
+                            send(StreamUiEvent.Error(proxyErr))
                             return@withTimeout
                         }
 
@@ -419,7 +418,7 @@ class ManagedProxyClient(
                         )
                         val body = response.body
                         if (body == null) {
-                            emit(StreamUiEvent.Error(IOException("Máy chủ Key sẵn trả về luồng rỗng.")))
+                            send(StreamUiEvent.Error(IOException("Máy chủ Key sẵn trả về luồng rỗng.")))
                             return@withTimeout
                         }
 
@@ -436,23 +435,23 @@ class ManagedProxyClient(
                             if (parsedPairs.isEmpty()) continue
 
                             if (!startedEmitted) {
-                                emit(StreamUiEvent.Started(displayConfig.provider, displayConfig.modelName))
+                                send(StreamUiEvent.Started(displayConfig.provider, displayConfig.modelName))
                                 startedEmitted = true
                             }
 
                             for ((text, isThought) in parsedPairs) {
                                 if (isThought) {
                                     fullThoughtAcc.append(text)
-                                    emit(StreamUiEvent.ThoughtDelta(text))
+                                    send(StreamUiEvent.ThoughtDelta(text))
                                 } else {
                                     fullContentAcc.append(text)
-                                    emit(StreamUiEvent.ContentDelta(text))
+                                    send(StreamUiEvent.ContentDelta(text))
                                 }
                             }
                         }
 
                         if (timedOut.get()) {
-                            emit(StreamUiEvent.Error(TimeoutException("Cloud streaming timed out after ${hardTimeoutMs}ms")))
+                            send(StreamUiEvent.Error(TimeoutException("Cloud streaming timed out after ${hardTimeoutMs}ms")))
                             return@withTimeout
                         }
                         if (parentCancelled.get() || cancelled.get()) {
@@ -463,7 +462,7 @@ class ManagedProxyClient(
                         val finalContent = fullContentAcc.toString()
                         val finalThought = fullThoughtAcc.toString()
                         if (finalContent.isEmpty()) {
-                            emit(StreamUiEvent.Error(IOException("Luồng phản hồi từ Key sẵn bị ngắt trước khi nhận đủ nội dung.")))
+                            send(StreamUiEvent.Error(IOException("Luồng phản hồi từ Key sẵn bị ngắt trước khi nhận đủ nội dung.")))
                             return@withTimeout
                         }
 
@@ -480,7 +479,7 @@ class ManagedProxyClient(
                             )
                         )
 
-                        emit(
+                        send(
                             StreamUiEvent.Complete(
                                 fullContent = finalContent,
                                 fullThought = finalThought,
@@ -496,16 +495,16 @@ class ManagedProxyClient(
         } catch (e: TimeoutCancellationException) {
             cancelled.set(true)
             call.cancel()
-            emit(StreamUiEvent.Error(TimeoutException("Cloud streaming timed out after ${hardTimeoutMs}ms")))
+            send(StreamUiEvent.Error(TimeoutException("Cloud streaming timed out after ${hardTimeoutMs}ms")))
         } catch (e: CancellationException) {
             cancelled.set(true)
             call.cancel()
             throw e
         } catch (t: Throwable) {
             when {
-                timedOut.get() -> emit(StreamUiEvent.Error(TimeoutException("Cloud streaming timed out after ${hardTimeoutMs}ms")))
+                timedOut.get() -> send(StreamUiEvent.Error(TimeoutException("Cloud streaming timed out after ${hardTimeoutMs}ms")))
                 parentCancelled.get() -> throw CancellationException("Cloud streaming cancelled", t)
-                !call.isCanceled() -> emit(StreamUiEvent.Error(t))
+                !call.isCanceled() -> send(StreamUiEvent.Error(t))
             }
         } finally {
             completionHandle?.dispose()
