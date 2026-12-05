@@ -33,6 +33,10 @@ import com.csorca.orcaaitu.domain.alarm.SystemAlarmHelper
 import com.csorca.orcaaitu.domain.filter.ParsedSummary
 import com.csorca.orcaaitu.domain.filter.SummaryParser
 import com.csorca.orcaaitu.domain.filter.TaskItem
+import com.csorca.orcaaitu.ui.components.AituIconKind
+import com.csorca.orcaaitu.ui.components.PixelTaskVisualState
+import com.csorca.orcaaitu.ui.components.createPixelArtIconDrawable
+import com.csorca.orcaaitu.ui.components.resolvePixelTaskVisualState
 import com.csorca.orcaaitu.domain.filter.TaskStatus
 import com.csorca.orcaaitu.ui.components.PixelVfxParticleEngine
 import com.csorca.orcaaitu.ui.components.TaskDissolveEngine
@@ -204,6 +208,8 @@ class BubbleTaskBoardController(
             return
         }
 
+        container.clipChildren = false
+        container.clipToPadding = false
         container.visibility = View.VISIBLE
         val targetCount = taskItems.size
         val currentCount = container.childCount
@@ -309,13 +315,35 @@ class BubbleTaskBoardController(
     private fun updateAlarmPillVisuals(holder: TaskRowHolder, theme: BubbleThemeColors = resolveBubbleThemeColors(context)) {
         val active = holder.boundIsAlarmActive
         val activeText = holder.boundAlarm?.targetDateLabel?.takeIf { active && it.isNotBlank() } ?: holder.boundProposedTime
-        val targetText = if (active) "✓ Đã đặt $activeText" else "🔔 Đặt ${holder.boundProposedTime}"
+        val targetText = if (theme.isPixelNature) {
+            if (active) "✓ $activeText" else "Đặt ${holder.boundProposedTime}"
+        } else {
+            if (active) "✓ Đã đặt $activeText" else "🔔 Đặt ${holder.boundProposedTime}"
+        }
         if (holder.lastAlarmVisualText != targetText) {
             holder.alarmPill.text = targetText
             holder.lastAlarmVisualText = targetText
         }
         if (holder.lastAlarmVisualActive != active) {
-            holder.alarmPill.setTextColor(if (active) theme.alarmActiveText else theme.alarmIdleText)
+            val tint = if (active) theme.alarmActiveText else theme.alarmIdleText
+            holder.alarmPill.setTextColor(tint)
+            if (theme.isPixelNature) {
+                holder.alarmPill.setCompoundDrawablesRelativeWithIntrinsicBounds(
+                    createPixelArtIconDrawable(
+                        context = context,
+                        kind = if (active) AituIconKind.CHECK else AituIconKind.ALARM_CLOCK,
+                        tintArgb = tint,
+                        sizeDp = 11,
+                        active = active
+                    ),
+                    null,
+                    null,
+                    null
+                )
+                holder.alarmPill.compoundDrawablePadding = px4
+            } else {
+                holder.alarmPill.setCompoundDrawablesRelativeWithIntrinsicBounds(null, null, null, null)
+            }
             BubblePixelStyleHelper.setThemedFillAndStroke(
                 holder.alarmPillDrawable,
                 if (active) theme.alarmActiveBg else theme.alarmIdleBg,
@@ -377,6 +405,13 @@ class BubbleTaskBoardController(
 
         // Foreground Card Background styling (cached per holder & themeKey, zero allocations)
         val theme = resolveBubbleThemeColors(context)
+        val visualState = resolvePixelTaskVisualState(
+            isCompleted = isCompleted,
+            isCancelled = isCancelled,
+            isToDoSection = !isPlanned,
+            isPinned = isPinned,
+            parsedDeadline = parsedDt
+        )
         val themeChanged = holder.lastThemeKey != theme.themeKey
         if (themeChanged) {
             holder.lastThemeKey = theme.themeKey
@@ -384,14 +419,15 @@ class BubbleTaskBoardController(
             holder.lastAlarmVisualActive = null
             if (holder.lastThemeIsPixelNature != theme.isPixelNature) {
                 holder.lastThemeIsPixelNature = theme.isPixelNature
-                holder.rowBgDrawable = BubblePixelStyleHelper.createThemedBackground(
-                    context,
-                    theme,
+                holder.rowBgDrawable = BubblePixelStyleHelper.createTaskCardBackground(
+                    context = context,
+                    theme = theme,
+                    visualState = visualState,
+                    seed = task.title.hashCode(),
                     fillColor = if (isCancelled) theme.taskRowCancelledBg else theme.taskRowBg,
                     strokeColor = theme.taskRowStrokeNormal,
                     cornerDp = 10,
-                    strokeDp = 1,
-                    subtle = true
+                    strokeDp = 1
                 )
                 holder.taskRow.background = holder.rowBgDrawable
                 holder.leftSwipeAction.background = BubblePixelStyleHelper.createThemedBackground(
@@ -441,8 +477,27 @@ class BubbleTaskBoardController(
             }
 
             holder.pinPill.setTextColor(theme.pinPillText)
+            holder.pinPill.text = if (theme.isPixelNature) "Đã ghim" else "📌 Đã ghim"
+            if (theme.isPixelNature) {
+                holder.pinPill.setCompoundDrawablesRelativeWithIntrinsicBounds(
+                    createPixelArtIconDrawable(context, AituIconKind.PIN, theme.pinPillText, sizeDp = 11, active = true),
+                    null, null, null
+                )
+                holder.pinPill.compoundDrawablePadding = px4
+            } else {
+                holder.pinPill.setCompoundDrawablesRelativeWithIntrinsicBounds(null, null, null, null)
+            }
             BubblePixelStyleHelper.setThemedFillAndStroke(holder.pinPill.background, theme.pinPillBg, px1, theme.taskRowStrokePinned)
             holder.sourcePill.setTextColor(theme.sourcePillText)
+            if (theme.isPixelNature) {
+                holder.sourcePill.setCompoundDrawablesRelativeWithIntrinsicBounds(
+                    createPixelArtIconDrawable(context, AituIconKind.CHAT_BUBBLE, theme.sourcePillText, sizeDp = 11, active = false),
+                    null, null, null
+                )
+                holder.sourcePill.compoundDrawablePadding = px4
+            } else {
+                holder.sourcePill.setCompoundDrawablesRelativeWithIntrinsicBounds(null, null, null, null)
+            }
             BubblePixelStyleHelper.setThemedFillAndStroke(holder.sourcePill.background, theme.sourcePillBg, px1, theme.sourcePillStroke)
             holder.cancelledPill.setTextColor(theme.rose)
             BubblePixelStyleHelper.setThemedFillAndStroke(holder.cancelledPill.background, theme.cancelledPillBg, px1, theme.cancelledPillStroke)
@@ -464,8 +519,9 @@ class BubbleTaskBoardController(
                 4 -> theme.taskRowStrokePlanned
                 else -> theme.taskRowStrokeNormal
             }
-            BubblePixelStyleHelper.setThemedFillAndStroke(
+            BubblePixelStyleHelper.setTaskCardStateAndFill(
                 holder.rowBgDrawable,
+                visualState,
                 if (isCancelled) theme.taskRowCancelledBg else theme.taskRowBg,
                 px1,
                 strokeColor
@@ -520,13 +576,23 @@ class BubbleTaskBoardController(
         val showDeadline = task.deadline.isNotBlank()
         holder.deadlinePill.visibility = if (showDeadline) View.VISIBLE else View.GONE
         if (showDeadline) {
-            val deadlineText = "⏰ ${task.deadline}"
+            val deadlineText = if (theme.isPixelNature) task.deadline else "⏰ ${task.deadline}"
             if (holder.deadlinePill.text != deadlineText) {
                 holder.deadlinePill.text = deadlineText
             }
             if (holder.lastDeadlinePlanned != isPlanned) {
                 holder.lastDeadlinePlanned = isPlanned
-                holder.deadlinePill.setTextColor(if (isPlanned) theme.deadlinePlannedText else theme.deadlineUrgentText)
+                val dTextCol = if (isPlanned) theme.deadlinePlannedText else theme.deadlineUrgentText
+                holder.deadlinePill.setTextColor(dTextCol)
+                if (theme.isPixelNature) {
+                    holder.deadlinePill.setCompoundDrawablesRelativeWithIntrinsicBounds(
+                        createPixelArtIconDrawable(context, AituIconKind.ALARM_CLOCK, dTextCol, sizeDp = 11, active = true),
+                        null, null, null
+                    )
+                    holder.deadlinePill.compoundDrawablePadding = px4
+                } else {
+                    holder.deadlinePill.setCompoundDrawablesRelativeWithIntrinsicBounds(null, null, null, null)
+                }
                 BubblePixelStyleHelper.setThemedFillAndStroke(
                     holder.deadlinePillDrawable,
                     if (isPlanned) theme.deadlinePlannedBg else theme.deadlineUrgentBg,
@@ -539,7 +605,7 @@ class BubbleTaskBoardController(
         val showSource = task.source.isNotBlank()
         holder.sourcePill.visibility = if (showSource) View.VISIBLE else View.GONE
         if (showSource) {
-            val sourceText = "💬 ${task.source}"
+            val sourceText = if (theme.isPixelNature) task.source else "💬 ${task.source}"
             if (holder.sourcePill.text != sourceText) {
                 holder.sourcePill.text = sourceText
             }
@@ -574,6 +640,8 @@ class BubbleTaskBoardController(
 
         // Root container for gesture swiping
         val container = FrameLayout(context).apply {
+            clipChildren = false
+            clipToPadding = false
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
                 bottomMargin = dpToPx(8)
             }
@@ -846,11 +914,20 @@ class BubbleTaskBoardController(
         container.addView(bgSwipeLayout)
 
         // Foreground Card + Reusable View-Owned Drawables
-        val rowBgDrawable = BubblePixelStyleHelper.createThemedBackground(
-            context, initialTheme, initialTheme.taskRowBg, initialTheme.taskRowStrokeNormal, cornerDp = 10, strokeDp = 1, subtle = true
+        val rowBgDrawable = BubblePixelStyleHelper.createTaskCardBackground(
+            context = context,
+            theme = initialTheme,
+            visualState = PixelTaskVisualState.IMMINENT,
+            seed = task.title.hashCode(),
+            fillColor = initialTheme.taskRowBg,
+            strokeColor = initialTheme.taskRowStrokeNormal,
+            cornerDp = 10,
+            strokeDp = 1
         )
         val taskRow = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
+            clipChildren = false
+            clipToPadding = false
             background = rowBgDrawable
             setPadding(dpToPx(12), px10, dpToPx(12), px10)
             layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
@@ -903,7 +980,7 @@ class BubbleTaskBoardController(
         }
 
         val pinPill = TextView(context).apply {
-            text = "📌 Đã ghim"
+            text = if (initialTheme.isPixelNature) "Đã ghim" else "📌 Đã ghim"
             setTextColor(initialTheme.pinPillText)
             textSize = 10f
             maxLines = 1
@@ -912,6 +989,13 @@ class BubbleTaskBoardController(
             background = BubblePixelStyleHelper.createThemedBackground(
                 context, initialTheme, initialTheme.pinPillBg, initialTheme.taskRowStrokePinned, cornerDp = 4, strokeDp = 1, subtle = true
             )
+            if (initialTheme.isPixelNature) {
+                setCompoundDrawablesRelativeWithIntrinsicBounds(
+                    createPixelArtIconDrawable(context, AituIconKind.PIN, initialTheme.pinPillText, sizeDp = 11, active = true),
+                    null, null, null
+                )
+                compoundDrawablePadding = px4
+            }
             setPadding(px7, px2, px7, px3)
             layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
             visibility = View.GONE
@@ -941,6 +1025,13 @@ class BubbleTaskBoardController(
             background = BubblePixelStyleHelper.createThemedBackground(
                 context, initialTheme, initialTheme.sourcePillBg, initialTheme.sourcePillStroke, cornerDp = 4, strokeDp = 1, subtle = true
             )
+            if (initialTheme.isPixelNature) {
+                setCompoundDrawablesRelativeWithIntrinsicBounds(
+                    createPixelArtIconDrawable(context, AituIconKind.CHAT_BUBBLE, initialTheme.sourcePillText, sizeDp = 11, active = false),
+                    null, null, null
+                )
+                compoundDrawablePadding = px4
+            }
             setPadding(px7, px2, px7, px3)
             layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
             isClickable = true

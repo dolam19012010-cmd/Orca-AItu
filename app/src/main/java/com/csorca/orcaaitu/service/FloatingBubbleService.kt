@@ -2235,7 +2235,9 @@ class FloatingBubbleService : Service() {
 
         val contentLayout = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(0, dpToPx(2), 0, dpToPx(4))
+            clipChildren = false
+            clipToPadding = false
+            setPadding(dpToPx(4), dpToPx(6), dpToPx(4), dpToPx(6))
         }
 
         val sec1Box = LinearLayout(this).apply {

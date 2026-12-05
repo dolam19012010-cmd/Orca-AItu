@@ -1,5 +1,13 @@
 package com.csorca.orcaaitu.ui.components
 
+import android.content.Context
+import android.graphics.Canvas
+import android.graphics.ColorFilter
+import android.graphics.Paint
+import android.graphics.PixelFormat
+import android.graphics.Rect
+import android.graphics.drawable.Drawable
+import android.util.TypedValue
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
@@ -674,6 +682,55 @@ private val GRID_DOCUMENT = arrayOf(
     "............"
 )
 
+internal fun pixelArtGridFor(kind: AituIconKind): Array<String> = when (kind) {
+    AituIconKind.HISTORY -> GRID_HISTORY
+    AituIconKind.NOTES -> GRID_NOTES
+    AituIconKind.SETTINGS -> GRID_SETTINGS
+    AituIconKind.FAST -> GRID_FAST
+    AituIconKind.BALANCED -> GRID_BALANCED
+    AituIconKind.DEEP -> GRID_DEEP
+    AituIconKind.HOURGLASS -> GRID_HOURGLASS
+    AituIconKind.CHAT_BUBBLE -> GRID_CHAT_BUBBLE
+    AituIconKind.SEND_ARROW -> GRID_SEND_ARROW
+    AituIconKind.STOP_SQUARE -> GRID_STOP_SQUARE
+    AituIconKind.MIC -> GRID_MIC
+    AituIconKind.ADVICE_SPARK -> GRID_ADVICE_SPARK
+    AituIconKind.TASKS_CHECK -> GRID_TASKS_CHECK
+    AituIconKind.ALARM_CLOCK -> GRID_ALARM_CLOCK
+    AituIconKind.PIN -> GRID_PIN
+    AituIconKind.LOCK -> GRID_LOCK
+    AituIconKind.BOOKMARK -> GRID_BOOKMARK
+    AituIconKind.SEARCH -> GRID_SEARCH
+    AituIconKind.TRASH -> GRID_TRASH
+    AituIconKind.RESTORE -> GRID_RESTORE
+    AituIconKind.COPY -> GRID_COPY
+    AituIconKind.PLUS -> GRID_PLUS
+    AituIconKind.CHECK -> GRID_CHECK
+    AituIconKind.PALETTE -> GRID_PALETTE
+    AituIconKind.PHOTO -> GRID_PHOTO
+    AituIconKind.MODE_CLEAR -> GRID_MODE_CLEAR
+    AituIconKind.MODE_BLUR -> GRID_MODE_BLUR
+    AituIconKind.MODE_DYNAMIC -> GRID_MODE_DYNAMIC
+    AituIconKind.CLOSE -> GRID_CLOSE
+    AituIconKind.SUN_CLOUD -> GRID_SUN_CLOUD
+    AituIconKind.MOON_CLOUD -> GRID_MOON_CLOUD
+    AituIconKind.HELP -> GRID_HELP
+    AituIconKind.EXPAND_MORE -> GRID_EXPAND_MORE
+    AituIconKind.LANGUAGE -> GRID_LANGUAGE
+    AituIconKind.NOTIFICATIONS -> GRID_NOTIFICATIONS
+    AituIconKind.KEY -> GRID_KEY
+    AituIconKind.FILTER -> GRID_FILTER
+    AituIconKind.BRAIN -> GRID_BRAIN
+    AituIconKind.VISIBILITY -> GRID_VISIBILITY
+    AituIconKind.SECURITY -> GRID_SECURITY
+    AituIconKind.INFO -> GRID_INFO
+    AituIconKind.STORAGE -> GRID_STORAGE
+    AituIconKind.LOCK_OPEN -> GRID_LOCK_OPEN
+    AituIconKind.DELETE_SWEEP -> GRID_DELETE_SWEEP
+    AituIconKind.DELETE_FOREVER -> GRID_DELETE_FOREVER
+    AituIconKind.DOCUMENT -> GRID_DOCUMENT
+}
+
 /**
  * Renders crisp integer-aligned 16-bit pixel art matrices for all [AituIconKind] entries.
  * Zero per-draw heap allocations.
@@ -684,54 +741,7 @@ internal fun DrawScope.drawPixelArtIcon(
     active: Boolean,
     softFill: Color
 ) {
-    val grid = when (kind) {
-        AituIconKind.HISTORY -> GRID_HISTORY
-        AituIconKind.NOTES -> GRID_NOTES
-        AituIconKind.SETTINGS -> GRID_SETTINGS
-        AituIconKind.FAST -> GRID_FAST
-        AituIconKind.BALANCED -> GRID_BALANCED
-        AituIconKind.DEEP -> GRID_DEEP
-        AituIconKind.HOURGLASS -> GRID_HOURGLASS
-        AituIconKind.CHAT_BUBBLE -> GRID_CHAT_BUBBLE
-        AituIconKind.SEND_ARROW -> GRID_SEND_ARROW
-        AituIconKind.STOP_SQUARE -> GRID_STOP_SQUARE
-        AituIconKind.MIC -> GRID_MIC
-        AituIconKind.ADVICE_SPARK -> GRID_ADVICE_SPARK
-        AituIconKind.TASKS_CHECK -> GRID_TASKS_CHECK
-        AituIconKind.ALARM_CLOCK -> GRID_ALARM_CLOCK
-        AituIconKind.PIN -> GRID_PIN
-        AituIconKind.LOCK -> GRID_LOCK
-        AituIconKind.BOOKMARK -> GRID_BOOKMARK
-        AituIconKind.SEARCH -> GRID_SEARCH
-        AituIconKind.TRASH -> GRID_TRASH
-        AituIconKind.RESTORE -> GRID_RESTORE
-        AituIconKind.COPY -> GRID_COPY
-        AituIconKind.PLUS -> GRID_PLUS
-        AituIconKind.CHECK -> GRID_CHECK
-        AituIconKind.PALETTE -> GRID_PALETTE
-        AituIconKind.PHOTO -> GRID_PHOTO
-        AituIconKind.MODE_CLEAR -> GRID_MODE_CLEAR
-        AituIconKind.MODE_BLUR -> GRID_MODE_BLUR
-        AituIconKind.MODE_DYNAMIC -> GRID_MODE_DYNAMIC
-        AituIconKind.CLOSE -> GRID_CLOSE
-        AituIconKind.SUN_CLOUD -> GRID_SUN_CLOUD
-        AituIconKind.MOON_CLOUD -> GRID_MOON_CLOUD
-        AituIconKind.HELP -> GRID_HELP
-        AituIconKind.EXPAND_MORE -> GRID_EXPAND_MORE
-        AituIconKind.LANGUAGE -> GRID_LANGUAGE
-        AituIconKind.NOTIFICATIONS -> GRID_NOTIFICATIONS
-        AituIconKind.KEY -> GRID_KEY
-        AituIconKind.FILTER -> GRID_FILTER
-        AituIconKind.BRAIN -> GRID_BRAIN
-        AituIconKind.VISIBILITY -> GRID_VISIBILITY
-        AituIconKind.SECURITY -> GRID_SECURITY
-        AituIconKind.INFO -> GRID_INFO
-        AituIconKind.STORAGE -> GRID_STORAGE
-        AituIconKind.LOCK_OPEN -> GRID_LOCK_OPEN
-        AituIconKind.DELETE_SWEEP -> GRID_DELETE_SWEEP
-        AituIconKind.DELETE_FOREVER -> GRID_DELETE_FOREVER
-        AituIconKind.DOCUMENT -> GRID_DOCUMENT
-    }
+    val grid = pixelArtGridFor(kind)
 
     val rows = grid.size
     val cols = grid[0].length
@@ -766,4 +776,93 @@ internal fun DrawScope.drawPixelArtIcon(
             )
         }
     }
+}
+
+/**
+ * Native Android [Drawable] rendering any [AituIconKind] 12x12 pixel matrix for overlay Views
+ * (zero per-draw allocations).
+ */
+internal fun createPixelArtIconDrawable(
+    context: Context,
+    kind: AituIconKind,
+    tintArgb: Int,
+    sizeDp: Int = 11,
+    active: Boolean = true
+): Drawable {
+    val px = TypedValue.applyDimension(
+        TypedValue.COMPLEX_UNIT_DIP,
+        sizeDp.toFloat(),
+        context.resources.displayMetrics
+    ).toInt().coerceAtLeast(8)
+    return PixelArtCanvasDrawable(pixelArtGridFor(kind), tintArgb, px, active).apply {
+        setBounds(0, 0, px, px)
+    }
+}
+
+private class PixelArtCanvasDrawable(
+    private val grid: Array<String>,
+    private val tintArgb: Int,
+    private val sizePx: Int,
+    private val active: Boolean
+) : Drawable() {
+    private val paint = Paint().apply {
+        isAntiAlias = false
+        style = Paint.Style.FILL
+    }
+    private val fillArgb: Int = run {
+        val a = ((android.graphics.Color.alpha(tintArgb) * (if (active) 0.24f else 0.18f)).toInt()).coerceIn(28, 96)
+        (a shl 24) or (tintArgb and 0x00FFFFFF)
+    }
+
+    override fun getIntrinsicWidth(): Int = sizePx
+    override fun getIntrinsicHeight(): Int = sizePx
+
+    override fun draw(canvas: Canvas) {
+        val b = bounds
+        val w = b.width().toFloat().takeIf { it > 0f } ?: sizePx.toFloat()
+        val h = b.height().toFloat().takeIf { it > 0f } ?: sizePx.toFloat()
+        val rows = grid.size
+        val cols = grid[0].length
+        val cellW = w / cols.toFloat()
+        val cellH = h / rows.toFloat()
+        val cw = ceil(cellW + 0.35f)
+        val ch = ceil(cellH + 0.35f)
+
+        for (r in 0 until rows) {
+            val row = grid[r]
+            for (c in 0 until row.length) {
+                val sym = row[c]
+                if (sym == '.') continue
+                paint.color = when (sym) {
+                    'T' -> tintArgb
+                    'F' -> fillArgb
+                    'Y' -> 0xFFFACC15.toInt()
+                    'O' -> 0xFFF59E0B.toInt()
+                    'W' -> 0xFFFFFFFF.toInt()
+                    'B' -> 0xFFBAE6FD.toInt()
+                    'C' -> 0xFF0EA5E9.toInt()
+                    'G' -> 0xFF10B981.toInt()
+                    'R' -> 0xFFF43F5E.toInt()
+                    'P' -> 0xFFFDE68A.toInt()
+                    else -> tintArgb
+                }
+                val left = b.left + c * cellW
+                val top = b.top + r * cellH
+                canvas.drawRect(left, top, left + cw, top + ch, paint)
+            }
+        }
+    }
+
+    override fun setAlpha(alpha: Int) {
+        paint.alpha = alpha
+        invalidateSelf()
+    }
+
+    override fun setColorFilter(colorFilter: ColorFilter?) {
+        paint.colorFilter = colorFilter
+        invalidateSelf()
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun getOpacity(): Int = PixelFormat.TRANSLUCENT
 }
