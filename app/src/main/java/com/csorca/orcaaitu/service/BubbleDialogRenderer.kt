@@ -4,7 +4,6 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Color
 import android.graphics.Typeface
-import android.graphics.drawable.GradientDrawable
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
@@ -22,6 +21,7 @@ import com.csorca.orcaaitu.data.preferences.UserPreferences
 import com.csorca.orcaaitu.domain.alarm.AlarmCascadeMode
 import com.csorca.orcaaitu.domain.alarm.SystemAlarmHelper
 import com.csorca.orcaaitu.domain.filter.TaskItem
+import com.csorca.orcaaitu.ui.theme.BubblePixelStyleHelper
 import com.csorca.orcaaitu.ui.theme.resolveBubbleThemeColors
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
@@ -59,6 +59,7 @@ class BubbleDialogRenderer(
             typeface = Typeface.DEFAULT_BOLD
             setPadding(0, dpToPx(8), 0, dpToPx(4))
         }
+        BubblePixelStyleHelper.applyBubbleTypography(labelTv, context, theme.isPixelNature)
         container.addView(labelTv)
 
         val dateFormat = SimpleDateFormat("dd/MM/yyyy HH:mm", Locale.getDefault())
@@ -66,11 +67,15 @@ class BubbleDialogRenderer(
         for (note in notes) {
             val card = LinearLayout(context).apply {
                 orientation = LinearLayout.VERTICAL
-                background = GradientDrawable().apply {
-                    setColor(theme.innerCardBg)
-                    cornerRadius = dpToPx(8).toFloat()
-                    setStroke(dpToPx(1), if (note.isPrivate) theme.accent else theme.innerCardStroke)
-                }
+                background = BubblePixelStyleHelper.createThemedBackground(
+                    context = context,
+                    theme = theme,
+                    fillColor = theme.innerCardBg,
+                    strokeColor = if (note.isPrivate) theme.accent else theme.innerCardStroke,
+                    cornerDp = 8,
+                    strokeDp = 1,
+                    subtle = true
+                )
                 setPadding(dpToPx(10), dpToPx(8), dpToPx(10), dpToPx(8))
                 layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
                     bottomMargin = dpToPx(6)
@@ -103,11 +108,15 @@ class BubbleDialogRenderer(
                     text = "Riêng tư"
                     setTextColor(theme.accent)
                     textSize = 10f
-                    background = GradientDrawable().apply {
-                        setColor(theme.alarmIdleBg)
-                        cornerRadius = dpToPx(4).toFloat()
-                        setStroke(dpToPx(1), theme.accent)
-                    }
+                    background = BubblePixelStyleHelper.createThemedBackground(
+                        context = context,
+                        theme = theme,
+                        fillColor = theme.alarmIdleBg,
+                        strokeColor = theme.accent,
+                        cornerDp = 4,
+                        strokeDp = 1,
+                        subtle = true
+                    )
                     setPadding(dpToPx(5), dpToPx(1), dpToPx(5), dpToPx(1))
                 }
                 titleRow.addView(privateBadge)
@@ -138,6 +147,7 @@ class BubbleDialogRenderer(
                 card.addView(timeTv)
             }
 
+            BubblePixelStyleHelper.applyBubbleTypography(card, context, theme.isPixelNature)
             container.addView(card)
         }
     }
@@ -188,11 +198,15 @@ class BubbleDialogRenderer(
             }
             elevation = dpToPx(110).toFloat()
             translationZ = dpToPx(110).toFloat()
-            background = GradientDrawable().apply {
-                setColor(theme.dialogBg)
-                cornerRadius = dpToPx(16).toFloat()
-                setStroke(dpToPx(1), theme.dialogStroke)
-            }
+            background = BubblePixelStyleHelper.createThemedBackground(
+                context = context,
+                theme = theme,
+                fillColor = theme.dialogBg,
+                strokeColor = theme.dialogStroke,
+                cornerDp = 16,
+                strokeDp = 1,
+                subtle = false
+            )
             setPadding(dpToPx(18), dpToPx(18), dpToPx(18), dpToPx(18))
         }
 
@@ -236,10 +250,15 @@ class BubbleDialogRenderer(
             setTextColor(resolvedConfirmTextColor)
             textSize = 13f
             typeface = Typeface.DEFAULT_BOLD
-            background = GradientDrawable().apply {
-                setColor(resolvedConfirmColor)
-                cornerRadius = dpToPx(8).toFloat()
-            }
+            background = BubblePixelStyleHelper.createThemedBackground(
+                context = context,
+                theme = theme,
+                fillColor = resolvedConfirmColor,
+                strokeColor = resolvedConfirmColor,
+                cornerDp = 8,
+                strokeDp = 0,
+                subtle = false
+            )
             setPadding(dpToPx(16), dpToPx(8), dpToPx(16), dpToPx(8))
             isClickable = true
             setOnClickListener {
@@ -258,6 +277,7 @@ class BubbleDialogRenderer(
         }
         dialogBox.setOnClickListener { /* consume click */ }
 
+        BubblePixelStyleHelper.applyBubbleTypography(dialogBox, context, theme.isPixelNature)
         root.addView(modalScrim)
         modalScrim.bringToFront()
     }
@@ -318,11 +338,15 @@ class BubbleDialogRenderer(
             }
             elevation = dpToPx(110).toFloat()
             translationZ = dpToPx(110).toFloat()
-            background = GradientDrawable().apply {
-                setColor(theme.dialogBg)
-                cornerRadius = dpToPx(20).toFloat()
-                setStroke(dpToPx(1), theme.dialogStroke)
-            }
+            background = BubblePixelStyleHelper.createThemedBackground(
+                context = context,
+                theme = theme,
+                fillColor = theme.dialogBg,
+                strokeColor = theme.dialogStroke,
+                cornerDp = 20,
+                strokeDp = 1,
+                subtle = false
+            )
             setPadding(dpToPx(16), dpToPx(16), dpToPx(16), dpToPx(16))
             isClickable = true
         }
@@ -380,11 +404,15 @@ class BubbleDialogRenderer(
         val togglePinRow = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            background = GradientDrawable().apply {
-                setColor(if (isPinned) theme.pinPillBg else theme.innerCardBg)
-                cornerRadius = dpToPx(8).toFloat()
-                setStroke(dpToPx(1), if (isPinned) theme.taskRowStrokePinned else theme.innerCardStroke)
-            }
+            background = BubblePixelStyleHelper.createThemedBackground(
+                context = context,
+                theme = theme,
+                fillColor = if (isPinned) theme.pinPillBg else theme.innerCardBg,
+                strokeColor = if (isPinned) theme.taskRowStrokePinned else theme.innerCardStroke,
+                cornerDp = 8,
+                strokeDp = 1,
+                subtle = true
+            )
             setPadding(dpToPx(10), dpToPx(8), dpToPx(10), dpToPx(8))
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
                 bottomMargin = dpToPx(10)
@@ -429,10 +457,12 @@ class BubbleDialogRenderer(
             pinCheckTv.text = if (isPinned) "☑" else "☐"
             pinCheckTv.setTextColor(if (isPinned) theme.pinPillText else theme.textMuted)
             pinLabelSub.text = if (isPinned) "Luôn hiển thị ở vị trí ưu tiên trên bảng nhiệm vụ" else "Không ghim ưu tiên"
-            (togglePinRow.background as? GradientDrawable)?.apply {
-                setColor(if (isPinned) theme.pinPillBg else theme.innerCardBg)
-                setStroke(dpToPx(1), if (isPinned) theme.taskRowStrokePinned else theme.innerCardStroke)
-            }
+            BubblePixelStyleHelper.setThemedFillAndStroke(
+                togglePinRow.background,
+                if (isPinned) theme.pinPillBg else theme.innerCardBg,
+                dpToPx(1),
+                if (isPinned) theme.taskRowStrokePinned else theme.innerCardStroke
+            )
         }
         bodyLayout.addView(togglePinRow)
 
@@ -440,11 +470,15 @@ class BubbleDialogRenderer(
         val toggleAlarmRow = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            background = GradientDrawable().apply {
-                setColor(theme.alarmIdleBg)
-                cornerRadius = dpToPx(8).toFloat()
-                setStroke(dpToPx(1), theme.alarmIdleStroke)
-            }
+            background = BubblePixelStyleHelper.createThemedBackground(
+                context = context,
+                theme = theme,
+                fillColor = theme.alarmIdleBg,
+                strokeColor = theme.alarmIdleStroke,
+                cornerDp = 8,
+                strokeDp = 1,
+                subtle = true
+            )
             setPadding(dpToPx(10), dpToPx(8), dpToPx(10), dpToPx(8))
             isClickable = true
         }
@@ -487,11 +521,15 @@ class BubbleDialogRenderer(
         val timeDisplayBox = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
-            background = GradientDrawable().apply {
-                setColor(theme.innerCardBg)
-                cornerRadius = dpToPx(10).toFloat()
-                setStroke(dpToPx(1), theme.innerCardStroke)
-            }
+            background = BubblePixelStyleHelper.createThemedBackground(
+                context = context,
+                theme = theme,
+                fillColor = theme.innerCardBg,
+                strokeColor = theme.innerCardStroke,
+                cornerDp = 10,
+                strokeDp = 1,
+                subtle = true
+            )
             setPadding(0, dpToPx(8), 0, dpToPx(8))
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
                 bottomMargin = dpToPx(6)
@@ -534,11 +572,15 @@ class BubbleDialogRenderer(
                 textSize = 11f
                 typeface = Typeface.DEFAULT_BOLD
                 gravity = Gravity.CENTER
-                background = GradientDrawable().apply {
-                    setColor(theme.innerCardBg)
-                    cornerRadius = dpToPx(6).toFloat()
-                    setStroke(dpToPx(1), theme.innerCardStroke)
-                }
+                background = BubblePixelStyleHelper.createThemedBackground(
+                    context = context,
+                    theme = theme,
+                    fillColor = theme.innerCardBg,
+                    strokeColor = theme.innerCardStroke,
+                    cornerDp = 6,
+                    strokeDp = 1,
+                    subtle = true
+                )
                 setPadding(0, dpToPx(6), 0, dpToPx(6))
                 layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
                     setMargins(dpToPx(2), 0, dpToPx(2), 0)
@@ -580,11 +622,15 @@ class BubbleDialogRenderer(
                 textSize = 12f
                 typeface = Typeface.DEFAULT_BOLD
                 gravity = Gravity.CENTER
-                background = GradientDrawable().apply {
-                    setColor(if (mode == cascadeMode) theme.thinkingSelectedBg else theme.thinkingIdleBg)
-                    cornerRadius = dpToPx(6).toFloat()
-                    setStroke(dpToPx(1), if (mode == cascadeMode) theme.thinkingSelectedStroke else theme.thinkingIdleStroke)
-                }
+                background = BubblePixelStyleHelper.createThemedBackground(
+                    context = context,
+                    theme = theme,
+                    fillColor = if (mode == cascadeMode) theme.thinkingSelectedBg else theme.thinkingIdleBg,
+                    strokeColor = if (mode == cascadeMode) theme.thinkingSelectedStroke else theme.thinkingIdleStroke,
+                    cornerDp = 6,
+                    strokeDp = 1,
+                    subtle = mode != cascadeMode
+                )
                 setPadding(dpToPx(4), dpToPx(8), dpToPx(4), dpToPx(8))
                 layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
                     setMargins(dpToPx(2), 0, dpToPx(2), 0)
@@ -596,10 +642,12 @@ class BubbleDialogRenderer(
                         val m = AlarmCascadeMode.entries[idx]
                         val sel = m == cascadeMode
                         v.setTextColor(if (sel) theme.thinkingSelectedText else theme.thinkingIdleText)
-                        (v.background as? GradientDrawable)?.apply {
-                            setColor(if (sel) theme.thinkingSelectedBg else theme.thinkingIdleBg)
-                            setStroke(dpToPx(1), if (sel) theme.thinkingSelectedStroke else theme.thinkingIdleStroke)
-                        }
+                        BubblePixelStyleHelper.setThemedFillAndStroke(
+                            v.background,
+                            if (sel) theme.thinkingSelectedBg else theme.thinkingIdleBg,
+                            dpToPx(1),
+                            if (sel) theme.thinkingSelectedStroke else theme.thinkingIdleStroke
+                        )
                     }
                 }
             }
@@ -634,11 +682,15 @@ class BubbleDialogRenderer(
                 textSize = 9.5f
                 typeface = Typeface.DEFAULT_BOLD
                 gravity = Gravity.CENTER
-                background = GradientDrawable().apply {
-                    setColor(if (minutes == cascadeIntervalMinutes) theme.thinkingSelectedBg else theme.thinkingIdleBg)
-                    cornerRadius = dpToPx(6).toFloat()
-                    setStroke(dpToPx(1), if (minutes == cascadeIntervalMinutes) theme.thinkingSelectedStroke else theme.thinkingIdleStroke)
-                }
+                background = BubblePixelStyleHelper.createThemedBackground(
+                    context = context,
+                    theme = theme,
+                    fillColor = if (minutes == cascadeIntervalMinutes) theme.thinkingSelectedBg else theme.thinkingIdleBg,
+                    strokeColor = if (minutes == cascadeIntervalMinutes) theme.thinkingSelectedStroke else theme.thinkingIdleStroke,
+                    cornerDp = 6,
+                    strokeDp = 1,
+                    subtle = minutes != cascadeIntervalMinutes
+                )
                 setPadding(dpToPx(4), dpToPx(6), dpToPx(4), dpToPx(6))
                 layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
                     setMargins(dpToPx(2), 0, dpToPx(2), 0)
@@ -650,10 +702,12 @@ class BubbleDialogRenderer(
                         val m = intervalOptions[idx]
                         val sel = m == cascadeIntervalMinutes
                         v.setTextColor(if (sel) theme.thinkingSelectedText else theme.thinkingIdleText)
-                        (v.background as? GradientDrawable)?.apply {
-                            setColor(if (sel) theme.thinkingSelectedBg else theme.thinkingIdleBg)
-                            setStroke(dpToPx(1), if (sel) theme.thinkingSelectedStroke else theme.thinkingIdleStroke)
-                        }
+                        BubblePixelStyleHelper.setThemedFillAndStroke(
+                            v.background,
+                            if (sel) theme.thinkingSelectedBg else theme.thinkingIdleBg,
+                            dpToPx(1),
+                            if (sel) theme.thinkingSelectedStroke else theme.thinkingIdleStroke
+                        )
                     }
                 }
             }
@@ -670,11 +724,15 @@ class BubbleDialogRenderer(
                 textSize = 11f
                 typeface = Typeface.DEFAULT_BOLD
                 gravity = Gravity.CENTER
-                background = GradientDrawable().apply {
-                    setColor(theme.cancelledPillBg)
-                    cornerRadius = dpToPx(6).toFloat()
-                    setStroke(dpToPx(1), theme.cancelledPillStroke)
-                }
+                background = BubblePixelStyleHelper.createThemedBackground(
+                    context = context,
+                    theme = theme,
+                    fillColor = theme.cancelledPillBg,
+                    strokeColor = theme.cancelledPillStroke,
+                    cornerDp = 6,
+                    strokeDp = 1,
+                    subtle = true
+                )
                 setPadding(0, dpToPx(6), 0, dpToPx(6))
                 layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
                     topMargin = dpToPx(4)
@@ -747,10 +805,15 @@ class BubbleDialogRenderer(
             setTextColor(theme.onPrimary)
             textSize = 12.5f
             typeface = Typeface.DEFAULT_BOLD
-            background = GradientDrawable().apply {
-                setColor(theme.primary)
-                cornerRadius = dpToPx(8).toFloat()
-            }
+            background = BubblePixelStyleHelper.createThemedBackground(
+                context = context,
+                theme = theme,
+                fillColor = theme.primary,
+                strokeColor = theme.primary,
+                cornerDp = 8,
+                strokeDp = 0,
+                subtle = false
+            )
             setPadding(dpToPx(16), dpToPx(8), dpToPx(16), dpToPx(8))
             isClickable = true
             setOnClickListener {
@@ -840,6 +903,7 @@ class BubbleDialogRenderer(
         }
         dialogContainer.setOnClickListener { /* prevent closing */ }
 
+        BubblePixelStyleHelper.applyBubbleTypography(dialogContainer, context, theme.isPixelNature)
         root.addView(modalScrim)
         modalScrim.bringToFront()
     }

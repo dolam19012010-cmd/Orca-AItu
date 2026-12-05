@@ -115,7 +115,7 @@ class BubbleTaskBoardController(
         val titleRow: LinearLayout,
         val checkCircle: TextView,
         val title: TextView,
-        val badgeRow: LinearLayout,
+        val badgeRow: ViewGroup,
         val pinPill: TextView,
         val deadlinePill: TextView,
         var deadlinePillDrawable: Drawable,
@@ -417,6 +417,26 @@ class BubbleTaskBoardController(
                 holder.cancelledPill.background = BubblePixelStyleHelper.createThemedBackground(
                     context, theme, theme.cancelledPillBg, theme.cancelledPillStroke, cornerDp = 4, strokeDp = 1, subtle = true
                 )
+                if (theme.isPixelNature) {
+                    holder.checkCircle.layoutParams = LinearLayout.LayoutParams(px20, px20).apply {
+                        rightMargin = px8
+                    }
+                    holder.checkCircle.gravity = Gravity.CENTER
+                    holder.checkCircle.textSize = 11f
+                    holder.checkCircle.setPadding(0, 0, 0, 0)
+                    holder.checkCircle.background = BubblePixelStyleHelper.createThemedBackground(
+                        context, theme, Color.TRANSPARENT, theme.textSecondary, cornerDp = 3, strokeDp = 1, subtle = true
+                    )
+                } else {
+                    holder.checkCircle.layoutParams = LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.WRAP_CONTENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT
+                    )
+                    holder.checkCircle.gravity = Gravity.START or Gravity.CENTER_VERTICAL
+                    holder.checkCircle.textSize = 15f
+                    holder.checkCircle.setPadding(0, 0, px8, 0)
+                    holder.checkCircle.background = null
+                }
                 BubblePixelStyleHelper.applyBubbleTypography(holder.container, context, theme.isPixelNature)
             }
 
@@ -450,18 +470,38 @@ class BubbleTaskBoardController(
                 px1,
                 strokeColor
             )
-            holder.checkCircle.text = when {
-                isCompleted -> "✓"
-                isCancelled -> "✕"
-                else -> "○"
-            }
-            holder.checkCircle.setTextColor(
-                when {
+            if (theme.isPixelNature) {
+                holder.checkCircle.text = when {
+                    isCompleted -> "✓"
+                    isCancelled -> "✕"
+                    else -> ""
+                }
+                val boxFill = when {
+                    isCompleted -> theme.emerald
+                    isCancelled -> theme.rose
+                    else -> Color.TRANSPARENT
+                }
+                val boxStroke = when {
                     isCompleted -> theme.emerald
                     isCancelled -> theme.rose
                     else -> theme.textSecondary
                 }
-            )
+                BubblePixelStyleHelper.setThemedFillAndStroke(holder.checkCircle.background, boxFill, px1, boxStroke)
+                holder.checkCircle.setTextColor(Color.WHITE)
+            } else {
+                holder.checkCircle.text = when {
+                    isCompleted -> "✓"
+                    isCancelled -> "✕"
+                    else -> "○"
+                }
+                holder.checkCircle.setTextColor(
+                    when {
+                        isCompleted -> theme.emerald
+                        isCancelled -> theme.rose
+                        else -> theme.textSecondary
+                    }
+                )
+            }
             holder.title.setTextColor(if (isCompleted || isCancelled) theme.textMuted else theme.textPrimary)
             if (isCompleted || isCancelled) {
                 holder.title.paintFlags = holder.title.paintFlags or android.graphics.Paint.STRIKE_THRU_TEXT_FLAG
@@ -826,10 +866,21 @@ class BubbleTaskBoardController(
         }
 
         val checkCircle = TextView(context).apply {
-            textSize = 15f
             typeface = Typeface.DEFAULT_BOLD
-            setPadding(0, 0, px8, 0)
             isClickable = true
+            if (initialTheme.isPixelNature) {
+                textSize = 11f
+                gravity = Gravity.CENTER
+                layoutParams = LinearLayout.LayoutParams(px20, px20).apply {
+                    rightMargin = px8
+                }
+                background = BubblePixelStyleHelper.createThemedBackground(
+                    context, initialTheme, Color.TRANSPARENT, initialTheme.textSecondary, cornerDp = 3, strokeDp = 1, subtle = true
+                )
+            } else {
+                textSize = 15f
+                setPadding(0, 0, px8, 0)
+            }
         }
         titleRow.addView(checkCircle)
 
@@ -843,10 +894,8 @@ class BubbleTaskBoardController(
         titleRow.addView(title)
         taskRow.addView(titleRow)
 
-        // Badge row (Pre-mounted Pin, Deadline & Source pills)
-        val badgeRow = LinearLayout(context).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
+        // Badge row (Pre-mounted Pin, Deadline & Source pills with clean horizontal wrap)
+        val badgeRow = FlowWrapLayout(context, hGapPx = px6, vGapPx = px4).apply {
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
                 topMargin = dpToPx(5)
                 leftMargin = px20
@@ -864,9 +913,7 @@ class BubbleTaskBoardController(
                 context, initialTheme, initialTheme.pinPillBg, initialTheme.taskRowStrokePinned, cornerDp = 4, strokeDp = 1, subtle = true
             )
             setPadding(px7, px2, px7, px3)
-            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                rightMargin = px6
-            }
+            layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
             visibility = View.GONE
         }
         badgeRow.addView(pinPill)
@@ -876,14 +923,12 @@ class BubbleTaskBoardController(
         )
         val deadlinePill = TextView(context).apply {
             textSize = 10f
-            maxLines = 1
+            maxLines = 2
             ellipsize = android.text.TextUtils.TruncateAt.END
             typeface = Typeface.DEFAULT_BOLD
             background = deadlinePillDrawable
             setPadding(px7, px2, px7, px3)
-            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                rightMargin = px6
-            }
+            layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
             visibility = View.GONE
         }
         badgeRow.addView(deadlinePill)
@@ -897,9 +942,7 @@ class BubbleTaskBoardController(
                 context, initialTheme, initialTheme.sourcePillBg, initialTheme.sourcePillStroke, cornerDp = 4, strokeDp = 1, subtle = true
             )
             setPadding(px7, px2, px7, px3)
-            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                rightMargin = px6
-            }
+            layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
             isClickable = true
             isFocusable = true
             visibility = View.GONE
@@ -1552,5 +1595,76 @@ class BubbleTaskBoardController(
             dp.toFloat(),
             context.resources.displayMetrics
         ).toInt()
+    }
+
+    private class FlowWrapLayout(
+        context: Context,
+        private val hGapPx: Int,
+        private val vGapPx: Int
+    ) : ViewGroup(context) {
+        override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+            val widthMode = MeasureSpec.getMode(widthMeasureSpec)
+            val availWidth = if (widthMode == MeasureSpec.UNSPECIFIED) {
+                Int.MAX_VALUE
+            } else {
+                (MeasureSpec.getSize(widthMeasureSpec) - paddingLeft - paddingRight).coerceAtLeast(0)
+            }
+            val childWSpec = MeasureSpec.makeMeasureSpec(availWidth, MeasureSpec.AT_MOST)
+            val childHSpec = MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED)
+
+            var lineW = 0
+            var lineH = 0
+            var totalW = 0
+            var totalH = 0
+            var hasVisible = false
+
+            for (i in 0 until childCount) {
+                val child = getChildAt(i)
+                if (child.visibility == View.GONE) continue
+                child.measure(childWSpec, childHSpec)
+                val cw = child.measuredWidth
+                val ch = child.measuredHeight
+                hasVisible = true
+                if (lineW > 0 && lineW + hGapPx + cw > availWidth) {
+                    totalW = maxOf(totalW, lineW)
+                    totalH += lineH + vGapPx
+                    lineW = cw
+                    lineH = ch
+                } else {
+                    if (lineW > 0) lineW += hGapPx
+                    lineW += cw
+                    lineH = maxOf(lineH, ch)
+                }
+            }
+            if (hasVisible) {
+                totalW = maxOf(totalW, lineW)
+                totalH += lineH
+            }
+            setMeasuredDimension(
+                resolveSize(totalW + paddingLeft + paddingRight, widthMeasureSpec),
+                resolveSize(totalH + paddingTop + paddingBottom, heightMeasureSpec)
+            )
+        }
+
+        override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
+            val availWidth = (r - l) - paddingLeft - paddingRight
+            var x = paddingLeft
+            var y = paddingTop
+            var lineH = 0
+            for (i in 0 until childCount) {
+                val child = getChildAt(i)
+                if (child.visibility == View.GONE) continue
+                val cw = child.measuredWidth
+                val ch = child.measuredHeight
+                if (x > paddingLeft && (x - paddingLeft) + cw > availWidth) {
+                    x = paddingLeft
+                    y += lineH + vGapPx
+                    lineH = 0
+                }
+                child.layout(x, y, x + cw, y + ch)
+                x += cw + hGapPx
+                lineH = maxOf(lineH, ch)
+            }
+        }
     }
 }
