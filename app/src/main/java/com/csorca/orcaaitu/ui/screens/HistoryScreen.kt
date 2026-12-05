@@ -169,7 +169,9 @@ import kotlinx.coroutines.delay
 
 @Composable
 fun HistoryScreen(
-    onOpenApiKeySettings: (() -> Unit)? = null
+    onOpenApiKeySettings: (() -> Unit)? = null,
+    summarySelectionTrigger: Int = 0,
+    onSummarySelectionTriggerConsumed: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -251,7 +253,13 @@ fun HistoryScreen(
     var isSummarySelectionMode by remember { mutableStateOf(false) }
     var selectedSummaryIds by remember { mutableStateOf<Set<Long>>(emptySet()) }
     var showDeleteSummariesConfirm by remember { mutableStateOf(false) }
-    LaunchedEffect(selectedTab, selectedSessionId) {
+    LaunchedEffect(selectedTab) {
+        if (selectedTab != 0) {
+            isSummarySelectionMode = false
+            selectedSummaryIds = emptySet()
+        }
+    }
+    LaunchedEffect(selectedSessionId) {
         isSummarySelectionMode = false
         selectedSummaryIds = emptySet()
     }
@@ -305,6 +313,27 @@ fun HistoryScreen(
 
     LaunchedEffect(selectedTab, selectedSessionId, displayedSummaries.isEmpty(), showLiveCard) {
         headerOffsetPx = 0f
+    }
+
+    LaunchedEffect(summarySelectionTrigger) {
+        if (summarySelectionTrigger > 0) {
+            selectedTab = 0
+            headerOffsetPx = 0f
+            if (displayedSummaries.isNotEmpty()) {
+                isSummarySelectionMode = true
+                selectedSummaryIds = emptySet()
+                scope.launch { summaryListState.animateScrollToItem(0) }
+            } else {
+                isSummarySelectionMode = false
+                selectedSummaryIds = emptySet()
+                Toast.makeText(
+                    context,
+                    if (isEn) "No shift summaries to delete yet" else "Chưa có báo cáo phiên nào để xóa",
+                    Toast.LENGTH_SHORT
+                ).show()
+            }
+            onSummarySelectionTriggerConsumed()
+        }
     }
 
     val topSummaryId = displayedSummaries.firstOrNull()?.id
@@ -645,54 +674,33 @@ fun HistoryScreen(
                             }
                         }
                     } else {
-                        Row(
+                        LazyRow(
                             modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            LazyRow(
-                                modifier = Modifier.weight(1f),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                items(sessions, key = { it.id }) { session ->
-                                    val isSelected = session.id == selectedSessionId
-                                    Surface(
-                                        onClick = { preferences.setSelectedSessionId(session.id) },
-                                        shape = RoundedCornerShape(if (isPixelNature) 4.dp else 16.dp),
-                                        color = if (isSelected) palette.activePillBg else palette.glassSurface,
-                                        border = BorderStroke(1.dp, if (isSelected) palette.activePillBg else palette.glassBorderSubtle),
-                                        modifier = Modifier.height(32.dp)
-                                    ) {
-                                        Row(
-                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(4.dp)
-                                        ) {
-                                            Text(text = session.iconEmoji, fontSize = 12.sp)
-                                            Text(
-                                                text = session.name,
-                                                fontSize = 12.sp,
-                                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
-                                                color = if (isSelected) palette.activePillText else palette.textSecondary
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-                            if (displayedSummaries.isNotEmpty()) {
-                                Spacer(modifier = Modifier.width(4.dp))
-                                IconButton(
-                                    onClick = {
-                                        isSummarySelectionMode = true
-                                        selectedSummaryIds = emptySet()
-                                    },
-                                    modifier = Modifier.size(30.dp)
+                            items(sessions, key = { it.id }) { session ->
+                                val isSelected = session.id == selectedSessionId
+                                Surface(
+                                    onClick = { preferences.setSelectedSessionId(session.id) },
+                                    shape = RoundedCornerShape(if (isPixelNature) 4.dp else 16.dp),
+                                    color = if (isSelected) palette.activePillBg else palette.glassSurface,
+                                    border = BorderStroke(1.dp, if (isSelected) palette.activePillBg else palette.glassBorderSubtle),
+                                    modifier = Modifier.height(32.dp)
                                 ) {
-                                    AituVectorIcon(
-                                        kind = AituIconKind.DELETE_SWEEP,
-                                        tint = palette.textMuted.copy(alpha = 0.68f),
-                                        size = 15.dp
-                                    )
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        Text(text = session.iconEmoji, fontSize = 12.sp)
+                                        Text(
+                                            text = session.name,
+                                            fontSize = 12.sp,
+                                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
+                                            color = if (isSelected) palette.activePillText else palette.textSecondary
+                                        )
+                                    }
                                 }
                             }
                         }

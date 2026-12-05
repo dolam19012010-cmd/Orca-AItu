@@ -1206,6 +1206,7 @@ internal fun BackupAndDataSection(
     isBackingUp: Boolean,
     onBackupClick: () -> Unit,
     onRestoreClick: () -> Unit,
+    onOpenSummaryDeleteMode: () -> Unit = {},
     onResetComplete: (isFactoryReset: Boolean) -> Unit
 ) {
     val context = LocalContext.current
@@ -1250,14 +1251,32 @@ internal fun BackupAndDataSection(
             )
             Text(
                 text = if (isEnUi) {
-                    "Clear shift history/logs while keeping settings, or reset everything back to defaults."
+                    "Pick specific shift summaries to delete on the main tab, clear shift history while keeping settings, or reset everything."
                 } else {
-                    "Xóa báo cáo ca, tin nhắn & log (giữ API Key/cấu hình), hoặc đưa toàn bộ ứng dụng về mặc định."
+                    "Chọn xóa từng báo cáo phiên ở màn hình chính, xóa dữ liệu ca (giữ API Key/cấu hình), hoặc đưa toàn bộ ứng dụng về mặc định."
                 },
                 style = MaterialTheme.typography.bodySmall,
                 color = TextSecondaryDark,
                 fontSize = 11.5.sp
             )
+            OutlinedButton(
+                onClick = onOpenSummaryDeleteMode,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .aituButtonFrame(isPixelNature, PrimaryIndigo, subtle = true),
+                shape = aituThemeShape(isPixelNature, 10.dp),
+                colors = ButtonDefaults.outlinedButtonColors(contentColor = AccentCyan),
+                border = if (isPixelNature) null else BorderStroke(1.dp, AccentCyan.copy(alpha = 0.55f))
+            ) {
+                AituVectorIcon(kind = AituIconKind.DELETE_SWEEP, tint = AccentCyan, size = 16.dp)
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(
+                    text = if (isEnUi) "Select Shift Summaries to Delete" else "Chọn xóa báo cáo phiên",
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = AccentCyan
+                )
+            }
             OutlinedButton(
                 onClick = {
                     isFactoryReset = false

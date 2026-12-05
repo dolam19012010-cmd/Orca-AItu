@@ -355,7 +355,8 @@ private fun SettingsContextToggleRow(
 @Composable
 fun SettingsScreen(
     initialExpandedCategory: Int? = null,
-    onInitialCategoryConsumed: () -> Unit = {}
+    onInitialCategoryConsumed: () -> Unit = {},
+    onOpenSummaryDeleteMode: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -1275,6 +1276,7 @@ fun SettingsScreen(
                     restoreJsonInput = ""
                     showRestoreDialog = true
                 },
+                onOpenSummaryDeleteMode = onOpenSummaryDeleteMode,
                 onResetComplete = { isFactoryReset ->
                     if (isFactoryReset) {
                         expandedSectionIndex = null

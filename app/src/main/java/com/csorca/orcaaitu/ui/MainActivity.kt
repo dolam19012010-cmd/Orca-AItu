@@ -146,6 +146,7 @@ fun MainAppNavHost(
     var activeTabScrollJob by remember { mutableStateOf<Job?>(null) }
     var targetDockTab by remember { mutableStateOf(0) }
     var pendingSettingsCategory by remember { mutableStateOf<Int?>(null) }
+    var pendingSummarySelectionTrigger by remember { mutableStateOf(0) }
 
     val navigateToPage: (Int) -> Unit = { targetIndex ->
         val safeIdx = targetIndex.coerceIn(0, navItems.lastIndex)
@@ -303,12 +304,18 @@ fun MainAppNavHost(
                             ) { page ->
                                 when (page) {
                                     0 -> HistoryScreen(
-                                        onOpenApiKeySettings = openApiKeySettings
+                                        onOpenApiKeySettings = openApiKeySettings,
+                                        summarySelectionTrigger = pendingSummarySelectionTrigger,
+                                        onSummarySelectionTriggerConsumed = { pendingSummarySelectionTrigger = 0 }
                                     )
                                     1 -> NotesScreen()
                                     else -> SettingsScreen(
                                         initialExpandedCategory = pendingSettingsCategory,
-                                        onInitialCategoryConsumed = { pendingSettingsCategory = null }
+                                        onInitialCategoryConsumed = { pendingSettingsCategory = null },
+                                        onOpenSummaryDeleteMode = {
+                                            navigateToPage(0)
+                                            pendingSummarySelectionTrigger++
+                                        }
                                     )
                                 }
                             }
