@@ -21,10 +21,13 @@ import com.csorca.orcaaitu.data.preferences.SummarySessionConfig
 import com.csorca.orcaaitu.data.preferences.SummarySessionConfigDeserializer
 import com.csorca.orcaaitu.data.preferences.UserPreferences
 import com.csorca.orcaaitu.data.remote.AiKeySourceMode
+import com.csorca.orcaaitu.data.remote.ApiDebugLogManager
 import com.csorca.orcaaitu.data.remote.ApiKeyConfig
+import com.csorca.orcaaitu.domain.LiveAiChatHelper
 import com.csorca.orcaaitu.domain.alarm.AlarmCascadeMode
 import com.csorca.orcaaitu.domain.alarm.SystemAlarmHelper
 import com.csorca.orcaaitu.domain.prompt.AiLanguage
+import com.csorca.orcaaitu.service.FloatingBubbleService
 import com.csorca.orcaaitu.ui.locale.AppLanguage
 import com.csorca.orcaaitu.worker.WorkScheduler
 import kotlinx.coroutines.Dispatchers
@@ -479,5 +482,73 @@ object BackupManager {
         } catch (e: Exception) {
             Log.w(TAG, "Lỗi kiểm tra phục hồi snapshot: ${e.message}")
         }
+    }
+
+    /**
+     * Clears operational records (summaries, notifications, daily memories, alarms, optional notes,
+     * queued prompts, and debug logs) while keeping user configuration (API keys, schedule, theme).
+     */
+    suspend fun resetOperationalData(
+        context: Context,
+        includeNotes: Boolean = false
+    ) = withContext(Dispatchers.IO) {
+        val appCtx = context.applicationContext
+        try {
+            LiveAiChatHelper.cancelInAppSessionRun()
+        } catch (_: Throwable) {}
+
+        val db = AppDatabase.getDatabase(appCtx)
+        db.summaryDao().clearAllSummaries()
+        db.notificationDao().clearAllNotifications()
+        db.dailyMemoryDao().clearAll()
+        db.smartAlarmDao().clearAllAlarms()
+        if (includeNotes) {
+            db.sharedNoteDao().clearAllNotes()
+        }
+
+        UserPreferences.getInstance(appCtx).clearOperationalState()
+        ApiDebugLogManager.clear()
+    }
+
+    /**
+     * Performs a full factory reset of all Room tables, SharedPreferences, auto-snapshot file,
+     * custom wallpapers, debug logs, scheduled WorkManager jobs, and active overlay service.
+     */
+    suspend fun factoryResetAllData(context: Context) = withContext(Dispatchers.IO) {
+        val appCtx = context.applicationContext
+        val prefs = UserPreferences.getInstance(appCtx)
+        prefs.cancelPendingAutoSnapshot()
+
+        try {
+            LiveAiChatHelper.cancelInAppSessionRun()
+        } catch (_: Throwable) {}
+
+        withContext(Dispatchers.Main) {
+            try {
+                appCtx.stopService(android.content.Intent(appCtx, FloatingBubbleService::class.java))
+            } catch (_: Throwable) {}
+        }
+
+        try {
+            androidx.work.WorkManager.getInstance(appCtx).cancelAllWork()
+            prefs.getScheduledHours().forEach { WorkScheduler.cancelScheduledHour(appCtx, it) }
+        } catch (_: Throwable) {}
+
+        val db = AppDatabase.getDatabase(appCtx)
+        db.summaryDao().clearAllSummaries()
+        db.notificationDao().clearAllNotifications()
+        db.dailyMemoryDao().clearAll()
+        db.smartAlarmDao().clearAllAlarms()
+        db.sharedNoteDao().clearAllNotes()
+
+        synchronized(snapshotLock) {
+            try {
+                val file = File(appCtx.filesDir, AUTO_SNAPSHOT_FILENAME)
+                if (file.exists()) file.delete()
+            } catch (_: Throwable) {}
+        }
+
+        ApiDebugLogManager.clear()
+        prefs.factoryResetAllPreferences(appCtx)
     }
 }

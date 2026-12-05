@@ -44,6 +44,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.ui.draw.clip
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -86,6 +87,7 @@ import com.csorca.orcaaitu.ui.locale.AppLanguage
 import com.csorca.orcaaitu.ui.locale.LocalAppStrings
 import com.csorca.orcaaitu.ui.theme.AppThemePreset
 import com.csorca.orcaaitu.ui.theme.LocalAituColors
+import com.csorca.orcaaitu.ui.theme.Vt323FontFamily
 import java.util.Calendar
 import java.util.Locale
 
@@ -136,6 +138,9 @@ fun TwoPartSummaryCard(
     },
     pinnedTitles: Set<String> = emptySet(),
     preParsed: ParsedSummary? = null,
+    isSelectionMode: Boolean = false,
+    isSelected: Boolean = false,
+    onToggleSelect: (() -> Unit)? = null,
     onCopy: (ParsedSummary) -> Unit
 ) {
     val context = LocalContext.current
@@ -271,13 +276,33 @@ fun TwoPartSummaryCard(
             .fillMaxWidth()
             .then(
                 if (isPixelNature) {
-                    Modifier.pixelPanelFrame(accentColor = palette.primary, cornerRadiusDp = 16.dp)
+                    Modifier.pixelPanelFrame(
+                        accentColor = if (isSelectionMode && isSelected) palette.rose else palette.primary,
+                        cornerRadiusDp = 16.dp
+                    )
                 } else {
-                    Modifier.border(1.dp, palette.glassBorder, RoundedCornerShape(16.dp))
+                    Modifier.border(
+                        width = if (isSelectionMode && isSelected) 1.5.dp else 1.dp,
+                        color = if (isSelectionMode && isSelected) palette.rose else palette.glassBorder,
+                        shape = RoundedCornerShape(16.dp)
+                    )
+                }
+            )
+            .then(
+                if (isSelectionMode && onToggleSelect != null) {
+                    Modifier.clickable { onToggleSelect() }
+                } else {
+                    Modifier
                 }
             ),
         shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(containerColor = palette.glassSurface)
+        colors = CardDefaults.cardColors(
+            containerColor = if (isSelectionMode && isSelected) {
+                palette.rose.copy(alpha = 0.08f)
+            } else {
+                palette.glassSurface
+            }
+        )
     ) {
         Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             // Card Header: 1 clean line for time + inline session/msg/task metadata below (no top-right buttons)
@@ -323,7 +348,11 @@ fun TwoPartSummaryCard(
                     Text(
                         text = formatSummaryCardHeader(item.targetTimeSlot),
                         style = MaterialTheme.typography.titleMedium,
-                        fontFamily = if (palette.useSerifHeaders) FontFamily.Serif else FontFamily.Default,
+                        fontFamily = when {
+                            isPixelNature -> Vt323FontFamily
+                            palette.useSerifHeaders -> FontFamily.Serif
+                            else -> FontFamily.Default
+                        },
                         fontWeight = FontWeight.Bold,
                         color = palette.textPrimary
                     )
@@ -344,6 +373,29 @@ fun TwoPartSummaryCard(
                         style = MaterialTheme.typography.labelSmall,
                         color = palette.textSecondary
                     )
+                }
+                if (isSelectionMode) {
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Box(
+                        modifier = Modifier
+                            .size(22.dp)
+                            .clip(RoundedCornerShape(if (isPixelNature) 3.dp else 6.dp))
+                            .background(if (isSelected) palette.rose else Color.Transparent)
+                            .border(
+                                width = 1.5.dp,
+                                color = if (isSelected) palette.rose else palette.textMuted,
+                                shape = RoundedCornerShape(if (isPixelNature) 3.dp else 6.dp)
+                            ),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        if (isSelected) {
+                            AituVectorIcon(
+                                kind = AituIconKind.CHECK,
+                                tint = Color.White,
+                                size = 14.dp
+                            )
+                        }
+                    }
                 }
             }
 
@@ -366,29 +418,35 @@ fun TwoPartSummaryCard(
                             )
                         }
                     )
-                    .combinedClickable(
-                        onClick = {
-                            if (isThisCardSpeaking) {
-                                voiceManager.stop()
-                            }
-                        },
-                        onDoubleClick = {
-                            val textToCopy = parsed.conciseAdvice.ifBlank { item.summaryContent }.trim()
-                            if (textToCopy.isNotBlank()) {
-                                val clipboard = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
-                                clipboard?.setPrimaryClip(android.content.ClipData.newPlainText("AItu Summary", textToCopy))
-                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                Toast.makeText(
-                                    context,
-                                    if (isEn) "✓ Summary copied to clipboard" else "✓ Đã sao chép tóm tắt",
-                                    Toast.LENGTH_SHORT
-                                ).show()
-                            }
-                        },
-                        onLongClick = {
-                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                            val speakableParsed = SystemAlarmHelper.filterOutCancelledFast(parsed, normalizedAlarmMap)
-                            voiceManager.speakSummary(item.id, speakableParsed, isEnglish = isEn)
+                    .then(
+                        if (!isSelectionMode) {
+                            Modifier.combinedClickable(
+                                onClick = {
+                                    if (isThisCardSpeaking) {
+                                        voiceManager.stop()
+                                    }
+                                },
+                                onDoubleClick = {
+                                    val textToCopy = parsed.conciseAdvice.ifBlank { item.summaryContent }.trim()
+                                    if (textToCopy.isNotBlank()) {
+                                        val clipboard = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
+                                        clipboard?.setPrimaryClip(android.content.ClipData.newPlainText("AItu Summary", textToCopy))
+                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                        Toast.makeText(
+                                            context,
+                                            if (isEn) "✓ Summary copied to clipboard" else "✓ Đã sao chép tóm tắt",
+                                            Toast.LENGTH_SHORT
+                                        ).show()
+                                    }
+                                },
+                                onLongClick = {
+                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    val speakableParsed = SystemAlarmHelper.filterOutCancelledFast(parsed, normalizedAlarmMap)
+                                    voiceManager.speakSummary(item.id, speakableParsed, isEnglish = isEn)
+                                }
+                            )
+                        } else {
+                            Modifier
                         }
                     ),
                 shape = RoundedCornerShape(12.dp),
@@ -531,6 +589,7 @@ fun TwoPartSummaryCard(
                                         preParsedDeadline = resolved.parsedDeadline,
                                         isToDoSection = true,
                                         isPinned = isTaskPinned,
+                                        isSelectionMode = isSelectionMode,
                                         dissolveKind = activeDissolveKind,
                                         onDissolveFinished = {
                                             localStatusOverrides[task.title] = if (activeDissolveKind?.isCompleteKind == true) {
@@ -577,6 +636,7 @@ fun TwoPartSummaryCard(
                                         preParsedDeadline = resolved.parsedDeadline,
                                         isToDoSection = false,
                                         isPinned = isTaskPinned,
+                                        isSelectionMode = isSelectionMode,
                                         dissolveKind = activeDissolveKind,
                                         onDissolveFinished = {
                                             localStatusOverrides[task.title] = if (activeDissolveKind?.isCompleteKind == true) {
@@ -621,6 +681,7 @@ fun TwoPartSummaryCard(
                                         alarmEntity = alarmEntity,
                                         preParsedDeadline = resolved.parsedDeadline,
                                         isPinned = false,
+                                        isSelectionMode = isSelectionMode,
                                         dissolveKind = activeDissolveKind,
                                         onDissolveFinished = {
                                             localStatusOverrides[task.title] = SmartAlarmStatus.CANCELLED
@@ -656,7 +717,13 @@ fun TwoPartSummaryCard(
                                     fontSize = 11.5.sp,
                                     fontWeight = FontWeight.Medium,
                                     modifier = Modifier
-                                        .clickable { showCancelledTasks = !showCancelledTasks }
+                                        .then(
+                                            if (!isSelectionMode) {
+                                                Modifier.clickable { showCancelledTasks = !showCancelledTasks }
+                                            } else {
+                                                Modifier
+                                            }
+                                        )
                                         .padding(top = 4.dp, bottom = 2.dp)
                                 )
                                 if (showCancelledTasks) {
@@ -671,6 +738,7 @@ fun TwoPartSummaryCard(
                                                 alarmEntity = alarmEntity,
                                                 preParsedDeadline = resolved.parsedDeadline,
                                                 isPinned = false,
+                                                isSelectionMode = isSelectionMode,
                                                 onQuickAlarmToggle = {},
                                                 onOpenAlarmDetail = {},
                                                 onComplete = {},
@@ -837,6 +905,7 @@ private fun SwipeableTaskItemRow(
     preParsedDeadline: com.csorca.orcaaitu.domain.alarm.ParsedDateTime? = null,
     isToDoSection: Boolean = true,
     isPinned: Boolean = false,
+    isSelectionMode: Boolean = false,
     dissolveKind: TaskDissolveKind? = null,
     onDissolveFinished: () -> Unit = {},
     onQuickAlarmToggle: () -> Unit,
@@ -914,8 +983,8 @@ private fun SwipeableTaskItemRow(
         modifier = Modifier.onGloballyPositioned { coords ->
             cardRootBounds = coords.boundsInRoot()
         },
-        enableDismissFromStartToEnd = dissolveKind == null && !isCompleted && !isCancelled,
-        enableDismissFromEndToStart = dissolveKind == null && !isCompleted && !isCancelled,
+        enableDismissFromStartToEnd = !isSelectionMode && dissolveKind == null && !isCompleted && !isCancelled,
+        enableDismissFromEndToStart = !isSelectionMode && dissolveKind == null && !isCompleted && !isCancelled,
         backgroundContent = {
             if (dissolveKind != null) return@SwipeToDismissBox
             val direction = dismissState.dismissDirection
@@ -1004,24 +1073,30 @@ private fun SwipeableTaskItemRow(
                 .fillMaxWidth()
                 .background(cardBgColor, RoundedCornerShape(10.dp))
                 .then(borderMod)
-                .combinedClickable(
-                    onClick = {
-                        if (!isCompleted && !isCancelled) {
-                            onQuickAlarmToggle()
-                        } else if (isCancelled) {
-                            Toast.makeText(context, "Nhấn giữ để khôi phục nhiệm vụ đã hủy", Toast.LENGTH_SHORT).show()
-                        } else if (isCompleted) {
-                            Toast.makeText(context, "Nhấn giữ để đưa về trạng thái chưa hoàn thành", Toast.LENGTH_SHORT).show()
-                        }
-                    },
-                    onLongClick = {
-                        if (!isCompleted && !isCancelled) {
-                            onOpenAlarmDetail()
-                        } else if (isCancelled) {
-                            onRequestRestore()
-                        } else if (isCompleted) {
-                            onRequestUncomplete()
-                        }
+                .then(
+                    if (!isSelectionMode) {
+                        Modifier.combinedClickable(
+                            onClick = {
+                                if (!isCompleted && !isCancelled) {
+                                    onQuickAlarmToggle()
+                                } else if (isCancelled) {
+                                    Toast.makeText(context, "Nhấn giữ để khôi phục nhiệm vụ đã hủy", Toast.LENGTH_SHORT).show()
+                                } else if (isCompleted) {
+                                    Toast.makeText(context, "Nhấn giữ để đưa về trạng thái chưa hoàn thành", Toast.LENGTH_SHORT).show()
+                                }
+                            },
+                            onLongClick = {
+                                if (!isCompleted && !isCancelled) {
+                                    onOpenAlarmDetail()
+                                } else if (isCancelled) {
+                                    onRequestRestore()
+                                } else if (isCompleted) {
+                                    onRequestUncomplete()
+                                }
+                            }
+                        )
+                    } else {
+                        Modifier
                     }
                 )
                 .padding(10.dp),
@@ -1120,14 +1195,20 @@ private fun SwipeableTaskItemRow(
                     Box(
                         modifier = Modifier
                             .background(palette.surfaceVariant.copy(alpha = 0.6f), RoundedCornerShape(6.dp))
-                            .clickable {
-                                ChatIntentManager.jumpToChat(
-                                    context = context,
-                                    chatRefId = task.chatRefId,
-                                    sourceText = task.source,
-                                    taskTitle = task.title
-                                )
-                            }
+                            .then(
+                                if (!isSelectionMode) {
+                                    Modifier.clickable {
+                                        ChatIntentManager.jumpToChat(
+                                            context = context,
+                                            chatRefId = task.chatRefId,
+                                            sourceText = task.source,
+                                            taskTitle = task.title
+                                        )
+                                    }
+                                } else {
+                                    Modifier
+                                }
+                            )
                             .padding(horizontal = 7.dp, vertical = 3.dp)
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1156,7 +1237,13 @@ private fun SwipeableTaskItemRow(
                         modifier = Modifier
                             .background(pillBg, RoundedCornerShape(6.dp))
                             .border(1.dp, pillBorder, RoundedCornerShape(6.dp))
-                            .clickable { onQuickAlarmToggle() }
+                            .then(
+                                if (!isSelectionMode) {
+                                    Modifier.clickable { onQuickAlarmToggle() }
+                                } else {
+                                    Modifier
+                                }
+                            )
                             .padding(horizontal = 8.dp, vertical = 3.dp)
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {

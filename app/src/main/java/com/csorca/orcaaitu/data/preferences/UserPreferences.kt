@@ -47,6 +47,13 @@ class UserPreferences private constructor(context: Context) {
             }
         }
     }
+
+    fun cancelPendingAutoSnapshot() {
+        synchronized(snapshotLock) {
+            snapshotJob?.cancel()
+            snapshotJob = null
+        }
+    }
     private val gson: Gson = GsonBuilder()
         .registerTypeAdapter(SummarySessionConfig::class.java, SummarySessionConfigDeserializer())
         .create()
@@ -1261,6 +1268,86 @@ class UserPreferences private constructor(context: Context) {
         prefs.getBoolean(KEY_SCHEDULER_V3_MIGRATED, false)
     } catch (_: Throwable) {
         false
+    }
+
+    fun clearOperationalState() {
+        synchronized(queuedPromptsLock) {
+            if (_queuedSessionPromptsFlow.value.isNotEmpty()) {
+                _queuedSessionPromptsFlow.value = emptyMap()
+                prefs.edit().remove(KEY_QUEUED_SESSION_PROMPTS).commit()
+            }
+        }
+        synchronized(shiftSlotsLock) {
+            prefs.edit().remove(KEY_COMPLETED_SHIFT_SLOTS_TODAY).commit()
+        }
+        _recentSendersCache.clear()
+        synchronized(taskPrefsLock) {
+            cachedTaskNotes = emptyMap()
+            cachedPinnedTasks = emptySet()
+            _pinnedTaskTitlesFlow.value = emptySet()
+            prefs.edit()
+                .remove(KEY_RECENT_SENDERS)
+                .remove(KEY_HAS_UNREAD_SUMMARY)
+                .remove(KEY_TASK_NOTES)
+                .remove(KEY_PINNED_TASKS)
+                .commit()
+        }
+        _hasUnreadSummaryFlow.value = false
+    }
+
+    fun factoryResetAllPreferences(context: Context) {
+        cancelPendingAutoSnapshot()
+        try {
+            val oldPath = getWallpaperPath()
+            if (!oldPath.isNullOrBlank()) {
+                val f = java.io.File(oldPath)
+                if (f.exists()) f.delete()
+            }
+        } catch (_: Throwable) {}
+
+        synchronized(sessionsLock) {
+            cachedSessions = null
+            cachedSelectedSessionId = null
+        }
+        synchronized(taskPrefsLock) {
+            cachedTaskNotes = emptyMap()
+            cachedPinnedTasks = emptySet()
+        }
+        _recentSendersCache.clear()
+
+        prefs.edit().clear().commit()
+
+        _keyPoolFlow.value = emptyList()
+        _aiSourceModeFlow.value = getAiSourceMode()
+        _proxyAccessCodeFlow.value = ""
+        _proxyQuotaFlow.value = null
+        _zaloEnabledFlow.value = isZaloEnabled()
+        _telegramEnabledFlow.value = isTelegramEnabled()
+        _messengerEnabledFlow.value = isMessengerEnabled()
+        _customFixedContextFlow.value = getCustomFixedContext()
+        _scheduledHoursFlow.value = getScheduledHours()
+        _promptPersonaFlow.value = getPromptPersona()
+        _userTimezoneFlow.value = getUserTimezone()
+        _recentSummaryContextEnabledFlow.value = isRecentSummaryContextEnabled()
+        _longTermTasksContextEnabledFlow.value = isLongTermTasksContextEnabled()
+        _wallpaperPathFlow.value = null
+        _wallpaperModeFlow.value = getWallpaperMode()
+        _selectedThemeFlow.value = getSelectedTheme()
+        _useCustomWallpaperFlow.value = false
+        _wallpaperAvgColorFlow.value = 0
+        _bubbleDisplayModeFlow.value = getBubbleDisplayMode()
+        _hasUnreadSummaryFlow.value = false
+        _filterRulesFlow.value = emptyMap()
+        _sessionsFlow.value = loadSessions()
+        _selectedSessionIdFlow.value = getSelectedSessionId()
+        _queuedSessionPromptsFlow.value = emptyMap()
+        _appLanguageFlow.value = getAppLanguage()
+        _aiLanguageFlow.value = getAiLanguage()
+        _assistantThinkingLevelFlow.value = getAssistantThinkingLevel()
+        _summaryStatusBarNotifFlow.value = isSummaryStatusBarNotificationEnabled()
+        _contextualMemoryEnabledFlow.value = isContextualMemoryRollupEnabled()
+        _shakeToWakeEnabledFlow.value = isShakeToWakeEnabled()
+        _pinnedTaskTitlesFlow.value = emptySet()
     }
 
     fun markSchedulerV3Migrated() {

@@ -119,8 +119,13 @@ import com.csorca.orcaaitu.data.remote.UniversalAiClient
 import com.csorca.orcaaitu.domain.prompt.PromptPersona
 import com.csorca.orcaaitu.service.FloatingBubbleService
 import com.csorca.orcaaitu.service.OemSurvivalHelper
+import com.csorca.orcaaitu.ui.components.AituIconKind
+import com.csorca.orcaaitu.ui.components.AituVectorIcon
 import com.csorca.orcaaitu.ui.components.MultiSessionManagementSection
 import com.csorca.orcaaitu.ui.components.OnboardingGuideDialog
+import com.csorca.orcaaitu.ui.components.aituButtonFrame
+import com.csorca.orcaaitu.ui.components.aituThemeShape
+import com.csorca.orcaaitu.ui.components.aituThemedPanel
 import com.csorca.orcaaitu.ui.components.pixelPanelFrame
 import com.csorca.orcaaitu.ui.theme.AccentCyan
 import com.csorca.orcaaitu.ui.theme.AccentEmerald
@@ -157,6 +162,7 @@ private fun SettingsCategoryCard(
     isExpanded: Boolean,
     onToggle: () -> Unit,
     icon: ImageVector,
+    pixelIcon: AituIconKind? = null,
     iconBgColor: Color,
     iconTint: Color = Color.White,
     title: String,
@@ -206,18 +212,40 @@ private fun SettingsCategoryCard(
                     modifier = Modifier.weight(1f),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .size(34.dp)
-                            .background(iconBgColor, CircleShape),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = icon,
-                            contentDescription = null,
-                            tint = iconTint,
-                            modifier = Modifier.size(17.dp)
-                        )
+                    if (isPixelNature && pixelIcon != null) {
+                        Box(
+                            modifier = Modifier
+                                .size(34.dp)
+                                .background(iconBgColor, RoundedCornerShape(4.dp))
+                                .pixelPanelFrame(
+                                    accentColor = iconBgColor,
+                                    cornerRadiusDp = 4.dp,
+                                    subtle = false
+                                ),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            AituVectorIcon(
+                                kind = pixelIcon,
+                                tint = iconTint,
+                                active = true,
+                                secondaryFill = Color.White.copy(alpha = 0.24f),
+                                size = 18.dp
+                            )
+                        }
+                    } else {
+                        Box(
+                            modifier = Modifier
+                                .size(34.dp)
+                                .background(iconBgColor, CircleShape),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = icon,
+                                contentDescription = null,
+                                tint = iconTint,
+                                modifier = Modifier.size(17.dp)
+                            )
+                        }
                     }
                     Spacer(modifier = Modifier.width(12.dp))
                     Text(
@@ -232,10 +260,10 @@ private fun SettingsCategoryCard(
                 }
 
                 IconButton(onClick = onToggle, modifier = Modifier.size(32.dp)) {
-                    Icon(
-                        imageVector = Icons.Default.ExpandMore,
-                        contentDescription = if (isExpanded) "Thu gọn" else "Mở rộng",
+                    AituVectorIcon(
+                        kind = AituIconKind.EXPAND_MORE,
                         tint = if (isExpanded) iconBgColor else TextMutedDark,
+                        size = 18.dp,
                         modifier = Modifier.rotate(rotationState)
                     )
                 }
@@ -275,18 +303,13 @@ private fun SettingsContextToggleRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(10.dp))
-            .background(SurfaceVariantDark.copy(alpha = 0.4f))
-            .then(
-                if (isPixelNature) {
-                    Modifier.pixelPanelFrame(
-                        accentColor = palette.primary,
-                        cornerRadiusDp = 10.dp,
-                        subtle = true
-                    )
-                } else {
-                    Modifier.border(1.dp, CardBorder, RoundedCornerShape(10.dp))
-                }
+            .aituThemedPanel(
+                isPixelNature = isPixelNature,
+                fillColor = SurfaceVariantDark.copy(alpha = 0.4f),
+                borderColor = CardBorder,
+                accentColor = palette.primary,
+                cornerRadiusDp = 10.dp,
+                subtle = true
             )
             .combinedClickable(
                 onClick = { onCheckedChange(!checked) },
@@ -558,10 +581,10 @@ fun SettingsScreen(
                         onClick = { showIntroDialog = true },
                         modifier = Modifier.size(34.dp)
                     ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.HelpOutline,
-                            contentDescription = if (isEnUi) "Guide" else "Hướng dẫn",
-                            tint = AccentCyan
+                        AituVectorIcon(
+                            kind = AituIconKind.HELP,
+                            tint = AccentCyan,
+                            size = 20.dp
                         )
                     }
                 }
@@ -642,14 +665,13 @@ fun SettingsScreen(
                         val isSelected = session.id == currentSession.id
                         Box(
                             modifier = Modifier
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(
-                                    if (isSelected) PrimaryIndigo else SurfaceVariantDark.copy(alpha = 0.6f)
-                                )
-                                .border(
-                                    1.dp,
-                                    if (isSelected) AccentCyan else CardBorder,
-                                    RoundedCornerShape(10.dp)
+                                .aituThemedPanel(
+                                    isPixelNature = isPixelNatureSwitcher,
+                                    fillColor = if (isSelected) PrimaryIndigo else SurfaceVariantDark.copy(alpha = 0.6f),
+                                    borderColor = if (isSelected) AccentCyan else CardBorder,
+                                    accentColor = if (isSelected) AccentCyan else switcherPalette.primary,
+                                    cornerRadiusDp = 10.dp,
+                                    subtle = !isSelected
                                 )
                                 .clickable {
                                     preferences.setSelectedSessionId(session.id)
@@ -673,11 +695,10 @@ fun SettingsScreen(
                                     softWrap = false
                                 )
                                 if (isSelected) {
-                                    Icon(
-                                        imageVector = Icons.Default.Check,
-                                        contentDescription = null,
+                                    AituVectorIcon(
+                                        kind = AituIconKind.CHECK,
                                         tint = LocalAituColors.current.onPrimary,
-                                        modifier = Modifier.size(13.dp)
+                                        size = 13.dp
                                     )
                                 }
                             }
@@ -686,9 +707,14 @@ fun SettingsScreen(
 
                     Box(
                         modifier = Modifier
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(SurfaceVariantDark.copy(alpha = 0.3f))
-                            .border(BorderStroke(1.dp, AccentCyan.copy(alpha = 0.6f)), RoundedCornerShape(10.dp))
+                            .aituThemedPanel(
+                                isPixelNature = isPixelNatureSwitcher,
+                                fillColor = SurfaceVariantDark.copy(alpha = 0.3f),
+                                borderColor = AccentCyan.copy(alpha = 0.6f),
+                                accentColor = AccentCyan,
+                                cornerRadiusDp = 10.dp,
+                                subtle = true
+                            )
                             .clickable {
                                 newSessionNameInput = "Phi\u00EAn ${sessions.size + 1}"
                                 newSessionEmojiInput = "\u26A1"
@@ -700,11 +726,10 @@ fun SettingsScreen(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
-                            Icon(
-                                imageVector = Icons.Default.Add,
-                                contentDescription = null,
+                            AituVectorIcon(
+                                kind = AituIconKind.PLUS,
                                 tint = AccentCyan,
-                                modifier = Modifier.size(14.dp)
+                                size = 14.dp
                             )
                             Text(
                                 text = "T\u1EA1o Phi\u00EAn M\u1EDBi",
@@ -727,6 +752,7 @@ fun SettingsScreen(
             isExpanded = expandedSectionIndex == 11,
             onToggle = { expandedSectionIndex = if (expandedSectionIndex == 11) null else 11 },
             icon = Icons.Default.Language,
+            pixelIcon = AituIconKind.LANGUAGE,
             iconBgColor = Color(0xFF06B6D4),
             title = if (isEnUi) "Language" else "Ngôn ngữ"
         ) {
@@ -755,6 +781,7 @@ fun SettingsScreen(
             isExpanded = expandedSectionIndex == 0,
             onToggle = { expandedSectionIndex = if (expandedSectionIndex == 0) null else 0 },
             icon = Icons.Default.Notifications,
+            pixelIcon = AituIconKind.NOTIFICATIONS,
             iconBgColor = Color(0xFF3B82F6),
             title = if (isEnUi) "Message Filter" else "Bộ lọc tin nhắn"
         ) {
@@ -789,6 +816,7 @@ fun SettingsScreen(
             isExpanded = expandedSectionIndex == 1,
             onToggle = { expandedSectionIndex = if (expandedSectionIndex == 1) null else 1 },
             icon = Icons.Default.Schedule,
+            pixelIcon = AituIconKind.ALARM_CLOCK,
             iconBgColor = Color(0xFF10B981),
             title = if (isEnUi) "Summary Schedule" else "Khung giờ tóm tắt"
         ) {
@@ -814,11 +842,19 @@ fun SettingsScreen(
 
                 HorizontalDivider(color = GlassBorderSubtle)
 
+                val cat1Palette = LocalAituColors.current
+                val isPixelCat1 = !cat1Palette.isCustomWallpaper && cat1Palette.preset == AppThemePreset.PIXEL_NATURE
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(SurfaceVariantDark.copy(alpha = 0.4f), RoundedCornerShape(10.dp))
-                        .border(1.dp, CardBorder, RoundedCornerShape(10.dp))
+                        .aituThemedPanel(
+                            isPixelNature = isPixelCat1,
+                            fillColor = SurfaceVariantDark.copy(alpha = 0.4f),
+                            borderColor = CardBorder,
+                            accentColor = cat1Palette.primary,
+                            cornerRadiusDp = 10.dp,
+                            subtle = true
+                        )
                         .padding(10.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
@@ -874,6 +910,7 @@ fun SettingsScreen(
             isExpanded = expandedSectionIndex == 2,
             onToggle = { expandedSectionIndex = if (expandedSectionIndex == 2) null else 2 },
             icon = Icons.Default.Key,
+            pixelIcon = AituIconKind.KEY,
             iconBgColor = Color(0xFFF59E0B),
             title = if (isEnUi) "API Key Config" else "Cấu hình API Key"
         ) {
@@ -968,6 +1005,7 @@ fun SettingsScreen(
             isExpanded = expandedSectionIndex == 99,
             onToggle = { expandedSectionIndex = if (expandedSectionIndex == 99) null else 99 },
             icon = Icons.Default.FilterAlt,
+            pixelIcon = AituIconKind.FILTER,
             iconBgColor = Color(0xFF8B5CF6),
             title = if (isEnUi) "Multi-Session" else "Quản lý đa phiên"
         ) {
@@ -1014,6 +1052,7 @@ fun SettingsScreen(
             isExpanded = expandedSectionIndex == 4,
             onToggle = { expandedSectionIndex = if (expandedSectionIndex == 4) null else 4 },
             icon = Icons.Default.Psychology,
+            pixelIcon = AituIconKind.BRAIN,
             iconBgColor = Color(0xFF06B6D4),
             title = if (isEnUi) "Contextual Memory" else "Trí nhớ ngữ cảnh"
         ) {
@@ -1074,18 +1113,21 @@ fun SettingsScreen(
                     onLongClick = { longTermMemoryDialogTab = 1 }
                 )
 
+                val cat4Palette = LocalAituColors.current
+                val isPixelCat4 = !cat4Palette.isCustomWallpaper && cat4Palette.preset == AppThemePreset.PIXEL_NATURE
                 OutlinedButton(
                     onClick = { longTermMemoryDialogTab = 1 },
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .aituButtonFrame(isPixelCat4, AccentCyan, subtle = true),
+                    shape = aituThemeShape(isPixelCat4, 10.dp),
                     colors = ButtonDefaults.outlinedButtonColors(contentColor = AccentCyan),
-                    border = BorderStroke(1.dp, AccentCyan.copy(alpha = 0.45f))
+                    border = if (isPixelCat4) null else BorderStroke(1.dp, AccentCyan.copy(alpha = 0.45f))
                 ) {
-                    Icon(
-                        imageVector = Icons.Default.Visibility,
-                        contentDescription = null,
-                        modifier = Modifier.size(15.dp),
-                        tint = AccentCyan
+                    AituVectorIcon(
+                        kind = AituIconKind.VISIBILITY,
+                        tint = AccentCyan,
+                        size = 16.dp
                     )
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(
@@ -1109,6 +1151,7 @@ fun SettingsScreen(
             isExpanded = expandedSectionIndex == 5,
             onToggle = { expandedSectionIndex = if (expandedSectionIndex == 5) null else 5 },
             icon = Icons.Default.Wallpaper,
+            pixelIcon = AituIconKind.PHOTO,
             iconBgColor = Color(0xFFEC4899),
             title = if (isEnUi) "Wallpaper" else "Hình nền"
         ) {
@@ -1145,6 +1188,7 @@ fun SettingsScreen(
             isExpanded = expandedSectionIndex == 6,
             onToggle = { expandedSectionIndex = if (expandedSectionIndex == 6) null else 6 },
             icon = Icons.Default.Visibility,
+            pixelIcon = AituIconKind.VISIBILITY,
             iconBgColor = Color(0xFF475569),
             title = if (isEnUi) "Floating Bubble" else "Bong bóng nổi"
         ) {
@@ -1197,6 +1241,7 @@ fun SettingsScreen(
             isExpanded = expandedSectionIndex == 7,
             onToggle = { expandedSectionIndex = if (expandedSectionIndex == 7) null else 7 },
             icon = Icons.Default.Security,
+            pixelIcon = AituIconKind.SECURITY,
             iconBgColor = Color(0xFFEF4444),
             title = if (isEnUi) "System Permissions" else "Quyền hệ thống"
         ) {
@@ -1209,16 +1254,18 @@ fun SettingsScreen(
         }
         }
 
-        // Category 10: Thông tin về AItu (gộp Sao lưu & Phục hồi)
-        item(key = "cat_10") {
+        // Category 12: Sao lưu & Dữ liệu (Tách từ Thông tin + Đặt lại dữ liệu)
+        item(key = "cat_12") {
         SettingsCategoryCard(
-            isExpanded = expandedSectionIndex == 10,
-            onToggle = { expandedSectionIndex = if (expandedSectionIndex == 10) null else 10 },
+            isExpanded = expandedSectionIndex == 12,
+            onToggle = { expandedSectionIndex = if (expandedSectionIndex == 12) null else 12 },
             icon = Icons.Default.Info,
-            iconBgColor = Color(0xFF64748B),
-            title = if (isEnUi) "About AItu" else "Thông tin về AItu"
+            pixelIcon = AituIconKind.STORAGE,
+            iconBgColor = Color(0xFF0EA5E9),
+            title = if (isEnUi) "Backup & Data" else "Sao lưu & Dữ liệu"
         ) {
-            AppInfoSection(
+            BackupAndDataSection(
+                isEnUi = isEnUi,
                 isBackingUp = isBackingUp,
                 onBackupClick = {
                     val timeStamp = ZonedDateTime.now().format(BACKUP_TIMESTAMP_FORMATTER)
@@ -1227,8 +1274,27 @@ fun SettingsScreen(
                 onRestoreClick = {
                     restoreJsonInput = ""
                     showRestoreDialog = true
+                },
+                onResetComplete = { isFactoryReset ->
+                    if (isFactoryReset) {
+                        expandedSectionIndex = null
+                    }
                 }
             )
+        }
+        }
+
+        // Category 10: Thông tin về AItu
+        item(key = "cat_10") {
+        SettingsCategoryCard(
+            isExpanded = expandedSectionIndex == 10,
+            onToggle = { expandedSectionIndex = if (expandedSectionIndex == 10) null else 10 },
+            icon = Icons.Default.Info,
+            pixelIcon = AituIconKind.INFO,
+            iconBgColor = Color(0xFF64748B),
+            title = if (isEnUi) "About AItu" else "Thông tin về AItu"
+        ) {
+            AppInfoSection()
         }
         }
     }

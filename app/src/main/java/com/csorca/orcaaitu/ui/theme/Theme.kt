@@ -18,6 +18,7 @@ fun AituTheme(
     content: @Composable () -> Unit
 ) {
     val palette = resolveAituPalette(preset = preset, useCustomWallpaper = useCustomWallpaper)
+    val isPixelNature = !useCustomWallpaper && preset == AppThemePreset.PIXEL_NATURE
     val colorScheme = if (palette.isLight) {
         lightColorScheme(
             primary = palette.primary,
@@ -79,7 +80,7 @@ fun AituTheme(
     CompositionLocalProvider(LocalAituColors provides palette) {
         MaterialTheme(
             colorScheme = colorScheme,
-            typography = Typography,
+            typography = if (isPixelNature) PixelNatureTypography else Typography,
             content = content
         )
     }

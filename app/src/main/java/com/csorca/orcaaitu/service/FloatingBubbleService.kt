@@ -113,6 +113,7 @@ import com.csorca.orcaaitu.domain.filter.SummaryParser
 import com.csorca.orcaaitu.domain.filter.TaskItem
 import com.csorca.orcaaitu.domain.filter.TaskStatus
 import com.csorca.orcaaitu.ui.MainActivity
+import com.csorca.orcaaitu.ui.theme.BubblePixelStyleHelper
 import com.csorca.orcaaitu.ui.theme.BubbleThemeColors
 import com.csorca.orcaaitu.ui.theme.CollapsedOrbStyle
 import com.csorca.orcaaitu.ui.theme.PixelMeadowOrbArt
@@ -309,43 +310,31 @@ class FloatingBubbleService : Service() {
     private var pendingThemeShellRebuild: Boolean = false
 
     private var cachedSendDrawableThemeKey: String = ""
-    private lateinit var sendBtnBgCallingAi: GradientDrawable
-    private lateinit var sendBtnBgDeferActive: GradientDrawable
-    private lateinit var sendBtnBgDeferIdle: GradientDrawable
-    private lateinit var sendBtnBgActive: GradientDrawable
-    private lateinit var sendBtnBgInactive: GradientDrawable
+    private lateinit var sendBtnBgCallingAi: Drawable
+    private lateinit var sendBtnBgDeferActive: Drawable
+    private lateinit var sendBtnBgDeferIdle: Drawable
+    private lateinit var sendBtnBgActive: Drawable
+    private lateinit var sendBtnBgInactive: Drawable
     private var currentSendBtnState: SendBtnState? = null
 
     private fun ensureSendBtnDrawables(theme: BubbleThemeColors) {
         if (cachedSendDrawableThemeKey == theme.themeKey && ::sendBtnBgActive.isInitialized) return
         cachedSendDrawableThemeKey = theme.themeKey
-        val radius = dpToPx(18).toFloat()
-        val strokePx = dpToPx(1)
-        sendBtnBgCallingAi = GradientDrawable().apply {
-            setColor(theme.stopBtnBg)
-            cornerRadius = radius
-            setStroke(strokePx, theme.stopBtnStroke)
-        }
-        sendBtnBgDeferActive = GradientDrawable().apply {
-            setColor(theme.amber)
-            cornerRadius = radius
-            setStroke(strokePx, theme.amber)
-        }
-        sendBtnBgDeferIdle = GradientDrawable().apply {
-            setColor(theme.deferActiveBg)
-            cornerRadius = radius
-            setStroke(strokePx, theme.deferActiveStroke)
-        }
-        sendBtnBgActive = GradientDrawable().apply {
-            setColor(theme.primary)
-            cornerRadius = radius
-            setStroke(strokePx, theme.primary)
-        }
-        sendBtnBgInactive = GradientDrawable().apply {
-            setColor(theme.sendIdleBg)
-            cornerRadius = radius
-            setStroke(strokePx, theme.sendIdleStroke)
-        }
+        sendBtnBgCallingAi = BubblePixelStyleHelper.createThemedBackground(
+            this, theme, theme.stopBtnBg, theme.stopBtnStroke, cornerDp = 18, strokeDp = 1, subtle = true
+        )
+        sendBtnBgDeferActive = BubblePixelStyleHelper.createThemedBackground(
+            this, theme, theme.amber, theme.amber, cornerDp = 18, strokeDp = 1, subtle = false
+        )
+        sendBtnBgDeferIdle = BubblePixelStyleHelper.createThemedBackground(
+            this, theme, theme.deferActiveBg, theme.deferActiveStroke, cornerDp = 18, strokeDp = 1, subtle = true
+        )
+        sendBtnBgActive = BubblePixelStyleHelper.createThemedBackground(
+            this, theme, theme.primary, theme.primary, cornerDp = 18, strokeDp = 1, subtle = false
+        )
+        sendBtnBgInactive = BubblePixelStyleHelper.createThemedBackground(
+            this, theme, theme.sendIdleBg, theme.sendIdleStroke, cornerDp = 18, strokeDp = 1, subtle = true
+        )
     }
 
     // 3-State Lifecycle for Floating Bubble (Chu trình 3 trạng thái duy nhất chuẩn mực)
@@ -478,7 +467,7 @@ class FloatingBubbleService : Service() {
         } catch (e: Exception) {
             Log.e(TAG, "Lỗi đăng ký screenReceiver: ${e.message}")
         }
-        wallpaperManager.preWarmWallpaper { if (isExpanded) currentCardLayoutRef else null }
+        wallpaperManager.preWarmWallpaper { currentCardLayoutRef ?: prewarmedCardShell?.cardLayout }
 
         // 1. Reactive DB Flow: Real-time Alarms & Tasks status sync
         serviceScope.launch {
@@ -503,18 +492,55 @@ class FloatingBubbleService : Service() {
                     .summaryDao()
                     .getLatestSummaryFlow()
                     .collect { latest ->
-                        if (latest != null && latest.summaryContent.isNotBlank()) {
+                        val prefs = UserPreferences.getInstance(this@FloatingBubbleService)
+                        val currentSessionId = prefs.getSelectedSessionId()
+                        if (latest == null) {
+                            sessionSummaryCache.clear()
+                            if (lastKnownSummaryId != null || latestSummaryText.isNotEmpty()) {
+                                lastKnownSummaryId = null
+                                latestSummaryText = ""
+                                cachedParsedSummary = null
+                                activeChatAnswer = null
+                                taskBoardController.resetDismissedTasks()
+                                prefs.setHasUnreadSummary(false)
+                                if (isExpanded) updateBubbleContent()
+                            }
+                            return@collect
+                        }
+                        if (latest.summaryContent.isNotBlank()) {
                             // Warm up in-memory cache for this session immediately
                             val sid = latest.sessionId ?: com.csorca.orcaaitu.data.preferences.SummarySessionConfig.MAIN_SESSION_ID
                             sessionSummaryCache[sid] = Pair(latest.summaryContent, latest.modelInfo)
 
                             // Đảm bảo chỉ xử lý bản ghi thuộc phiên hiện tại (hoặc phiên chính)
-                            val prefs = UserPreferences.getInstance(this@FloatingBubbleService)
-                            val currentSessionId = prefs.getSelectedSessionId()
                             val isMatchingSession = latest.sessionId == currentSessionId ||
                                     (currentSessionId == com.csorca.orcaaitu.data.preferences.SummarySessionConfig.MAIN_SESSION_ID &&
                                             (latest.sessionId.isNullOrBlank() || latest.sessionId == com.csorca.orcaaitu.data.preferences.SummarySessionConfig.MAIN_SESSION_ID))
                             if (!isMatchingSession) {
+                                // Check if current session's previously active summary was deleted or superseded
+                                val activeBest = AppDatabase.getDatabase(this@FloatingBubbleService)
+                                    .summaryDao()
+                                    .getBestSummaryForSession(currentSessionId)
+                                if (activeBest == null) {
+                                    sessionSummaryCache.remove(currentSessionId)
+                                    if (lastKnownSummaryId != null || latestSummaryText.isNotEmpty()) {
+                                        lastKnownSummaryId = null
+                                        latestSummaryText = ""
+                                        cachedParsedSummary = null
+                                        activeChatAnswer = null
+                                        taskBoardController.resetDismissedTasks()
+                                        if (isExpanded) updateBubbleContent()
+                                    }
+                                } else if (activeBest.id != lastKnownSummaryId) {
+                                    lastKnownSummaryId = activeBest.id
+                                    val parsedBest = SummaryParser.parse(activeBest.summaryContent)
+                                    updateSummaryTextAndParseEagerly(activeBest.summaryContent, preParsed = parsedBest)
+                                    activeChatAnswer = null
+                                    taskBoardController.resetDismissedTasks()
+                                    sessionSummaryCache[currentSessionId] = Pair(activeBest.summaryContent, activeBest.modelInfo)
+                                    if (activeBest.modelInfo.isNotBlank()) latestModelInfo = activeBest.modelInfo
+                                    if (isExpanded) updateBubbleContent()
+                                }
                                 return@collect
                             }
 
@@ -640,7 +666,7 @@ class FloatingBubbleService : Service() {
                     .drop(1)
                     .collect {
                         wallpaperManager.release()
-                        wallpaperManager.preWarmWallpaper { if (isExpanded) currentCardLayoutRef else null }
+                        wallpaperManager.preWarmWallpaper { currentCardLayoutRef ?: prewarmedCardShell?.cardLayout }
                         withContext(Dispatchers.Main) {
                             if (isDestroyedService) return@withContext
                             if (isCallingAi || isRecordingVoice) {
@@ -1842,11 +1868,9 @@ class FloatingBubbleService : Service() {
             textSize = 12f
             typeface = Typeface.DEFAULT_BOLD
             gravity = Gravity.CENTER
-            background = GradientDrawable().apply {
-                setColor(theme.primary)
-                cornerRadius = dpToPx(8).toFloat()
-                setStroke(dpToPx(1), theme.primary)
-            }
+            background = BubblePixelStyleHelper.createThemedBackground(
+                this@FloatingBubbleService, theme, theme.primary, theme.primary, cornerDp = 8, strokeDp = 1, subtle = false
+            )
             setPadding(dpToPx(16), dpToPx(8), dpToPx(16), dpToPx(8))
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT,
@@ -1862,6 +1886,7 @@ class FloatingBubbleService : Service() {
                 onRetry(promptToRetry)
             }
         }
+        BubblePixelStyleHelper.applyBubbleTypography(retryBtn, this, theme.isPixelNature)
         notesContainer.addView(retryBtn)
     }
 
@@ -1982,16 +2007,14 @@ class FloatingBubbleService : Service() {
                 textSize = 12f
                 typeface = if (isSelected) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
                 setTextColor(if (isSelected) theme.sessionSelectedText else theme.sessionIdleText)
-                background = GradientDrawable().apply {
-                    if (isSelected) {
-                        setColor(theme.sessionSelectedBg)
-                        cornerRadius = dpToPx(14).toFloat()
-                        setStroke(dpToPx(1), theme.sessionSelectedStroke)
-                    } else {
-                        setColor(theme.sessionIdleBg)
-                        cornerRadius = dpToPx(14).toFloat()
-                        setStroke(dpToPx(1), theme.sessionIdleStroke)
-                    }
+                background = if (isSelected) {
+                    BubblePixelStyleHelper.createThemedBackground(
+                        this@FloatingBubbleService, theme, theme.sessionSelectedBg, theme.sessionSelectedStroke, cornerDp = 14, strokeDp = 1, subtle = false
+                    )
+                } else {
+                    BubblePixelStyleHelper.createThemedBackground(
+                        this@FloatingBubbleService, theme, theme.sessionIdleBg, theme.sessionIdleStroke, cornerDp = 14, strokeDp = 1, subtle = true
+                    )
                 }
                 setPadding(dpToPx(12), dpToPx(5), dpToPx(12), dpToPx(5))
                 layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
@@ -2059,6 +2082,7 @@ class FloatingBubbleService : Service() {
             sessionsLayout.addView(chipView)
         }
         sessionsLayout.addView(addSessionBtn)
+        BubblePixelStyleHelper.applyBubbleTypography(sessionsLayout, this, theme.isPixelNature)
     }
 
     private fun buildCardShell(cardWidth: Int, cardHeight: Int): CardShellHolder {
@@ -2127,11 +2151,9 @@ class FloatingBubbleService : Service() {
             textSize = 10f
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
-            background = GradientDrawable().apply {
-                setColor(theme.innerCardBg)
-                cornerRadius = dpToPx(10).toFloat()
-                setStroke(1, theme.innerCardStroke)
-            }
+            background = BubblePixelStyleHelper.createThemedBackground(
+                this@FloatingBubbleService, theme, theme.innerCardBg, theme.innerCardStroke, cornerDp = 10, strokeDp = 1, subtle = true
+            )
             setPadding(dpToPx(7), dpToPx(2), dpToPx(7), dpToPx(2))
             layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
                 gravity = Gravity.CENTER_VERTICAL or Gravity.START
@@ -2146,11 +2168,9 @@ class FloatingBubbleService : Service() {
             setTextColor(theme.textPrimary)
             textSize = 11f
             typeface = Typeface.DEFAULT_BOLD
-            background = GradientDrawable().apply {
-                setColor(theme.innerCardBg)
-                cornerRadius = dpToPx(14).toFloat()
-                setStroke(dpToPx(1), theme.cardStroke)
-            }
+            background = BubblePixelStyleHelper.createThemedBackground(
+                this@FloatingBubbleService, theme, theme.innerCardBg, theme.cardStroke, cornerDp = 14, strokeDp = 1, subtle = true
+            )
             setPadding(dpToPx(10), dpToPx(5), dpToPx(10), dpToPx(5))
             addMicroPressEffect()
             setOnClickListener {
@@ -2186,11 +2206,9 @@ class FloatingBubbleService : Service() {
             textSize = 13f
             typeface = Typeface.DEFAULT_BOLD
             setTextColor(theme.accent)
-            background = GradientDrawable().apply {
-                setColor(theme.sessionIdleBg)
-                cornerRadius = dpToPx(14).toFloat()
-                setStroke(dpToPx(1), theme.accent)
-            }
+            background = BubblePixelStyleHelper.createThemedBackground(
+                this@FloatingBubbleService, theme, theme.sessionIdleBg, theme.accent, cornerDp = 14, strokeDp = 1, subtle = true
+            )
             setPadding(dpToPx(10), dpToPx(4), dpToPx(10), dpToPx(4))
             addMicroPressEffect()
             setOnClickListener {
@@ -2222,11 +2240,9 @@ class FloatingBubbleService : Service() {
 
         val sec1Box = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            background = GradientDrawable().apply {
-                setColor(theme.innerCardBg)
-                cornerRadius = dpToPx(12).toFloat()
-                setStroke(dpToPx(1), theme.innerCardStroke)
-            }
+            background = BubblePixelStyleHelper.createThemedBackground(
+                this@FloatingBubbleService, theme, theme.innerCardBg, theme.innerCardStroke, cornerDp = 12, strokeDp = 1, subtle = true
+            )
             setPadding(dpToPx(12), dpToPx(10), dpToPx(12), dpToPx(10))
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
                 bottomMargin = dpToPx(8)
@@ -2355,11 +2371,9 @@ class FloatingBubbleService : Service() {
 
         val inputCard = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            background = GradientDrawable().apply {
-                setColor(theme.inputContainerBg)
-                cornerRadius = dpToPx(12).toFloat()
-                setStroke(dpToPx(1), theme.innerCardStroke)
-            }
+            background = BubblePixelStyleHelper.createThemedBackground(
+                this@FloatingBubbleService, theme, theme.inputContainerBg, theme.innerCardStroke, cornerDp = 12, strokeDp = 1, subtle = true
+            )
             setPadding(dpToPx(8), dpToPx(6), dpToPx(8), dpToPx(6))
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
                 topMargin = dpToPx(4)
@@ -2373,17 +2387,16 @@ class FloatingBubbleService : Service() {
         fun updateThinkingChipStyle(chipView: TextView, isSelected: Boolean) {
             chipView.typeface = if (isSelected) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
             chipView.setTextColor(if (isSelected) theme.thinkingSelectedText else theme.thinkingIdleText)
-            chipView.background = GradientDrawable().apply {
-                if (isSelected) {
-                    setColor(theme.thinkingSelectedBg)
-                    cornerRadius = dpToPx(12).toFloat()
-                    setStroke(dpToPx(1), theme.thinkingSelectedStroke)
-                } else {
-                    setColor(theme.thinkingIdleBg)
-                    cornerRadius = dpToPx(12).toFloat()
-                    setStroke(dpToPx(1), theme.thinkingIdleStroke)
-                }
+            chipView.background = if (isSelected) {
+                BubblePixelStyleHelper.createThemedBackground(
+                    this@FloatingBubbleService, theme, theme.thinkingSelectedBg, theme.thinkingSelectedStroke, cornerDp = 12, strokeDp = 1, subtle = false
+                )
+            } else {
+                BubblePixelStyleHelper.createThemedBackground(
+                    this@FloatingBubbleService, theme, theme.thinkingIdleBg, theme.thinkingIdleStroke, cornerDp = 12, strokeDp = 1, subtle = true
+                )
             }
+            BubblePixelStyleHelper.applyBubbleTypography(chipView, this@FloatingBubbleService, theme.isPixelNature)
         }
 
         val thinkingChipRow = LinearLayout(this).apply {
@@ -2434,17 +2447,16 @@ class FloatingBubbleService : Service() {
         fun updateDeferChipStyle(chipView: TextView, active: Boolean) {
             chipView.typeface = if (active) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
             chipView.setTextColor(if (active) theme.deferActiveText else theme.thinkingIdleText)
-            chipView.background = GradientDrawable().apply {
-                if (active) {
-                    setColor(theme.deferActiveBg)
-                    cornerRadius = dpToPx(12).toFloat()
-                    setStroke(dpToPx(1), theme.deferActiveStroke)
-                } else {
-                    setColor(theme.thinkingIdleBg)
-                    cornerRadius = dpToPx(12).toFloat()
-                    setStroke(dpToPx(1), theme.thinkingIdleStroke)
-                }
+            chipView.background = if (active) {
+                BubblePixelStyleHelper.createThemedBackground(
+                    this@FloatingBubbleService, theme, theme.deferActiveBg, theme.deferActiveStroke, cornerDp = 12, strokeDp = 1, subtle = false
+                )
+            } else {
+                BubblePixelStyleHelper.createThemedBackground(
+                    this@FloatingBubbleService, theme, theme.thinkingIdleBg, theme.thinkingIdleStroke, cornerDp = 12, strokeDp = 1, subtle = true
+                )
             }
+            BubblePixelStyleHelper.applyBubbleTypography(chipView, this@FloatingBubbleService, theme.isPixelNature)
         }
 
         var refreshQueuedHint: (() -> Unit)? = null
@@ -2477,11 +2489,9 @@ class FloatingBubbleService : Service() {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             visibility = View.GONE
-            background = GradientDrawable().apply {
-                setColor(theme.queuedHintBg)
-                cornerRadius = dpToPx(10).toFloat()
-                setStroke(dpToPx(1), theme.queuedHintStroke)
-            }
+            background = BubblePixelStyleHelper.createThemedBackground(
+                this@FloatingBubbleService, theme, theme.queuedHintBg, theme.queuedHintStroke, cornerDp = 10, strokeDp = 1, subtle = true
+            )
             setPadding(dpToPx(10), dpToPx(4), dpToPx(6), dpToPx(4))
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
                 bottomMargin = dpToPx(6)
@@ -2567,11 +2577,9 @@ class FloatingBubbleService : Service() {
             gravity = Gravity.CENTER_VERTICAL
             visibility = View.GONE
             alpha = 0f
-            background = GradientDrawable().apply {
-                setColor(theme.dialogBg)
-                cornerRadius = dpToPx(18).toFloat()
-                setStroke(dpToPx(1), theme.cardStroke)
-            }
+            background = BubblePixelStyleHelper.createThemedBackground(
+                this@FloatingBubbleService, theme, theme.dialogBg, theme.cardStroke, cornerDp = 18, strokeDp = 1, subtle = true
+            )
             setPadding(dpToPx(10), dpToPx(4), dpToPx(12), dpToPx(4))
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dpToPx(36)).apply {
                 bottomMargin = dpToPx(6)
@@ -2634,11 +2642,9 @@ class FloatingBubbleService : Service() {
             setHintTextColor(theme.textMuted)
             setTextColor(theme.textPrimary)
             textSize = 12.5f
-            background = GradientDrawable().apply {
-                setColor(theme.inputFieldBg)
-                cornerRadius = dpToPx(18).toFloat()
-                setStroke(dpToPx(1), theme.inputFieldStroke)
-            }
+            background = BubblePixelStyleHelper.createThemedBackground(
+                this@FloatingBubbleService, theme, theme.inputFieldBg, theme.inputFieldStroke, cornerDp = 18, strokeDp = 1, subtle = true
+            )
             setPadding(dpToPx(14), dpToPx(8), dpToPx(14), dpToPx(8))
             maxLines = 4
             minLines = 1
@@ -2731,11 +2737,9 @@ class FloatingBubbleService : Service() {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             minimumHeight = dpToPx(32)
-            background = GradientDrawable().apply {
-                setColor(theme.toolbarBg)
-                cornerRadius = dpToPx(16).toFloat()
-                setStroke(dpToPx(1), theme.toolbarStroke)
-            }
+            background = BubblePixelStyleHelper.createThemedBackground(
+                this@FloatingBubbleService, theme, theme.toolbarBg, theme.toolbarStroke, cornerDp = 16, strokeDp = 1, subtle = false
+            )
             setPadding(dpToPx(6), 0, dpToPx(6), 0)
             layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
         }
@@ -2953,11 +2957,9 @@ class FloatingBubbleService : Service() {
             textSize = 12f
             gravity = Gravity.CENTER
             typeface = Typeface.DEFAULT_BOLD
-            background = GradientDrawable().apply {
-                setColor(theme.sendIdleBg)
-                cornerRadius = dpToPx(18).toFloat()
-                setStroke(dpToPx(1), theme.sendIdleStroke)
-            }
+            background = BubblePixelStyleHelper.createThemedBackground(
+                this@FloatingBubbleService, theme, theme.sendIdleBg, theme.sendIdleStroke, cornerDp = 18, strokeDp = 1, subtle = true
+            )
             layoutParams = LinearLayout.LayoutParams(dpToPx(56), dpToPx(36)).apply {
                 leftMargin = dpToPx(8)
                 bottomMargin = dpToPx(1)
@@ -3402,11 +3404,9 @@ class FloatingBubbleService : Service() {
                         sendBtn.setPadding(horizontalPadding, 0, 0, 0)
                         sendBtn.setCompoundDrawables(micDrawable, null, null, null)
                         sendBtn.setTextColor(theme.onPrimary)
-                        sendBtn.background = GradientDrawable().apply {
-                            setColor(theme.primary)
-                            cornerRadius = dpToPx(18).toFloat()
-                            setStroke(dpToPx(1), theme.accent)
-                        }
+                        sendBtn.background = BubblePixelStyleHelper.createThemedBackground(
+                            this@FloatingBubbleService, theme, theme.primary, theme.accent, cornerDp = 18, strokeDp = 1, subtle = false
+                        )
                         sendBtn.animate().scaleX(1.08f).scaleY(1.08f).setDuration(120L).start()
 
                         // Reveal voice visualizer bubble
@@ -3637,6 +3637,7 @@ class FloatingBubbleService : Service() {
         inputRow.addView(sendBtn)
         inputCard.addView(inputRow)
         cardLayout.addView(inputCard)
+        BubblePixelStyleHelper.applyBubbleTypography(cardLayout, this, theme.isPixelNature)
 
         return CardShellHolder(
             cardLayout = cardLayout,

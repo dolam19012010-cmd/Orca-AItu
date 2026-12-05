@@ -57,7 +57,22 @@ enum class AituIconKind {
     MODE_DYNAMIC,
     CLOSE,
     SUN_CLOUD,
-    MOON_CLOUD
+    MOON_CLOUD,
+    HELP,
+    EXPAND_MORE,
+    LANGUAGE,
+    NOTIFICATIONS,
+    KEY,
+    FILTER,
+    BRAIN,
+    VISIBILITY,
+    SECURITY,
+    INFO,
+    STORAGE,
+    LOCK_OPEN,
+    DELETE_SWEEP,
+    DELETE_FOREVER,
+    DOCUMENT
 }
 
 private val Gear6Path: Path by lazy {
@@ -477,6 +492,121 @@ private fun DrawScope.drawGlyph(
             if (active) drawPath(path, color = softFill)
             drawPath(path, color = tint, style = stroke)
             drawCloudSilhouette(path = path, tint = tint, softFill = softFill, active = active, stroke = stroke)
+        }
+
+        AituIconKind.HELP -> {
+            drawCircle(color = tint, radius = 8.5f, center = Offset(12f, 12f), style = stroke)
+            path.moveTo(9.6f, 9.4f)
+            path.cubicTo(9.8f, 7.8f, 14.4f, 7.6f, 14.4f, 9.8f)
+            path.cubicTo(14.4f, 11.4f, 12f, 11.8f, 12f, 13.5f)
+            drawPath(path, color = tint, style = stroke)
+            drawCircle(color = tint, radius = 1f, center = Offset(12f, 16.5f))
+        }
+
+        AituIconKind.EXPAND_MORE -> {
+            path.moveTo(6.5f, 9.5f)
+            path.lineTo(12f, 15f)
+            path.lineTo(17.5f, 9.5f)
+            drawPath(path, color = tint, style = stroke)
+        }
+
+        AituIconKind.LANGUAGE -> {
+            drawCircle(color = tint, radius = 8.2f, center = Offset(12f, 12f), style = stroke)
+            drawLine(tint, Offset(4f, 12f), Offset(20f, 12f), strokeWidth = stroke.width)
+            drawOval(color = tint, topLeft = Offset(8.5f, 3.8f), size = Size(7f, 16.4f), style = stroke)
+        }
+
+        AituIconKind.NOTIFICATIONS -> {
+            path.moveTo(12f, 4f)
+            path.cubicTo(8.8f, 4f, 7f, 6.5f, 7f, 10f)
+            path.lineTo(7f, 14.5f)
+            path.lineTo(5f, 16.5f)
+            path.lineTo(19f, 16.5f)
+            path.lineTo(17f, 14.5f)
+            path.lineTo(17f, 10f)
+            path.cubicTo(17f, 6.5f, 15.2f, 4f, 12f, 4f)
+            path.close()
+            if (active) drawPath(path, color = softFill)
+            drawPath(path, color = tint, style = stroke)
+            drawLine(tint, Offset(10f, 19f), Offset(14f, 19f), strokeWidth = stroke.width, cap = stroke.cap)
+        }
+
+        AituIconKind.KEY -> {
+            drawCircle(color = tint, radius = 3.5f, center = Offset(8f, 12f), style = stroke)
+            drawLine(tint, Offset(11.5f, 12f), Offset(20f, 12f), strokeWidth = stroke.width, cap = stroke.cap)
+            drawLine(tint, Offset(16.5f, 12f), Offset(16.5f, 15.2f), strokeWidth = stroke.width, cap = stroke.cap)
+            drawLine(tint, Offset(19.5f, 12f), Offset(19.5f, 15.2f), strokeWidth = stroke.width, cap = stroke.cap)
+        }
+
+        AituIconKind.FILTER -> {
+            path.moveTo(4.5f, 5.5f)
+            path.lineTo(19.5f, 5.5f)
+            path.lineTo(14f, 12.2f)
+            path.lineTo(14f, 18.5f)
+            path.lineTo(10f, 17f)
+            path.lineTo(10f, 12.2f)
+            path.close()
+            if (active) drawPath(path, color = softFill)
+            drawPath(path, color = tint, style = stroke)
+        }
+
+        AituIconKind.BRAIN -> {
+            drawCircle(color = tint, radius = 5.5f, center = Offset(9.2f, 11f), style = stroke)
+            drawCircle(color = tint, radius = 5.5f, center = Offset(14.8f, 11f), style = stroke)
+            drawLine(tint, Offset(12f, 6.5f), Offset(12f, 17.5f), strokeWidth = stroke.width, cap = stroke.cap)
+        }
+
+        AituIconKind.VISIBILITY -> {
+            drawOval(color = tint, topLeft = Offset(3.5f, 7.5f), size = Size(17f, 9f), style = stroke)
+            drawCircle(color = tint, radius = 2.6f, center = Offset(12f, 12f))
+        }
+
+        AituIconKind.SECURITY -> {
+            path.moveTo(12f, 3.8f)
+            path.lineTo(18.5f, 6.4f)
+            path.lineTo(18.5f, 12.2f)
+            path.cubicTo(18.5f, 16f, 15.6f, 18.8f, 12f, 20.2f)
+            path.cubicTo(8.4f, 18.8f, 5.5f, 16f, 5.5f, 12.2f)
+            path.lineTo(5.5f, 6.4f)
+            path.close()
+            if (active) drawPath(path, color = softFill)
+            drawPath(path, color = tint, style = stroke)
+        }
+
+        AituIconKind.INFO -> {
+            drawCircle(color = tint, radius = 8.5f, center = Offset(12f, 12f), style = stroke)
+            drawCircle(color = tint, radius = 1f, center = Offset(12f, 8f))
+            drawLine(tint, Offset(12f, 11f), Offset(12f, 16.5f), strokeWidth = stroke.width, cap = stroke.cap)
+        }
+
+        AituIconKind.STORAGE -> {
+            drawRoundRect(color = tint, topLeft = Offset(4.5f, 4.5f), size = Size(15f, 6.5f), cornerRadius = CornerRadius(2f, 2f), style = stroke)
+            drawRoundRect(color = tint, topLeft = Offset(4.5f, 13f), size = Size(15f, 6.5f), cornerRadius = CornerRadius(2f, 2f), style = stroke)
+            drawCircle(color = tint, radius = 1f, center = Offset(16f, 7.8f))
+            drawCircle(color = tint, radius = 1f, center = Offset(16f, 16.2f))
+        }
+
+        AituIconKind.LOCK_OPEN -> {
+            drawRoundRect(color = tint, topLeft = Offset(5.5f, 11f), size = Size(13f, 8.5f), cornerRadius = CornerRadius(2f, 2f), style = stroke)
+            path.moveTo(8.5f, 11f)
+            path.lineTo(8.5f, 7.8f)
+            path.cubicTo(8.5f, 5.2f, 14f, 4.8f, 15.2f, 7.2f)
+            drawPath(path, color = tint, style = stroke)
+        }
+
+        AituIconKind.DELETE_SWEEP, AituIconKind.DELETE_FOREVER -> {
+            drawLine(tint, Offset(5.5f, 7f), Offset(18.5f, 7f), strokeWidth = stroke.width, cap = stroke.cap)
+            drawLine(tint, Offset(9.5f, 4.8f), Offset(14.5f, 4.8f), strokeWidth = stroke.width, cap = stroke.cap)
+            drawRoundRect(color = tint, topLeft = Offset(7f, 7f), size = Size(10f, 12.2f), cornerRadius = CornerRadius(2f, 2f), style = stroke)
+            drawLine(tint, Offset(9.5f, 10.5f), Offset(14.5f, 15.5f), strokeWidth = stroke.width, cap = stroke.cap)
+            drawLine(tint, Offset(14.5f, 10.5f), Offset(9.5f, 15.5f), strokeWidth = stroke.width, cap = stroke.cap)
+        }
+
+        AituIconKind.DOCUMENT -> {
+            drawRoundRect(color = tint, topLeft = Offset(5.5f, 4f), size = Size(13f, 16f), cornerRadius = CornerRadius(2f, 2f), style = stroke)
+            drawLine(tint, Offset(8.5f, 9f), Offset(15.5f, 9f), strokeWidth = stroke.width, cap = stroke.cap)
+            drawLine(tint, Offset(8.5f, 12.5f), Offset(15.5f, 12.5f), strokeWidth = stroke.width, cap = stroke.cap)
+            drawLine(tint, Offset(8.5f, 16f), Offset(13f, 16f), strokeWidth = stroke.width, cap = stroke.cap)
         }
     }
 }

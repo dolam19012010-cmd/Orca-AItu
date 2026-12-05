@@ -9,18 +9,19 @@ import android.graphics.Color
 import android.graphics.ColorFilter
 import android.graphics.Matrix
 import android.graphics.Paint
+import android.graphics.Path
 import android.graphics.PixelFormat
 import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.Shader
 import android.graphics.drawable.Drawable
-import android.graphics.drawable.GradientDrawable
 import android.util.Log
 import android.util.TypedValue
 import android.view.View
 import com.csorca.orcaaitu.R
 import com.csorca.orcaaitu.data.preferences.UserPreferences
 import com.csorca.orcaaitu.ui.theme.AppThemePreset
+import com.csorca.orcaaitu.ui.theme.BubblePixelStyleHelper
 import com.csorca.orcaaitu.ui.theme.resolveBubbleThemeColors
 import com.csorca.orcaaitu.ui.wallpaper.WallpaperColorExtractor
 import com.csorca.orcaaitu.ui.wallpaper.WallpaperMode
@@ -30,6 +31,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.util.concurrent.atomic.AtomicLong
 
 /**
  * Manages loading, caching, and applying custom frosted wallpaper backgrounds
@@ -51,22 +53,27 @@ class BubbleWallpaperManager(
     private var cachedWallpaperBmp: Bitmap? = null
     private var lastWallpaperPath: String? = null
     private var lastWallpaperModified: Long = 0L
+    private val loadGeneration = AtomicLong(0L)
 
     val cachedBitmap: Bitmap?
         get() = cachedWallpaperBmp
 
     fun preWarmWallpaper(targetCardProvider: (() -> View?)? = null) {
+        val gen = loadGeneration.get()
         serviceScope.launch(Dispatchers.IO) {
             try {
+                if (loadGeneration.get() != gen) return@launch
                 val dm = appContext.resources.displayMetrics
                 val cardWidth = (dm.widthPixels * 0.94f).toInt().coerceAtMost(dpToPx(500))
                 val cardHeight = FloatingBubbleImeLayoutHelper.resolveBaseCardHeightPx(
                     dm.heightPixels,
                     dpToPx(FloatingBubbleImeLayoutHelper.EXPANDED_CARD_MAX_HEIGHT_DP)
                 )
-                val bmp = loadWallpaperBitmapOptimized(cardWidth, cardHeight)
+                val bmp = loadWallpaperBitmapOptimized(cardWidth, cardHeight, expectedGen = gen)
+                if (loadGeneration.get() != gen) return@launch
                 if (targetCardProvider != null) {
                     withContext(Dispatchers.Main) {
+                        if (loadGeneration.get() != gen) return@withContext
                         targetCardProvider()?.let { card ->
                             applyCardBackground(card, bmp)
                         }
@@ -78,20 +85,31 @@ class BubbleWallpaperManager(
         }
     }
 
-    fun loadWallpaperBitmapOptimized(maxWidth: Int, maxHeight: Int): Bitmap? {
+    fun loadWallpaperBitmapOptimized(
+        maxWidth: Int,
+        maxHeight: Int,
+        expectedGen: Long = loadGeneration.get()
+    ): Bitmap? {
         val prefs = UserPreferences.getInstance(appContext)
         val useCustom = prefs.isUsingCustomWallpaper()
         val isPixelNature = !useCustom && prefs.getSelectedTheme() == AppThemePreset.PIXEL_NATURE
         if (!useCustom && !isPixelNature) {
-            cachedWallpaperBmp = null
-            lastWallpaperPath = null
+            synchronized(this) {
+                if (loadGeneration.get() == expectedGen) {
+                    cachedWallpaperBmp = null
+                    lastWallpaperPath = null
+                    lastWallpaperModified = 0L
+                }
+            }
             return null
         }
 
         if (isPixelNature) {
             val presetKey = "preset://pixel_nature"
-            if (cachedWallpaperBmp != null && lastWallpaperPath == presetKey) {
-                return cachedWallpaperBmp
+            synchronized(this) {
+                if (cachedWallpaperBmp != null && lastWallpaperPath == presetKey && loadGeneration.get() == expectedGen) {
+                    return cachedWallpaperBmp
+                }
             }
             return try {
                 val boundsOpts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
@@ -109,34 +127,53 @@ class BubbleWallpaperManager(
                     inPreferredConfig = Bitmap.Config.RGB_565
                 }
                 val bmp = BitmapFactory.decodeResource(appContext.resources, R.drawable.bg_pixel_nature_meadow, decodeOpts)
-                cachedWallpaperBmp = bmp
-                lastWallpaperPath = presetKey
-                lastWallpaperModified = 0L
+                synchronized(this) {
+                    if (loadGeneration.get() != expectedGen) {
+                        return null
+                    }
+                    cachedWallpaperBmp = bmp
+                    lastWallpaperPath = presetKey
+                    lastWallpaperModified = 0L
+                }
                 bmp
             } catch (t: Throwable) {
                 Log.e(TAG, "Lỗi tải nền Pixel Nature: ${t.message}")
-                cachedWallpaperBmp = null
+                synchronized(this) {
+                    if (loadGeneration.get() == expectedGen) {
+                        cachedWallpaperBmp = null
+                    }
+                }
                 null
             }
         }
 
         val path = prefs.getWallpaperPath()
         if (path.isNullOrBlank()) {
-            cachedWallpaperBmp = null
-            lastWallpaperPath = null
+            synchronized(this) {
+                if (loadGeneration.get() == expectedGen) {
+                    cachedWallpaperBmp = null
+                    lastWallpaperPath = null
+                }
+            }
             return null
         }
 
         val file = File(path)
         if (!file.exists()) {
-            cachedWallpaperBmp = null
-            lastWallpaperPath = null
+            synchronized(this) {
+                if (loadGeneration.get() == expectedGen) {
+                    cachedWallpaperBmp = null
+                    lastWallpaperPath = null
+                }
+            }
             return null
         }
 
         val modTime = file.lastModified()
-        if (cachedWallpaperBmp != null && path == lastWallpaperPath && modTime == lastWallpaperModified) {
-            return cachedWallpaperBmp
+        synchronized(this) {
+            if (cachedWallpaperBmp != null && path == lastWallpaperPath && modTime == lastWallpaperModified && loadGeneration.get() == expectedGen) {
+                return cachedWallpaperBmp
+            }
         }
 
         return try {
@@ -155,13 +192,22 @@ class BubbleWallpaperManager(
                 inPreferredConfig = Bitmap.Config.RGB_565
             }
             val bmp = BitmapFactory.decodeFile(file.absolutePath, decodeOpts)
-            cachedWallpaperBmp = bmp
-            lastWallpaperPath = path
-            lastWallpaperModified = modTime
+            synchronized(this) {
+                if (loadGeneration.get() != expectedGen) {
+                    return null
+                }
+                cachedWallpaperBmp = bmp
+                lastWallpaperPath = path
+                lastWallpaperModified = modTime
+            }
             bmp
         } catch (t: Throwable) {
             Log.e(TAG, "Lỗi tải ảnh nền: ${t.message}")
-            cachedWallpaperBmp = null
+            synchronized(this) {
+                if (loadGeneration.get() == expectedGen) {
+                    cachedWallpaperBmp = null
+                }
+            }
             null
         }
     }
@@ -188,19 +234,25 @@ class BubbleWallpaperManager(
                 scrimColor = Color.argb(156, 245, 251, 255),
                 strokeColor = theme.cardStroke,
                 strokeWidth = dpToPx(1).toFloat(),
-                filterBitmap = false
+                filterBitmap = false,
+                pixelStepPx = BubblePixelStyleHelper.computeStepPx(appContext)
             )
         } else {
-            card.background = GradientDrawable().apply {
-                setColor(theme.cardBg)
-                cornerRadius = dpToPx(24).toFloat()
-                setStroke(dpToPx(1), theme.cardStroke)
-            }
+            card.background = BubblePixelStyleHelper.createThemedBackground(
+                context = appContext,
+                theme = theme,
+                fillColor = theme.cardBg,
+                strokeColor = theme.cardStroke,
+                cornerDp = 24,
+                strokeDp = 1,
+                subtle = false
+            )
         }
     }
 
     fun release() {
         synchronized(this) {
+            loadGeneration.incrementAndGet()
             cachedWallpaperBmp = null
             lastWallpaperPath = null
             lastWallpaperModified = 0L
@@ -228,27 +280,64 @@ internal class FrostedWallpaperDrawable(
     private val scrimColor: Int,
     private val strokeColor: Int,
     private val strokeWidth: Float,
-    filterBitmap: Boolean = true
+    filterBitmap: Boolean = true,
+    private val pixelStepPx: Float = 0f
 ) : Drawable() {
-    private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+    private val usePixelBevel = pixelStepPx > 0f
+    private val paint = Paint(if (usePixelBevel) 0 else Paint.ANTI_ALIAS_FLAG).apply {
         isFilterBitmap = filterBitmap
     }
-    private val scrimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = scrimColor }
-    private val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+    private val scrimPaint = Paint(if (usePixelBevel) 0 else Paint.ANTI_ALIAS_FLAG).apply { color = scrimColor }
+    private val strokePaint = Paint(if (usePixelBevel) 0 else Paint.ANTI_ALIAS_FLAG).apply {
         color = strokeColor
         style = Paint.Style.STROKE
         this.strokeWidth = strokeWidth
+    }
+    private val highlightPaint = Paint().apply {
+        isAntiAlias = false
+        style = Paint.Style.FILL
+        color = 0xB8FFFFFF.toInt()
     }
     private val matrix = Matrix()
     private val shader = BitmapShader(bitmap, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
     private val drawRectF = RectF()
     private val strokeRectF = RectF()
+    private val pixelFillPath = Path()
+    private val pixelStrokePath = Path()
+    private var pixelHlLeft = 0f
+    private var pixelHlTop = 0f
+    private var pixelHlRight = 0f
+    private var pixelHlBottom = 0f
+    private var hasPixelHl = false
 
     override fun onBoundsChange(bounds: Rect) {
         super.onBoundsChange(bounds)
         drawRectF.set(bounds)
         strokeRectF.set(bounds)
         if (strokeWidth > 0f) strokeRectF.inset(strokeWidth / 2f, strokeWidth / 2f)
+        if (usePixelBevel) {
+            val l = bounds.left.toFloat()
+            val t = bounds.top.toFloat()
+            val r = bounds.right.toFloat()
+            val b = bounds.bottom.toFloat()
+            BubblePixelStyleHelper.buildSteppedPixelPath(pixelFillPath, l, t, r, b, pixelStepPx, 2)
+            val half = strokeWidth * 0.5f
+            BubblePixelStyleHelper.buildSteppedPixelPath(
+                pixelStrokePath,
+                l + half,
+                t + half,
+                r - half,
+                b - half,
+                pixelStepPx,
+                2
+            )
+            val inset = pixelStepPx * 2.5f
+            pixelHlLeft = l + inset
+            pixelHlRight = r - inset
+            pixelHlTop = t + strokeWidth.coerceAtLeast(1f)
+            pixelHlBottom = pixelHlTop + (pixelStepPx * 0.55f).coerceAtLeast(1f)
+            hasPixelHl = (pixelHlRight - pixelHlLeft) > pixelStepPx * 2f && (b - t) > pixelStepPx * 5f
+        }
         if (bounds.width() <= 0 || bounds.height() <= 0) return
         val bw = bitmap.width.toFloat()
         val bh = bitmap.height.toFloat()
@@ -271,6 +360,17 @@ internal class FrostedWallpaperDrawable(
     }
 
     override fun draw(canvas: Canvas) {
+        if (usePixelBevel) {
+            canvas.drawPath(pixelFillPath, paint)
+            canvas.drawPath(pixelFillPath, scrimPaint)
+            if (hasPixelHl) {
+                canvas.drawRect(pixelHlLeft, pixelHlTop, pixelHlRight, pixelHlBottom, highlightPaint)
+            }
+            if (strokeWidth > 0f) {
+                canvas.drawPath(pixelStrokePath, strokePaint)
+            }
+            return
+        }
         canvas.drawRoundRect(drawRectF, cornerRadius, cornerRadius, paint)
         canvas.drawRoundRect(drawRectF, cornerRadius, cornerRadius, scrimPaint)
         if (strokeWidth > 0f) {

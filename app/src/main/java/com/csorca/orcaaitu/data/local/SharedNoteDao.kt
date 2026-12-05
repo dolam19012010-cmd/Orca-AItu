@@ -66,4 +66,7 @@ interface SharedNoteDao {
 
     @Query("DELETE FROM shared_notes WHERE isDeleted = 1")
     suspend fun clearTrash(): Int
+
+    @Query("DELETE FROM shared_notes")
+    suspend fun clearAllNotes(): Int
 }

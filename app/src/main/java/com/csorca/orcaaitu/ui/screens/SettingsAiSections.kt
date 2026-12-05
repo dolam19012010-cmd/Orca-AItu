@@ -76,6 +76,11 @@ import com.csorca.orcaaitu.data.remote.ApiKeyConfig
 import com.csorca.orcaaitu.data.remote.KeyTestReport
 import com.csorca.orcaaitu.data.remote.ProxyQuotaSnapshot
 import com.csorca.orcaaitu.domain.prompt.PromptPersona
+import com.csorca.orcaaitu.ui.components.AituIconKind
+import com.csorca.orcaaitu.ui.components.AituVectorIcon
+import com.csorca.orcaaitu.ui.components.aituButtonFrame
+import com.csorca.orcaaitu.ui.components.aituThemeShape
+import com.csorca.orcaaitu.ui.components.aituThemedPanel
 import com.csorca.orcaaitu.ui.components.pixelPanelFrame
 import com.csorca.orcaaitu.ui.theme.AccentCyan
 import com.csorca.orcaaitu.ui.theme.AccentEmerald
@@ -111,6 +116,8 @@ internal fun AiKeyConfigurationSection(
     onAddKey: (String, String) -> Boolean,
     onTestAllKeys: () -> Unit
 ) {
+    val palette = LocalAituColors.current
+    val isPixelNature = !palette.isCustomWallpaper && palette.preset == AppThemePreset.PIXEL_NATURE
     Column(
         modifier = Modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -119,8 +126,14 @@ internal fun AiKeyConfigurationSection(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(SurfaceVariantDark.copy(alpha = 0.45f), RoundedCornerShape(12.dp))
-                .border(1.dp, GlassBorder, RoundedCornerShape(12.dp))
+                .aituThemedPanel(
+                    isPixelNature = isPixelNature,
+                    fillColor = SurfaceVariantDark.copy(alpha = 0.45f),
+                    borderColor = GlassBorder,
+                    accentColor = PrimaryIndigo,
+                    cornerRadiusDp = 12.dp,
+                    subtle = true
+                )
                 .padding(4.dp),
             horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
@@ -168,16 +181,17 @@ private fun AiModeChip(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val palette = LocalAituColors.current
+    val isPixelNature = !palette.isCustomWallpaper && palette.preset == AppThemePreset.PIXEL_NATURE
     Box(
         modifier = modifier
-            .clip(RoundedCornerShape(9.dp))
-            .background(
-                if (selected) PrimaryIndigo.copy(alpha = 0.22f) else Color.Transparent
-            )
-            .border(
-                width = 1.dp,
-                color = if (selected) PrimaryIndigo.copy(alpha = 0.65f) else Color.Transparent,
-                shape = RoundedCornerShape(9.dp)
+            .aituThemedPanel(
+                isPixelNature = isPixelNature && selected,
+                fillColor = if (selected) PrimaryIndigo.copy(alpha = 0.22f) else Color.Transparent,
+                borderColor = if (selected) PrimaryIndigo.copy(alpha = 0.65f) else Color.Transparent,
+                accentColor = PrimaryIndigo,
+                cornerRadiusDp = 9.dp,
+                subtle = false
             )
             .clickable(onClick = onClick)
             .padding(vertical = 9.dp, horizontal = 8.dp),
@@ -229,11 +243,19 @@ private fun ManagedCodeKeyPanel(
             }
         }
 
+        val palette = LocalAituColors.current
+        val isPixelNature = !palette.isCustomWallpaper && palette.preset == AppThemePreset.PIXEL_NATURE
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(statusColor.copy(alpha = 0.1f), RoundedCornerShape(10.dp))
-                .border(1.dp, statusColor.copy(alpha = 0.35f), RoundedCornerShape(10.dp))
+                .aituThemedPanel(
+                    isPixelNature = isPixelNature,
+                    fillColor = statusColor.copy(alpha = 0.1f),
+                    borderColor = statusColor.copy(alpha = 0.35f),
+                    accentColor = statusColor,
+                    cornerRadiusDp = 10.dp,
+                    subtle = true
+                )
                 .padding(horizontal = 12.dp, vertical = 10.dp)
         ) {
             Text(
@@ -290,9 +312,11 @@ private fun ManagedCodeKeyPanel(
                     focusManager.clearFocus()
                     onVerifyAndSaveCode(codeInput)
                 },
-                modifier = Modifier.weight(1f),
+                modifier = Modifier
+                    .weight(1f)
+                    .aituButtonFrame(isPixelNature, PrimaryIndigo),
                 enabled = codeInput.isNotBlank() && !isCheckingCode,
-                shape = RoundedCornerShape(10.dp),
+                shape = aituThemeShape(isPixelNature, 10.dp),
                 colors = ButtonDefaults.buttonColors(
                     containerColor = PrimaryIndigo,
                     contentColor = LocalAituColors.current.onPrimary
@@ -301,7 +325,7 @@ private fun ManagedCodeKeyPanel(
                 if (isCheckingCode) {
                     CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = LocalAituColors.current.onPrimary)
                 } else {
-                    Icon(imageVector = Icons.Default.Check, contentDescription = null, tint = LocalAituColors.current.onPrimary, modifier = Modifier.size(18.dp))
+                    AituVectorIcon(kind = AituIconKind.CHECK, tint = LocalAituColors.current.onPrimary, size = 16.dp)
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(
                         text = if (isEnUi) "Verify & Activate" else "Kích hoạt & Kiểm tra",
@@ -319,8 +343,9 @@ private fun ManagedCodeKeyPanel(
                         onClearCode()
                     },
                     enabled = !isCheckingCode,
-                    shape = RoundedCornerShape(10.dp),
-                    border = BorderStroke(1.dp, AccentRose.copy(alpha = 0.5f)),
+                    modifier = Modifier.aituButtonFrame(isPixelNature, AccentRose, subtle = true),
+                    shape = aituThemeShape(isPixelNature, 10.dp),
+                    border = if (isPixelNature) null else BorderStroke(1.dp, AccentRose.copy(alpha = 0.5f)),
                     colors = ButtonDefaults.outlinedButtonColors(contentColor = AccentRose)
                 ) {
                     Text(
@@ -519,6 +544,8 @@ internal fun MultiKeyPoolSection(
             }
 
             // Action Buttons
+            val btnPalette = LocalAituColors.current
+            val isPixelNatureBtn = !btnPalette.isCustomWallpaper && btnPalette.preset == AppThemePreset.PIXEL_NATURE
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -533,30 +560,34 @@ internal fun MultiKeyPoolSection(
                             focusManager.clearFocus()
                         }
                     },
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier
+                        .weight(1f)
+                        .aituButtonFrame(isPixelNatureBtn, PrimaryIndigo),
                     colors = ButtonDefaults.buttonColors(
                         containerColor = PrimaryIndigo,
                         contentColor = LocalAituColors.current.onPrimary
                     ),
-                    shape = RoundedCornerShape(10.dp)
+                    shape = aituThemeShape(isPixelNatureBtn, 10.dp)
                 ) {
-                    Icon(imageVector = Icons.Default.Add, contentDescription = null, tint = LocalAituColors.current.onPrimary)
+                    AituVectorIcon(kind = AituIconKind.PLUS, tint = LocalAituColors.current.onPrimary, size = 16.dp)
                     Spacer(modifier = Modifier.width(6.dp))
                     Text("Th\u00EAm Key", color = LocalAituColors.current.onPrimary, fontWeight = FontWeight.Bold)
                 }
 
                 OutlinedButton(
                     onClick = onTestAllKeys,
-                    modifier = Modifier.weight(1f),
-                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .aituButtonFrame(isPixelNatureBtn, AccentCyan, subtle = true),
+                    shape = aituThemeShape(isPixelNatureBtn, 10.dp),
                     enabled = !isCheckingKeys,
                     colors = ButtonDefaults.outlinedButtonColors(contentColor = AccentCyan),
-                    border = BorderStroke(1.dp, AccentCyan.copy(alpha = 0.6f))
+                    border = if (isPixelNatureBtn) null else BorderStroke(1.dp, AccentCyan.copy(alpha = 0.6f))
                 ) {
                     if (isCheckingKeys) {
                         CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = AccentCyan)
                     } else {
-                        Icon(imageVector = Icons.AutoMirrored.Filled.Send, contentDescription = null, tint = AccentCyan)
+                        AituVectorIcon(kind = AituIconKind.SEND_ARROW, tint = AccentCyan, size = 16.dp)
                         Spacer(modifier = Modifier.width(6.dp))
                         Text("Ki\u1EC3m Tra T\u1EA5t C\u1EA3", color = AccentCyan, fontWeight = FontWeight.Bold)
                     }
@@ -766,14 +797,16 @@ internal fun FixedContextSection(
                     onSaveContext(fixedContextInput)
                     focusManager.clearFocus()
                 },
-                modifier = Modifier.align(Alignment.End),
+                modifier = Modifier
+                    .align(Alignment.End)
+                    .aituButtonFrame(isPixelNature, PrimaryIndigo),
                 colors = ButtonDefaults.buttonColors(
                     containerColor = PrimaryIndigo,
                     contentColor = LocalAituColors.current.onPrimary
                 ),
-                shape = RoundedCornerShape(8.dp)
+                shape = aituThemeShape(isPixelNature, 8.dp)
             ) {
-                Icon(imageVector = Icons.Default.Check, contentDescription = null, modifier = Modifier.size(16.dp), tint = LocalAituColors.current.onPrimary)
+                AituVectorIcon(kind = AituIconKind.CHECK, tint = LocalAituColors.current.onPrimary, size = 16.dp)
                 Spacer(modifier = Modifier.width(6.dp))
                 Text("Lưu Bối Cảnh", fontSize = 13.sp, color = LocalAituColors.current.onPrimary, fontWeight = FontWeight.Bold)
             }
@@ -789,6 +822,8 @@ internal fun LanguageConfigSection(
     onAiLanguageChange: (AiLanguage) -> Unit
 ) {
     val strings = LocalAppStrings.current
+    val palette = LocalAituColors.current
+    val isPixelNature = !palette.isCustomWallpaper && palette.preset == AppThemePreset.PIXEL_NATURE
 
     Column(
         modifier = Modifier
@@ -799,11 +834,10 @@ internal fun LanguageConfigSection(
         // 1. UI Language Selection
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(
-                    imageVector = Icons.Default.Language,
-                    contentDescription = null,
+                AituVectorIcon(
+                    kind = AituIconKind.LANGUAGE,
                     tint = AccentCyan,
-                    modifier = Modifier.size(16.dp)
+                    size = 16.dp
                 )
                 Spacer(modifier = Modifier.width(6.dp))
                 Text(
@@ -824,12 +858,13 @@ internal fun LanguageConfigSection(
                     modifier = Modifier
                         .weight(1f)
                         .height(44.dp)
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(if (isViSelected) PrimaryIndigo.copy(alpha = 0.2f) else SurfaceDark)
-                        .border(
-                            width = if (isViSelected) 1.5.dp else 1.dp,
-                            color = if (isViSelected) AccentCyan else CardBorder,
-                            shape = RoundedCornerShape(10.dp)
+                        .aituThemedPanel(
+                            isPixelNature = isPixelNature,
+                            fillColor = if (isViSelected) PrimaryIndigo.copy(alpha = 0.2f) else SurfaceDark,
+                            borderColor = if (isViSelected) AccentCyan else CardBorder,
+                            accentColor = AccentCyan,
+                            cornerRadiusDp = 10.dp,
+                            subtle = !isViSelected
                         )
                         .clickable { onAppLanguageChange(AppLanguage.VIETNAMESE) },
                     contentAlignment = Alignment.Center
@@ -854,12 +889,13 @@ internal fun LanguageConfigSection(
                     modifier = Modifier
                         .weight(1f)
                         .height(44.dp)
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(if (isEnSelected) PrimaryIndigo.copy(alpha = 0.2f) else SurfaceDark)
-                        .border(
-                            width = if (isEnSelected) 1.5.dp else 1.dp,
-                            color = if (isEnSelected) AccentCyan else CardBorder,
-                            shape = RoundedCornerShape(10.dp)
+                        .aituThemedPanel(
+                            isPixelNature = isPixelNature,
+                            fillColor = if (isEnSelected) PrimaryIndigo.copy(alpha = 0.2f) else SurfaceDark,
+                            borderColor = if (isEnSelected) AccentCyan else CardBorder,
+                            accentColor = AccentCyan,
+                            cornerRadiusDp = 10.dp,
+                            subtle = !isEnSelected
                         )
                         .clickable { onAppLanguageChange(AppLanguage.ENGLISH) },
                     contentAlignment = Alignment.Center
@@ -885,11 +921,10 @@ internal fun LanguageConfigSection(
         // 2. AI Output & Prompt Language Selection
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(
-                    imageVector = Icons.Default.Psychology,
-                    contentDescription = null,
+                AituVectorIcon(
+                    kind = AituIconKind.BRAIN,
                     tint = Color(0xFF8B5CF6),
-                    modifier = Modifier.size(16.dp)
+                    size = 16.dp
                 )
                 Spacer(modifier = Modifier.width(6.dp))
                 Text(
@@ -1023,11 +1058,19 @@ private fun KeyItemRow(
     onDelete: () -> Unit,
     onLongClick: () -> Unit
 ) {
+    val palette = LocalAituColors.current
+    val isPixelNature = !palette.isCustomWallpaper && palette.preset == AppThemePreset.PIXEL_NATURE
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .background(GlassSurfaceDark, RoundedCornerShape(10.dp))
-            .border(1.dp, GlassBorderSubtle, RoundedCornerShape(10.dp))
+            .aituThemedPanel(
+                isPixelNature = isPixelNature,
+                fillColor = GlassSurfaceDark,
+                borderColor = GlassBorderSubtle,
+                accentColor = PrimaryIndigo,
+                cornerRadiusDp = 10.dp,
+                subtle = true
+            )
             .combinedClickable(
                 onClick = onLongClick,
                 onLongClick = onLongClick

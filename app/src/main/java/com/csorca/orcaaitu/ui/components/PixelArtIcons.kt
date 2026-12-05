@@ -449,6 +449,231 @@ private val GRID_CLOSE = arrayOf(
     "............"
 )
 
+private val GRID_HELP = arrayOf(
+    "..TTTTTTTT..",
+    ".TTFFFFFFTT.",
+    "TTFFTTTTFFTT",
+    "TFFT....TFFT",
+    "TF......TFFT",
+    "TF....TTTFFT",
+    "TF...TTFFFFT",
+    "TF...TTFFFFT",
+    "TF........FT",
+    "TT...TT...TT",
+    ".TTTTTTTTTT.",
+    "............"
+)
+
+private val GRID_EXPAND_MORE = arrayOf(
+    "............",
+    "............",
+    "............",
+    ".TT......TT.",
+    ".TTT....TTT.",
+    "..TTT..TTT..",
+    "...TTTTTT...",
+    "....TTTT....",
+    ".....TT.....",
+    "............",
+    "............",
+    "............"
+)
+
+private val GRID_LANGUAGE = arrayOf(
+    "..TTTTTTTT..",
+    ".TTFFTTFFTT.",
+    "TTFFTFFTFFTT",
+    "TFFFFTTFFFFT",
+    "TTTTTTTTTTTT",
+    "TFFFFTTFFFFT",
+    "TTTTTTTTTTTT",
+    "TFFFFTTFFFFT",
+    "TTFFTFFTFFTT",
+    ".TTFFTTFFTT.",
+    "..TTTTTTTT..",
+    "............"
+)
+
+private val GRID_NOTIFICATIONS = arrayOf(
+    ".....TT.....",
+    "...TTTTTT...",
+    "..TTFFFFTT..",
+    "..TFFFFFFT..",
+    "..TFFFFFFT..",
+    "..TFFFFFFT..",
+    ".TTFFFFFFTT.",
+    ".TFFFFFFFFT.",
+    "TTTTTTTTTTTT",
+    "............",
+    "....TTTT....",
+    "............"
+)
+
+private val GRID_KEY = arrayOf(
+    "............",
+    "..TTTT......",
+    ".TTFFTT.....",
+    ".TF..FT.....",
+    ".TF..FTTTTTT",
+    ".TTFFTTTTTTT",
+    "..TTTT..TT.T",
+    "........TT.T",
+    "............",
+    "............",
+    "............",
+    "............"
+)
+
+private val GRID_FILTER = arrayOf(
+    ".TTTTTTTTTT.",
+    ".TFFFFFFFFT.",
+    "..TTFFFFTT..",
+    "...TTFFTT...",
+    "....TTTT....",
+    "....TFFT....",
+    "....TFFT....",
+    "....TFFT....",
+    "....TTT.....",
+    ".....TT.....",
+    "............",
+    "............"
+)
+
+private val GRID_BRAIN = arrayOf(
+    "..TTT..TTT..",
+    ".TFFTTTTFFT.",
+    "TFFWWTTWWFFT",
+    "TFFTTTTTTFFT",
+    "TFFFTTTTFFFT",
+    "TFFTFFFFTFFT",
+    ".TFFTTTTFFT.",
+    "..TTFFFFTT..",
+    "...TTTTTT...",
+    "....TTTT....",
+    "............",
+    "............"
+)
+
+private val GRID_VISIBILITY = arrayOf(
+    "............",
+    "...TTTTTT...",
+    ".TTTFFFFTTT.",
+    "TTFFTTTTFFTT",
+    "TF.TTWWTT.FT",
+    "TF.TTTTTT.FT",
+    "TTFFTTTTFFTT",
+    ".TTTFFFFTTT.",
+    "...TTTTTT...",
+    "............",
+    "............",
+    "............"
+)
+
+private val GRID_SECURITY = arrayOf(
+    ".TTTTTTTTTT.",
+    ".TFFFFFFFFT.",
+    ".TFWWFFWWFT.",
+    ".TFWFFFFWFT.",
+    ".TFFFTTFFFT.",
+    "..TFTTTTFT..",
+    "..TFFFFFFT..",
+    "...TFFFFT...",
+    "....TFFT....",
+    ".....TT.....",
+    "............",
+    "............"
+)
+
+private val GRID_INFO = arrayOf(
+    "..TTTTTTTT..",
+    ".TTFFFFFFTT.",
+    "TTFFFTTFFFTT",
+    "TFFFFTTFFFFT",
+    "TFFFFFFFFFFT",
+    "TFFFFTTFFFFT",
+    "TFFFFTTFFFFT",
+    "TFFFFTTFFFFT",
+    "TTFFFTTFFFTT",
+    ".TTFFFFFFTT.",
+    "..TTTTTTTT..",
+    "............"
+)
+
+private val GRID_STORAGE = arrayOf(
+    ".TTTTTTTTTT.",
+    ".TFFFFFFFFT.",
+    ".TFFFFFFWWT.",
+    ".TTTTTTTTTT.",
+    "............",
+    ".TTTTTTTTTT.",
+    ".TFFFFFFFFT.",
+    ".TFFFFFFWWT.",
+    ".TTTTTTTTTT.",
+    "....TTTT....",
+    "..TTTTTTTT..",
+    "............"
+)
+
+private val GRID_LOCK_OPEN = arrayOf(
+    "....TTTT....",
+    "...TT..TT...",
+    "...TT.......",
+    "...TT.......",
+    "..TTTTTTTT..",
+    ".TTFFFFFFTT.",
+    ".TFFFTTFFFT.",
+    ".TFFFTTFFFT.",
+    ".TFFFFFFFFT.",
+    ".TTTTTTTTTT.",
+    "............",
+    "............"
+)
+
+private val GRID_DELETE_SWEEP = arrayOf(
+    "....TTTT....",
+    ".TTTTTTTTTT.",
+    "..TFFFFFFT..",
+    "..TF.TT.FT..",
+    "..TF.TT.FT..",
+    "..TF.TT.FT..",
+    "..TF.TT.FT..",
+    "..TFFFFFFT..",
+    "..TTTTTTTT..",
+    "............",
+    "............",
+    "............"
+)
+
+private val GRID_DELETE_FOREVER = arrayOf(
+    "....TTTT....",
+    ".TTTTTTTTTT.",
+    "..TFFFFFFT..",
+    "..TFT..TFT..",
+    "..TF.TT.FT..",
+    "..TFT..TFT..",
+    "..TFFFFFFT..",
+    "..TTTTTTTT..",
+    "............",
+    "............",
+    "............",
+    "............"
+)
+
+private val GRID_DOCUMENT = arrayOf(
+    "..TTTTTTT...",
+    "..TFFFFFTT..",
+    "..TFFFFFFT..",
+    "..TFTTTTFT..",
+    "..TFFFFFFT..",
+    "..TFTTTTFT..",
+    "..TFFFFFFT..",
+    "..TFTTTFFT..",
+    "..TFFFFFFT..",
+    "..TTTTTTTT..",
+    "............",
+    "............"
+)
+
 /**
  * Renders crisp integer-aligned 16-bit pixel art matrices for all [AituIconKind] entries.
  * Zero per-draw heap allocations.
@@ -491,6 +716,21 @@ internal fun DrawScope.drawPixelArtIcon(
         AituIconKind.CLOSE -> GRID_CLOSE
         AituIconKind.SUN_CLOUD -> GRID_SUN_CLOUD
         AituIconKind.MOON_CLOUD -> GRID_MOON_CLOUD
+        AituIconKind.HELP -> GRID_HELP
+        AituIconKind.EXPAND_MORE -> GRID_EXPAND_MORE
+        AituIconKind.LANGUAGE -> GRID_LANGUAGE
+        AituIconKind.NOTIFICATIONS -> GRID_NOTIFICATIONS
+        AituIconKind.KEY -> GRID_KEY
+        AituIconKind.FILTER -> GRID_FILTER
+        AituIconKind.BRAIN -> GRID_BRAIN
+        AituIconKind.VISIBILITY -> GRID_VISIBILITY
+        AituIconKind.SECURITY -> GRID_SECURITY
+        AituIconKind.INFO -> GRID_INFO
+        AituIconKind.STORAGE -> GRID_STORAGE
+        AituIconKind.LOCK_OPEN -> GRID_LOCK_OPEN
+        AituIconKind.DELETE_SWEEP -> GRID_DELETE_SWEEP
+        AituIconKind.DELETE_FOREVER -> GRID_DELETE_FOREVER
+        AituIconKind.DOCUMENT -> GRID_DOCUMENT
     }
 
     val rows = grid.size

@@ -93,6 +93,9 @@ import com.csorca.orcaaitu.service.OemSurvivalHelper
 import kotlinx.coroutines.launch
 import com.csorca.orcaaitu.ui.components.AituIconKind
 import com.csorca.orcaaitu.ui.components.AituVectorIcon
+import com.csorca.orcaaitu.ui.components.aituButtonFrame
+import com.csorca.orcaaitu.ui.components.aituThemeShape
+import com.csorca.orcaaitu.ui.components.aituThemedPanel
 import com.csorca.orcaaitu.ui.components.pixelPanelFrame
 import com.csorca.orcaaitu.ui.theme.AccentCyan
 import com.csorca.orcaaitu.ui.theme.AccentEmerald
@@ -135,14 +138,17 @@ internal fun ScheduledHoursSection(
                 fontWeight = FontWeight.Medium,
                 modifier = Modifier.weight(1f)
             )
+            val addHourPalette = LocalAituColors.current
+            val isPixelAddHour = !addHourPalette.isCustomWallpaper && addHourPalette.preset == AppThemePreset.PIXEL_NATURE
             OutlinedButton(
                 onClick = onAddHourClick,
-                shape = RoundedCornerShape(8.dp),
+                modifier = Modifier.aituButtonFrame(isPixelAddHour, AccentCyan, subtle = true),
+                shape = aituThemeShape(isPixelAddHour, 8.dp),
                 contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
                 colors = ButtonDefaults.outlinedButtonColors(contentColor = AccentCyan),
-                border = BorderStroke(1.dp, AccentCyan.copy(alpha = 0.6f))
+                border = if (isPixelAddHour) null else BorderStroke(1.dp, AccentCyan.copy(alpha = 0.6f))
             ) {
-                Icon(imageVector = Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp), tint = AccentCyan)
+                AituVectorIcon(kind = AituIconKind.PLUS, tint = AccentCyan, size = 16.dp)
                 Spacer(modifier = Modifier.width(4.dp))
                 Text("Th\u00EAm", fontSize = 12.sp, color = AccentCyan, fontWeight = FontWeight.Bold, maxLines = 1)
             }
@@ -219,11 +225,10 @@ private fun RemovableHourChip(
                 onClick = onRemove,
                 modifier = Modifier.size(28.dp)
             ) {
-                Icon(
-                    imageVector = Icons.Default.Close,
-                    contentDescription = "Xóa giờ",
-                    tint = AccentRose.copy(alpha = 0.8f),
-                    modifier = Modifier.size(18.dp)
+                AituVectorIcon(
+                    kind = AituIconKind.CLOSE,
+                    tint = AccentRose.copy(alpha = 0.85f),
+                    size = 16.dp
                 )
             }
         }
@@ -295,16 +300,23 @@ private fun AppToggleRow(
         TextMutedDark
     }
 
+    val palette = LocalAituColors.current
+    val isPixelNature = !palette.isCustomWallpaper && palette.preset == AppThemePreset.PIXEL_NATURE
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
+            .aituThemedPanel(
+                isPixelNature = isPixelNature,
+                fillColor = SurfaceDark.copy(alpha = 0.5f),
+                borderColor = GlassBorderSubtle,
+                accentColor = PrimaryIndigo,
+                cornerRadiusDp = 12.dp,
+                subtle = true
+            )
             .combinedClickable(
                 onClick = { onCheckedChange(!isChecked) },
                 onLongClick = onLongClick
             )
-            .background(SurfaceDark.copy(alpha = 0.5f))
-            .border(0.5.dp, GlassBorderSubtle, RoundedCornerShape(12.dp))
             .padding(horizontal = 12.dp, vertical = 10.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
@@ -889,6 +901,8 @@ internal fun PermissionsSection(
         }
 
 
+        val oemPalette = LocalAituColors.current
+        val isPixelOem = !oemPalette.isCustomWallpaper && oemPalette.preset == AppThemePreset.PIXEL_NATURE
         OutlinedButton(
             onClick = {
                 val intent = OemSurvivalHelper.getOemAutostartIntent(context)
@@ -902,10 +916,12 @@ internal fun PermissionsSection(
                     Toast.makeText(context, "Thiết bị này không yêu cầu cài đặt autostart riêng.", Toast.LENGTH_SHORT).show()
                 }
             },
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(10.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .aituButtonFrame(isPixelOem, GlassBorder, subtle = true),
+            shape = aituThemeShape(isPixelOem, 10.dp),
             colors = ButtonDefaults.outlinedButtonColors(contentColor = TextPrimaryDark),
-            border = BorderStroke(1.dp, GlassBorder)
+            border = if (isPixelOem) null else BorderStroke(1.dp, GlassBorder)
         ) {
             Text("\uD83D\uDE80 C\u00E0i \u0110\u1EB7t T\u1EF1 Kh\u1EDFi Ch\u1EA1y C\u00F9ng M\u00E1y (Autostart)", fontSize = 12.sp, color = TextPrimaryDark)
         }
@@ -918,10 +934,19 @@ private fun PermissionStatusRow(
     isGranted: Boolean,
     onGrant: () -> Unit
 ) {
+    val permPalette = LocalAituColors.current
+    val isPixelPerm = !permPalette.isCustomWallpaper && permPalette.preset == AppThemePreset.PIXEL_NATURE
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .background(SurfaceVariantDark.copy(alpha = 0.35f), RoundedCornerShape(8.dp))
+            .aituThemedPanel(
+                isPixelNature = isPixelPerm,
+                fillColor = SurfaceVariantDark.copy(alpha = 0.35f),
+                borderColor = CardBorder,
+                accentColor = if (isGranted) AccentEmerald else AccentRose,
+                cornerRadiusDp = 8.dp,
+                subtle = true
+            )
             .padding(horizontal = 10.dp, vertical = 6.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
@@ -930,7 +955,7 @@ private fun PermissionStatusRow(
             Box(
                 modifier = Modifier
                     .size(8.dp)
-                    .background(if (isGranted) AccentEmerald else AccentRose, CircleShape)
+                    .background(if (isGranted) AccentEmerald else AccentRose, if (isPixelPerm) RoundedCornerShape(1.dp) else CircleShape)
             )
             Spacer(modifier = Modifier.width(8.dp))
             Text(
@@ -950,10 +975,11 @@ private fun PermissionStatusRow(
         } else {
             OutlinedButton(
                 onClick = onGrant,
-                shape = RoundedCornerShape(6.dp),
+                modifier = Modifier.aituButtonFrame(isPixelPerm, AccentCyan, subtle = true),
+                shape = aituThemeShape(isPixelPerm, 6.dp),
                 contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
                 colors = ButtonDefaults.outlinedButtonColors(contentColor = AccentCyan),
-                border = BorderStroke(1.dp, AccentCyan.copy(alpha = 0.6f))
+                border = if (isPixelPerm) null else BorderStroke(1.dp, AccentCyan.copy(alpha = 0.6f))
             ) {
                 Text("C\u1EA5p quy\u1EC1n", fontSize = 10.sp, color = AccentCyan)
             }
@@ -986,11 +1012,19 @@ internal fun TimezoneSection(
             color = TextPrimaryDark
         )
 
+        val tzPalette = LocalAituColors.current
+        val isPixelTz = !tzPalette.isCustomWallpaper && tzPalette.preset == AppThemePreset.PIXEL_NATURE
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(SurfaceVariantDark.copy(alpha = 0.6f), RoundedCornerShape(8.dp))
-                .border(1.dp, CardBorder, RoundedCornerShape(8.dp))
+                .aituThemedPanel(
+                    isPixelNature = isPixelTz,
+                    fillColor = SurfaceVariantDark.copy(alpha = 0.6f),
+                    borderColor = CardBorder,
+                    accentColor = AccentEmerald,
+                    cornerRadiusDp = 8.dp,
+                    subtle = true
+                )
                 .padding(horizontal = 12.dp, vertical = 8.dp)
         ) {
             Row(
@@ -1004,11 +1038,13 @@ internal fun TimezoneSection(
                         customTzInput = userTimezone
                         showCustomTzDialog = true
                     },
-                    shape = RoundedCornerShape(6.dp),
+                    shape = aituThemeShape(isPixelTz, 6.dp),
                     contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
-                    modifier = Modifier.height(28.dp),
+                    modifier = Modifier
+                        .height(28.dp)
+                        .aituButtonFrame(isPixelTz, AccentCyan, subtle = true),
                     colors = ButtonDefaults.outlinedButtonColors(contentColor = AccentCyan),
-                    border = BorderStroke(1.dp, AccentCyan.copy(alpha = 0.6f))
+                    border = if (isPixelTz) null else BorderStroke(1.dp, AccentCyan.copy(alpha = 0.6f))
                 ) {
                     Text("T\u00F9y Ch\u1EC9nh", fontSize = 11.sp, color = AccentCyan)
                 }
@@ -1024,14 +1060,13 @@ internal fun TimezoneSection(
                 val isSelected = (userTimezone == tzId)
                 Box(
                     modifier = Modifier
-                        .background(
-                            if (isSelected) PrimaryIndigo else SurfaceVariantDark.copy(alpha = 0.4f),
-                            RoundedCornerShape(6.dp)
-                        )
-                        .border(
-                            1.dp,
-                            if (isSelected) AccentCyan else CardBorder,
-                            RoundedCornerShape(6.dp)
+                        .aituThemedPanel(
+                            isPixelNature = isPixelTz,
+                            fillColor = if (isSelected) PrimaryIndigo else SurfaceVariantDark.copy(alpha = 0.4f),
+                            borderColor = if (isSelected) AccentCyan else CardBorder,
+                            accentColor = AccentCyan,
+                            cornerRadiusDp = 6.dp,
+                            subtle = !isSelected
                         )
                         .clickable { onSetUserTimezone(tzId) }
                         .padding(horizontal = 8.dp, vertical = 4.dp)
@@ -1108,6 +1143,8 @@ internal fun BackupRestoreSection(
     onBackupClick: () -> Unit,
     onRestoreClick: () -> Unit
 ) {
+    val palette = LocalAituColors.current
+    val isPixelNature = !palette.isCustomWallpaper && palette.preset == AppThemePreset.PIXEL_NATURE
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(
             text = "Sao Lưu & Phục Hồi",
@@ -1122,12 +1159,14 @@ internal fun BackupRestoreSection(
         ) {
             Button(
                 onClick = onBackupClick,
-                modifier = Modifier.weight(1f),
+                modifier = Modifier
+                    .weight(1f)
+                    .aituButtonFrame(isPixelNature, PrimaryIndigo),
                 colors = ButtonDefaults.buttonColors(
                     containerColor = PrimaryIndigo,
                     contentColor = LocalAituColors.current.onPrimary
                 ),
-                shape = RoundedCornerShape(10.dp),
+                shape = aituThemeShape(isPixelNature, 10.dp),
                 enabled = !isBackingUp
             ) {
                 if (isBackingUp) {
@@ -1148,14 +1187,302 @@ internal fun BackupRestoreSection(
 
             OutlinedButton(
                 onClick = onRestoreClick,
-                modifier = Modifier.weight(1f),
-                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier
+                    .weight(1f)
+                    .aituButtonFrame(isPixelNature, CardBorder, subtle = true),
+                shape = aituThemeShape(isPixelNature, 10.dp),
                 colors = ButtonDefaults.outlinedButtonColors(contentColor = TextPrimaryDark),
-                border = BorderStroke(1.dp, CardBorder)
+                border = if (isPixelNature) null else BorderStroke(1.dp, CardBorder)
             ) {
                 Text("Ph\u1EE5c h\u1ED3i", fontSize = 12.sp, color = TextPrimaryDark)
             }
         }
+    }
+}
+
+@Composable
+internal fun BackupAndDataSection(
+    isEnUi: Boolean,
+    isBackingUp: Boolean,
+    onBackupClick: () -> Unit,
+    onRestoreClick: () -> Unit,
+    onResetComplete: (isFactoryReset: Boolean) -> Unit
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val palette = LocalAituColors.current
+    val isPixelNature = !palette.isCustomWallpaper && palette.preset == AppThemePreset.PIXEL_NATURE
+
+    var showResetDialog by remember { mutableStateOf(false) }
+    var isFactoryReset by remember { mutableStateOf(false) }
+    var includeNotes by remember { mutableStateOf(false) }
+    var confirmChecked by remember { mutableStateOf(false) }
+    var countdownSec by remember { androidx.compose.runtime.mutableIntStateOf(0) }
+    var isResetting by remember { mutableStateOf(false) }
+
+    androidx.compose.runtime.LaunchedEffect(showResetDialog, isFactoryReset) {
+        if (showResetDialog && isFactoryReset) {
+            countdownSec = 3
+            while (countdownSec > 0) {
+                kotlinx.coroutines.delay(1000L)
+                countdownSec--
+            }
+        } else {
+            countdownSec = 0
+        }
+    }
+
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        BackupRestoreSection(
+            isBackingUp = isBackingUp,
+            onBackupClick = onBackupClick,
+            onRestoreClick = onRestoreClick
+        )
+
+        HorizontalDivider(color = GlassBorderSubtle, thickness = 0.8.dp)
+
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(
+                text = if (isEnUi) "Data Cleanup & Factory Reset" else "Dọn Dữ Liệu & Khôi Phục Gốc",
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.Bold,
+                color = AccentRose
+            )
+            Text(
+                text = if (isEnUi) {
+                    "Clear shift history/logs while keeping settings, or reset everything back to defaults."
+                } else {
+                    "Xóa báo cáo ca, tin nhắn & log (giữ API Key/cấu hình), hoặc đưa toàn bộ ứng dụng về mặc định."
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = TextSecondaryDark,
+                fontSize = 11.5.sp
+            )
+            OutlinedButton(
+                onClick = {
+                    isFactoryReset = false
+                    includeNotes = false
+                    confirmChecked = false
+                    showResetDialog = true
+                },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .aituButtonFrame(isPixelNature, AccentRose, subtle = true),
+                shape = aituThemeShape(isPixelNature, 10.dp),
+                colors = ButtonDefaults.outlinedButtonColors(contentColor = AccentRose),
+                border = if (isPixelNature) null else BorderStroke(1.dp, AccentRose.copy(alpha = 0.55f))
+            ) {
+                AituVectorIcon(kind = AituIconKind.DELETE_FOREVER, tint = AccentRose, size = 16.dp)
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(
+                    text = if (isEnUi) "Reset / Wipe App Data" else "Đặt lại / Xóa dữ liệu",
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = AccentRose
+                )
+            }
+        }
+    }
+
+    if (showResetDialog) {
+        AlertDialog(
+            onDismissRequest = { if (!isResetting) showResetDialog = false },
+            title = {
+                Text(
+                    text = if (isEnUi) "Choose Reset Level" else "Chọn Mức Đặt Lại Dữ Liệu",
+                    fontWeight = FontWeight.Bold,
+                    color = TextPrimaryDark
+                )
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .aituThemedPanel(
+                                    isPixelNature = isPixelNature,
+                                    fillColor = if (!isFactoryReset) PrimaryIndigo.copy(alpha = 0.2f) else SurfaceVariantDark.copy(alpha = 0.4f),
+                                    borderColor = if (!isFactoryReset) AccentCyan else CardBorder,
+                                    accentColor = AccentCyan,
+                                    cornerRadiusDp = 8.dp,
+                                    subtle = isFactoryReset
+                                )
+                                .clickable(enabled = !isResetting) {
+                                    isFactoryReset = false
+                                    confirmChecked = false
+                                }
+                                .padding(horizontal = 8.dp, vertical = 8.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = if (isEnUi) "Data Only" else "Giữ cấu hình",
+                                fontSize = 11.5.sp,
+                                fontWeight = if (!isFactoryReset) FontWeight.Bold else FontWeight.Medium,
+                                color = if (!isFactoryReset) AccentCyan else TextSecondaryDark,
+                                textAlign = TextAlign.Center
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .aituThemedPanel(
+                                    isPixelNature = isPixelNature,
+                                    fillColor = if (isFactoryReset) AccentRose.copy(alpha = 0.2f) else SurfaceVariantDark.copy(alpha = 0.4f),
+                                    borderColor = if (isFactoryReset) AccentRose else CardBorder,
+                                    accentColor = AccentRose,
+                                    cornerRadiusDp = 8.dp,
+                                    subtle = !isFactoryReset
+                                )
+                                .clickable(enabled = !isResetting) {
+                                    isFactoryReset = true
+                                    confirmChecked = false
+                                }
+                                .padding(horizontal = 8.dp, vertical = 8.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = if (isEnUi) "Factory Reset" else "Xóa sạch 100%",
+                                fontSize = 11.5.sp,
+                                fontWeight = if (isFactoryReset) FontWeight.Bold else FontWeight.Medium,
+                                color = if (isFactoryReset) AccentRose else TextSecondaryDark,
+                                textAlign = TextAlign.Center
+                            )
+                        }
+                    }
+
+                    Text(
+                        text = if (isFactoryReset) {
+                            if (isEnUi) {
+                                "Erases ALL reports, notes, alarms, API keys, access codes, schedules, custom themes/wallpapers, and auto-backup snapshots."
+                            } else {
+                                "Xóa vĩnh viễn TẤT CẢ báo cáo, ghi chú, báo thức, API Key, mã truy cập, lịch trình, phiên, hình nền và snapshot tự động."
+                            }
+                        } else {
+                            if (isEnUi) {
+                                "Clears shift summaries, raw messages, daily memory, alarms, queued prompts, and debug logs. API keys, schedule & theme remain intact."
+                            } else {
+                                "Xóa sạch báo cáo ca, tin nhắn đã ghi, trí nhớ ngày, báo thức, hàng đợi đợi ca và log debug. Vẫn giữ nguyên API Key, lịch ca & giao diện."
+                            }
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (isFactoryReset) AccentRose else TextSecondaryDark
+                    )
+
+                    if (!isFactoryReset) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable(enabled = !isResetting) { includeNotes = !includeNotes }
+                                .padding(vertical = 2.dp)
+                        ) {
+                            androidx.compose.material3.Checkbox(
+                                checked = includeNotes,
+                                onCheckedChange = { if (!isResetting) includeNotes = it },
+                                colors = androidx.compose.material3.CheckboxDefaults.colors(
+                                    checkedColor = AccentAmber,
+                                    uncheckedColor = TextMutedDark
+                                )
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text(
+                                text = if (isEnUi) "Also wipe Notes vault" else "Xóa luôn Kho Ghi Chú",
+                                color = TextPrimaryDark,
+                                fontSize = 12.sp
+                            )
+                        }
+                    }
+
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable(enabled = !isResetting) { confirmChecked = !confirmChecked }
+                            .padding(vertical = 2.dp)
+                    ) {
+                        androidx.compose.material3.Checkbox(
+                            checked = confirmChecked,
+                            onCheckedChange = { if (!isResetting) confirmChecked = it },
+                            colors = androidx.compose.material3.CheckboxDefaults.colors(
+                                checkedColor = AccentRose,
+                                uncheckedColor = TextMutedDark
+                            )
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text(
+                            text = if (isEnUi) "I confirm this permanent action" else "Tôi chắc chắn muốn xóa vĩnh viễn",
+                            color = TextPrimaryDark,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Medium
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                val canExecute = confirmChecked && !isResetting && (!isFactoryReset || countdownSec == 0)
+                Button(
+                    enabled = canExecute,
+                    onClick = {
+                        isResetting = true
+                        scope.launch {
+                            try {
+                                if (isFactoryReset) {
+                                    com.csorca.orcaaitu.data.backup.BackupManager.factoryResetAllData(context)
+                                } else {
+                                    com.csorca.orcaaitu.data.backup.BackupManager.resetOperationalData(
+                                        context = context,
+                                        includeNotes = includeNotes
+                                    )
+                                }
+                                showResetDialog = false
+                                Toast.makeText(
+                                    context,
+                                    if (isFactoryReset) {
+                                        if (isEnUi) "Factory reset complete!" else "Đã khôi phục toàn bộ cài đặt gốc!"
+                                    } else {
+                                        if (isEnUi) "Operational data cleared!" else "Đã xóa sạch dữ liệu hoạt động!"
+                                    },
+                                    Toast.LENGTH_LONG
+                                ).show()
+                                onResetComplete(isFactoryReset)
+                            } catch (e: Exception) {
+                                Toast.makeText(context, "Lỗi xóa dữ liệu: ${e.message}", Toast.LENGTH_LONG).show()
+                            } finally {
+                                isResetting = false
+                            }
+                        }
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = AccentRose,
+                        disabledContainerColor = SurfaceVariantDark
+                    ),
+                    shape = aituThemeShape(isPixelNature, 8.dp)
+                ) {
+                    if (isResetting) {
+                        CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = Color.White)
+                    } else {
+                        val btnLabel = if (isFactoryReset && countdownSec > 0) {
+                            if (isEnUi) "Wait (${countdownSec}s)..." else "Chờ (${countdownSec}s)..."
+                        } else if (isFactoryReset) {
+                            if (isEnUi) "Reset Everything" else "Khôi phục gốc"
+                        } else {
+                            if (isEnUi) "Clear Data" else "Xóa dữ liệu"
+                        }
+                        Text(btnLabel, color = if (canExecute) Color.White else TextMutedDark, fontWeight = FontWeight.Bold)
+                    }
+                }
+            },
+            dismissButton = {
+                TextButton(enabled = !isResetting, onClick = { showResetDialog = false }) {
+                    Text(if (isEnUi) "Cancel" else "Hủy", color = TextSecondaryDark)
+                }
+            },
+            containerColor = SurfaceDark
+        )
     }
 }
 
@@ -1165,6 +1492,8 @@ internal fun BubbleConfigSection(
     onRequestOverlayPermission: () -> Unit,
     onRestartBubble: () -> Unit
 ) {
+    val palette = LocalAituColors.current
+    val isPixelNature = !palette.isCustomWallpaper && palette.preset == AppThemePreset.PIXEL_NATURE
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         val context = LocalContext.current
         val prefs = remember { UserPreferences.getInstance(context) }
@@ -1173,8 +1502,14 @@ internal fun BubbleConfigSection(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(SurfaceVariantDark.copy(alpha = 0.4f), RoundedCornerShape(10.dp))
-                .border(1.dp, CardBorder, RoundedCornerShape(10.dp))
+                .aituThemedPanel(
+                    isPixelNature = isPixelNature,
+                    fillColor = SurfaceVariantDark.copy(alpha = 0.4f),
+                    borderColor = CardBorder,
+                    accentColor = PrimaryIndigo,
+                    cornerRadiusDp = 10.dp,
+                    subtle = true
+                )
                 .padding(horizontal = 12.dp, vertical = 8.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
@@ -1204,8 +1539,10 @@ internal fun BubbleConfigSection(
         if (!isOverlayGranted) {
             Button(
                 onClick = onRequestOverlayPermission,
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .aituButtonFrame(isPixelNature, AccentRose),
+                shape = aituThemeShape(isPixelNature, 10.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = AccentRose)
             ) {
                 Text("Cấp quyền cửa sổ nổi", fontSize = 12.sp, color = Color.White, fontWeight = FontWeight.Bold)
@@ -1213,10 +1550,12 @@ internal fun BubbleConfigSection(
         } else {
             OutlinedButton(
                 onClick = onRestartBubble,
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .aituButtonFrame(isPixelNature, AccentCyan, subtle = true),
+                shape = aituThemeShape(isPixelNature, 10.dp),
                 colors = ButtonDefaults.outlinedButtonColors(contentColor = AccentCyan),
-                border = BorderStroke(1.dp, AccentCyan.copy(alpha = 0.6f))
+                border = if (isPixelNature) null else BorderStroke(1.dp, AccentCyan.copy(alpha = 0.6f))
             ) {
                 Text("Mở bong bóng nổi", fontSize = 12.5.sp, color = AccentCyan, fontWeight = FontWeight.SemiBold)
             }
@@ -1225,11 +1564,7 @@ internal fun BubbleConfigSection(
 }
 
 @Composable
-internal fun AppInfoSection(
-    isBackingUp: Boolean,
-    onBackupClick: () -> Unit,
-    onRestoreClick: () -> Unit
-) {
+internal fun AppInfoSection() {
     val palette = LocalAituColors.current
     val isPixelNature = !palette.isCustomWallpaper && palette.preset == AppThemePreset.PIXEL_NATURE
     Card(
@@ -1344,14 +1679,6 @@ internal fun AppInfoSection(
                     value = "PII Masking • 100% Cục bộ"
                 )
             }
-
-            HorizontalDivider(color = GlassBorderSubtle, thickness = 0.8.dp)
-
-            BackupRestoreSection(
-                isBackingUp = isBackingUp,
-                onBackupClick = onBackupClick,
-                onRestoreClick = onRestoreClick
-            )
 
             HorizontalDivider(color = GlassBorderSubtle, thickness = 0.8.dp)
 
@@ -1481,10 +1808,12 @@ internal fun AppInfoSection(
 
             OutlinedButton(
                 onClick = { showApiDebugDialog = true },
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .aituButtonFrame(isPixelNature, AccentCyan, subtle = true),
+                shape = aituThemeShape(isPixelNature, 10.dp),
                 colors = ButtonDefaults.outlinedButtonColors(contentColor = AccentCyan),
-                border = androidx.compose.foundation.BorderStroke(1.dp, PrimaryIndigoLight.copy(alpha = 0.6f))
+                border = if (isPixelNature) null else androidx.compose.foundation.BorderStroke(1.dp, PrimaryIndigoLight.copy(alpha = 0.6f))
             ) {
                 Text(
                     text = "Bảng Debug",
@@ -1536,11 +1865,19 @@ private fun AppInfoRow(
 private fun Android13RestrictedSettingsHint(
     onOpenAppInfo: () -> Unit
 ) {
+    val hintPalette = LocalAituColors.current
+    val isPixelHint = !hintPalette.isCustomWallpaper && hintPalette.preset == AppThemePreset.PIXEL_NATURE
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .background(AccentAmber.copy(alpha = 0.08f), RoundedCornerShape(10.dp))
-            .border(1.dp, AccentAmber.copy(alpha = 0.35f), RoundedCornerShape(10.dp))
+            .aituThemedPanel(
+                isPixelNature = isPixelHint,
+                fillColor = AccentAmber.copy(alpha = 0.08f),
+                borderColor = AccentAmber.copy(alpha = 0.35f),
+                accentColor = AccentAmber,
+                cornerRadiusDp = 10.dp,
+                subtle = true
+            )
             .padding(10.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
@@ -1553,9 +1890,10 @@ private fun Android13RestrictedSettingsHint(
         )
         OutlinedButton(
             onClick = onOpenAppInfo,
+            modifier = Modifier.aituButtonFrame(isPixelHint, AccentAmber, subtle = true),
             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-            shape = RoundedCornerShape(8.dp),
-            border = BorderStroke(1.dp, AccentAmber.copy(alpha = 0.55f))
+            shape = aituThemeShape(isPixelHint, 8.dp),
+            border = if (isPixelHint) null else BorderStroke(1.dp, AccentAmber.copy(alpha = 0.55f))
         ) {
             Text(
                 text = "Mở Thông tin ứng dụng",

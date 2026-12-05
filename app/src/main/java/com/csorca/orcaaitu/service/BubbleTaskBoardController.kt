@@ -9,7 +9,7 @@ import android.graphics.Color
 import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.Typeface
-import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.Drawable
 import android.os.Handler
 import android.os.Looper
 import android.util.TypedValue
@@ -38,6 +38,7 @@ import com.csorca.orcaaitu.ui.components.PixelVfxParticleEngine
 import com.csorca.orcaaitu.ui.components.TaskDissolveEngine
 import com.csorca.orcaaitu.ui.components.TaskDissolveKind
 import com.csorca.orcaaitu.ui.components.TaskDissolveOverlayView
+import com.csorca.orcaaitu.ui.theme.BubblePixelStyleHelper
 import com.csorca.orcaaitu.ui.theme.BubbleThemeColors
 import com.csorca.orcaaitu.ui.theme.resolveBubbleThemeColors
 import kotlinx.coroutines.CoroutineScope
@@ -110,18 +111,18 @@ class BubbleTaskBoardController(
         val leftSwipeAction: LinearLayout,
         val rightSwipeAction: LinearLayout,
         val taskRow: LinearLayout,
-        val rowBgDrawable: GradientDrawable,
+        var rowBgDrawable: Drawable,
         val titleRow: LinearLayout,
         val checkCircle: TextView,
         val title: TextView,
         val badgeRow: LinearLayout,
         val pinPill: TextView,
         val deadlinePill: TextView,
-        val deadlinePillDrawable: GradientDrawable,
+        var deadlinePillDrawable: Drawable,
         val sourcePill: TextView,
         val actionRow: LinearLayout,
         val alarmPill: TextView,
-        val alarmPillDrawable: GradientDrawable,
+        var alarmPillDrawable: Drawable,
         val cancelledPill: TextView,
         var boundTask: TaskItem? = null,
         var boundAlarmId: String? = null,
@@ -132,6 +133,7 @@ class BubbleTaskBoardController(
         var boundIsAlarmActive: Boolean = false,
         var lastRowStyleKey: Int = -1,
         var lastThemeKey: String = "",
+        var lastThemeIsPixelNature: Boolean? = null,
         var lastDeadlinePlanned: Boolean? = null,
         var lastAlarmVisualActive: Boolean? = null,
         var lastAlarmVisualText: String? = null,
@@ -314,8 +316,12 @@ class BubbleTaskBoardController(
         }
         if (holder.lastAlarmVisualActive != active) {
             holder.alarmPill.setTextColor(if (active) theme.alarmActiveText else theme.alarmIdleText)
-            holder.alarmPillDrawable.setColor(if (active) theme.alarmActiveBg else theme.alarmIdleBg)
-            holder.alarmPillDrawable.setStroke(px1, if (active) theme.alarmActiveStroke else theme.alarmIdleStroke)
+            BubblePixelStyleHelper.setThemedFillAndStroke(
+                holder.alarmPillDrawable,
+                if (active) theme.alarmActiveBg else theme.alarmIdleBg,
+                px1,
+                if (active) theme.alarmActiveStroke else theme.alarmIdleStroke
+            )
             holder.lastAlarmVisualActive = active
         }
     }
@@ -376,22 +382,50 @@ class BubbleTaskBoardController(
             holder.lastThemeKey = theme.themeKey
             holder.lastDeadlinePlanned = null
             holder.lastAlarmVisualActive = null
+            if (holder.lastThemeIsPixelNature != theme.isPixelNature) {
+                holder.lastThemeIsPixelNature = theme.isPixelNature
+                holder.rowBgDrawable = BubblePixelStyleHelper.createThemedBackground(
+                    context,
+                    theme,
+                    fillColor = if (isCancelled) theme.taskRowCancelledBg else theme.taskRowBg,
+                    strokeColor = theme.taskRowStrokeNormal,
+                    cornerDp = 10,
+                    strokeDp = 1,
+                    subtle = true
+                )
+                holder.taskRow.background = holder.rowBgDrawable
+                holder.leftSwipeAction.background = BubblePixelStyleHelper.createThemedBackground(
+                    context, theme, Color.parseColor("#10B981"), Color.parseColor("#10B981"), cornerDp = 10, strokeDp = 0
+                )
+                holder.rightSwipeAction.background = BubblePixelStyleHelper.createThemedBackground(
+                    context, theme, Color.parseColor("#EF4444"), Color.parseColor("#EF4444"), cornerDp = 10, strokeDp = 0
+                )
+                holder.pinPill.background = BubblePixelStyleHelper.createThemedBackground(
+                    context, theme, theme.pinPillBg, theme.taskRowStrokePinned, cornerDp = 4, strokeDp = 1, subtle = true
+                )
+                holder.deadlinePillDrawable = BubblePixelStyleHelper.createThemedBackground(
+                    context, theme, theme.deadlinePlannedBg, theme.deadlinePlannedStroke, cornerDp = 4, strokeDp = 1, subtle = true
+                )
+                holder.deadlinePill.background = holder.deadlinePillDrawable
+                holder.sourcePill.background = BubblePixelStyleHelper.createThemedBackground(
+                    context, theme, theme.sourcePillBg, theme.sourcePillStroke, cornerDp = 4, strokeDp = 1, subtle = true
+                )
+                holder.alarmPillDrawable = BubblePixelStyleHelper.createThemedBackground(
+                    context, theme, theme.alarmIdleBg, theme.alarmIdleStroke, cornerDp = 4, strokeDp = 1, subtle = true
+                )
+                holder.alarmPill.background = holder.alarmPillDrawable
+                holder.cancelledPill.background = BubblePixelStyleHelper.createThemedBackground(
+                    context, theme, theme.cancelledPillBg, theme.cancelledPillStroke, cornerDp = 4, strokeDp = 1, subtle = true
+                )
+                BubblePixelStyleHelper.applyBubbleTypography(holder.container, context, theme.isPixelNature)
+            }
 
             holder.pinPill.setTextColor(theme.pinPillText)
-            (holder.pinPill.background as? GradientDrawable)?.apply {
-                setColor(theme.pinPillBg)
-                setStroke(px1, theme.taskRowStrokePinned)
-            }
+            BubblePixelStyleHelper.setThemedFillAndStroke(holder.pinPill.background, theme.pinPillBg, px1, theme.taskRowStrokePinned)
             holder.sourcePill.setTextColor(theme.sourcePillText)
-            (holder.sourcePill.background as? GradientDrawable)?.apply {
-                setColor(theme.sourcePillBg)
-                setStroke(px1, theme.sourcePillStroke)
-            }
+            BubblePixelStyleHelper.setThemedFillAndStroke(holder.sourcePill.background, theme.sourcePillBg, px1, theme.sourcePillStroke)
             holder.cancelledPill.setTextColor(theme.rose)
-            (holder.cancelledPill.background as? GradientDrawable)?.apply {
-                setColor(theme.cancelledPillBg)
-                setStroke(px1, theme.cancelledPillStroke)
-            }
+            BubblePixelStyleHelper.setThemedFillAndStroke(holder.cancelledPill.background, theme.cancelledPillBg, px1, theme.cancelledPillStroke)
         }
 
         val rowStyleKey = when {
@@ -403,7 +437,6 @@ class BubbleTaskBoardController(
         }
         if (themeChanged || holder.lastRowStyleKey != rowStyleKey) {
             holder.lastRowStyleKey = rowStyleKey
-            holder.rowBgDrawable.setColor(if (isCancelled) theme.taskRowCancelledBg else theme.taskRowBg)
             val strokeColor = when (rowStyleKey) {
                 1 -> theme.taskRowStrokeCancelled
                 2 -> theme.emerald
@@ -411,7 +444,12 @@ class BubbleTaskBoardController(
                 4 -> theme.taskRowStrokePlanned
                 else -> theme.taskRowStrokeNormal
             }
-            holder.rowBgDrawable.setStroke(px1, strokeColor)
+            BubblePixelStyleHelper.setThemedFillAndStroke(
+                holder.rowBgDrawable,
+                if (isCancelled) theme.taskRowCancelledBg else theme.taskRowBg,
+                px1,
+                strokeColor
+            )
             holder.checkCircle.text = when {
                 isCompleted -> "✓"
                 isCancelled -> "✕"
@@ -449,8 +487,12 @@ class BubbleTaskBoardController(
             if (holder.lastDeadlinePlanned != isPlanned) {
                 holder.lastDeadlinePlanned = isPlanned
                 holder.deadlinePill.setTextColor(if (isPlanned) theme.deadlinePlannedText else theme.deadlineUrgentText)
-                holder.deadlinePillDrawable.setColor(if (isPlanned) theme.deadlinePlannedBg else theme.deadlineUrgentBg)
-                holder.deadlinePillDrawable.setStroke(px1, if (isPlanned) theme.deadlinePlannedStroke else theme.deadlineUrgentStroke)
+                BubblePixelStyleHelper.setThemedFillAndStroke(
+                    holder.deadlinePillDrawable,
+                    if (isPlanned) theme.deadlinePlannedBg else theme.deadlineUrgentBg,
+                    px1,
+                    if (isPlanned) theme.deadlinePlannedStroke else theme.deadlineUrgentStroke
+                )
             }
         }
 
@@ -721,13 +763,13 @@ class BubbleTaskBoardController(
             layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
         }
 
+        val initialTheme = resolveBubbleThemeColors(context)
         val leftSwipeAction = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            background = GradientDrawable().apply {
-                setColor(Color.parseColor("#10B981"))
-                cornerRadius = dpToPx(10).toFloat()
-            }
+            background = BubblePixelStyleHelper.createThemedBackground(
+                context, initialTheme, Color.parseColor("#10B981"), Color.parseColor("#10B981"), cornerDp = 10, strokeDp = 0
+            )
             setPadding(dpToPx(14), 0, dpToPx(14), 0)
             layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
             visibility = View.GONE
@@ -745,10 +787,9 @@ class BubbleTaskBoardController(
         val rightSwipeAction = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL or Gravity.END
-            background = GradientDrawable().apply {
-                setColor(Color.parseColor("#EF4444"))
-                cornerRadius = dpToPx(10).toFloat()
-            }
+            background = BubblePixelStyleHelper.createThemedBackground(
+                context, initialTheme, Color.parseColor("#EF4444"), Color.parseColor("#EF4444"), cornerDp = 10, strokeDp = 0
+            )
             setPadding(dpToPx(14), 0, dpToPx(14), 0)
             layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
             visibility = View.GONE
@@ -765,9 +806,9 @@ class BubbleTaskBoardController(
         container.addView(bgSwipeLayout)
 
         // Foreground Card + Reusable View-Owned Drawables
-        val rowBgDrawable = GradientDrawable().apply {
-            cornerRadius = px10.toFloat()
-        }
+        val rowBgDrawable = BubblePixelStyleHelper.createThemedBackground(
+            context, initialTheme, initialTheme.taskRowBg, initialTheme.taskRowStrokeNormal, cornerDp = 10, strokeDp = 1, subtle = true
+        )
         val taskRow = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             background = rowBgDrawable
@@ -812,7 +853,6 @@ class BubbleTaskBoardController(
             }
         }
 
-        val initialTheme = resolveBubbleThemeColors(context)
         val pinPill = TextView(context).apply {
             text = "📌 Đã ghim"
             setTextColor(initialTheme.pinPillText)
@@ -820,11 +860,9 @@ class BubbleTaskBoardController(
             maxLines = 1
             ellipsize = android.text.TextUtils.TruncateAt.END
             typeface = Typeface.DEFAULT_BOLD
-            background = GradientDrawable().apply {
-                setColor(initialTheme.pinPillBg)
-                cornerRadius = px4.toFloat()
-                setStroke(px1, initialTheme.taskRowStrokePinned)
-            }
+            background = BubblePixelStyleHelper.createThemedBackground(
+                context, initialTheme, initialTheme.pinPillBg, initialTheme.taskRowStrokePinned, cornerDp = 4, strokeDp = 1, subtle = true
+            )
             setPadding(px7, px2, px7, px3)
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
                 rightMargin = px6
@@ -833,9 +871,9 @@ class BubbleTaskBoardController(
         }
         badgeRow.addView(pinPill)
 
-        val deadlinePillDrawable = GradientDrawable().apply {
-            cornerRadius = px4.toFloat()
-        }
+        val deadlinePillDrawable = BubblePixelStyleHelper.createThemedBackground(
+            context, initialTheme, initialTheme.deadlinePlannedBg, initialTheme.deadlinePlannedStroke, cornerDp = 4, strokeDp = 1, subtle = true
+        )
         val deadlinePill = TextView(context).apply {
             textSize = 10f
             maxLines = 1
@@ -855,11 +893,9 @@ class BubbleTaskBoardController(
             textSize = 10f
             maxLines = 1
             ellipsize = android.text.TextUtils.TruncateAt.END
-            background = GradientDrawable().apply {
-                setColor(initialTheme.sourcePillBg)
-                cornerRadius = px4.toFloat()
-                setStroke(px1, initialTheme.sourcePillStroke)
-            }
+            background = BubblePixelStyleHelper.createThemedBackground(
+                context, initialTheme, initialTheme.sourcePillBg, initialTheme.sourcePillStroke, cornerDp = 4, strokeDp = 1, subtle = true
+            )
             setPadding(px7, px2, px7, px3)
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
                 rightMargin = px6
@@ -888,11 +924,9 @@ class BubbleTaskBoardController(
             maxLines = 1
             ellipsize = android.text.TextUtils.TruncateAt.END
             typeface = Typeface.DEFAULT_BOLD
-            background = GradientDrawable().apply {
-                setColor(initialTheme.cancelledPillBg)
-                cornerRadius = px4.toFloat()
-                setStroke(px1, initialTheme.cancelledPillStroke)
-            }
+            background = BubblePixelStyleHelper.createThemedBackground(
+                context, initialTheme, initialTheme.cancelledPillBg, initialTheme.cancelledPillStroke, cornerDp = 4, strokeDp = 1, subtle = true
+            )
             setPadding(px7, px2, px7, px3)
             isClickable = true
             setOnClickListener {
@@ -902,9 +936,9 @@ class BubbleTaskBoardController(
         }
         actionRow.addView(cancelledPill)
 
-        val alarmPillDrawable = GradientDrawable().apply {
-            cornerRadius = px4.toFloat()
-        }
+        val alarmPillDrawable = BubblePixelStyleHelper.createThemedBackground(
+            context, initialTheme, initialTheme.alarmIdleBg, initialTheme.alarmIdleStroke, cornerDp = 4, strokeDp = 1, subtle = true
+        )
         val alarmPill = TextView(context).apply {
             textSize = 10f
             maxLines = 1
@@ -938,7 +972,8 @@ class BubbleTaskBoardController(
             actionRow = actionRow,
             alarmPill = alarmPill,
             alarmPillDrawable = alarmPillDrawable,
-            cancelledPill = cancelledPill
+            cancelledPill = cancelledPill,
+            lastThemeIsPixelNature = initialTheme.isPixelNature
         )
         container.tag = holder
 
@@ -1122,7 +1157,7 @@ class BubbleTaskBoardController(
 
         val cardRect = Rect()
         var dragPillView: LinearLayout? = null
-        var dragPillBg: GradientDrawable? = null
+        var dragPillBg: Drawable? = null
         var pillIcon: TextView? = null
         var pillTv: TextView? = null
         var wasOutside = false
@@ -1169,14 +1204,12 @@ class BubbleTaskBoardController(
                         pillIcon?.text = "🚀"
                         pillTv?.text = "Thả để mở $appDisplayName"
                         pillTv?.setTextColor(Color.WHITE)
-                        dragPillBg?.setColor(dragTheme.dragPillOutsideBg)
-                        dragPillBg?.setStroke(px1, dragTheme.dragPillOutsideStroke)
+                        BubblePixelStyleHelper.setThemedFillAndStroke(dragPillBg, dragTheme.dragPillOutsideBg, px1, dragTheme.dragPillOutsideStroke)
                     } else {
                         pillIcon?.text = "⚙️"
                         pillTv?.text = "Thả để đặt báo thức / ghi chú"
                         pillTv?.setTextColor(dragTheme.textPrimary)
-                        dragPillBg?.setColor(dragTheme.dragPillInsideBg)
-                        dragPillBg?.setStroke(px1, dragTheme.dragPillInsideStroke)
+                        BubblePixelStyleHelper.setThemedFillAndStroke(dragPillBg, dragTheme.dragPillInsideBg, px1, dragTheme.dragPillInsideStroke)
                     }
                     pill.measure(View.MeasureSpec.UNSPECIFIED, View.MeasureSpec.UNSPECIFIED)
                     cachedPillW = pill.measuredWidth
@@ -1199,9 +1232,10 @@ class BubbleTaskBoardController(
 
                 val root = getBubbleRootView()
                 if (root != null) {
-                    val pillBg = GradientDrawable().apply {
-                        cornerRadius = px20.toFloat()
-                    }
+                    val dragStartTheme = resolveBubbleThemeColors(context)
+                    val pillBg = BubblePixelStyleHelper.createThemedBackground(
+                        context, dragStartTheme, dragStartTheme.dragPillInsideBg, dragStartTheme.dragPillInsideStroke, cornerDp = 20, strokeDp = 1, subtle = false
+                    )
                     val pill = LinearLayout(context).apply {
                         orientation = LinearLayout.HORIZONTAL
                         gravity = Gravity.CENTER_VERTICAL
@@ -1225,6 +1259,7 @@ class BubbleTaskBoardController(
                     }
                     pill.addView(icon)
                     pill.addView(tv)
+                    BubblePixelStyleHelper.applyBubbleTypography(pill, context, dragStartTheme.isPixelNature)
                     dragPillView = pill
                     dragPillBg = pillBg
                     pillIcon = icon

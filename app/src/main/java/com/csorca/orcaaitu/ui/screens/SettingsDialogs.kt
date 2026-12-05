@@ -846,7 +846,8 @@ internal fun ApiDebugConsoleDialog(
                                         fontSize = 11.sp,
                                         maxLines = if (isExpanded) Int.MAX_VALUE else 2
                                     )
-                                } else if (log.rawResponseSnippet.isNotBlank()) {
+                                }
+                                if (log.rawResponseSnippet.isNotBlank() && (isExpanded || log.isSuccess || log.errorMessage.isNullOrBlank())) {
                                     Text(
                                         text = log.rawResponseSnippet,
                                         style = MaterialTheme.typography.bodySmall,

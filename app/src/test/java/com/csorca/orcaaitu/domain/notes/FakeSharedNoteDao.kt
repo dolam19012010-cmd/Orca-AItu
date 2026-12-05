@@ -135,6 +135,12 @@ class FakeSharedNoteDao : SharedNoteDao {
         trashIds.size
     }
 
+    override suspend fun clearAllNotes(): Int = synchronized(lock) {
+        val removed = _notesFlow.value.size
+        _notesFlow.value = emptyMap()
+        removed
+    }
+
     fun clearAll() = synchronized(lock) {
         _notesFlow.value = emptyMap()
         nextId.set(1L)

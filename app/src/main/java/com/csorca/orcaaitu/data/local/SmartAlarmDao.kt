@@ -63,4 +63,7 @@ interface SmartAlarmDao {
 
     @Query("DELETE FROM smart_alarms WHERE alarmId = :alarmId")
     suspend fun deleteAlarmById(alarmId: String)
+
+    @Query("DELETE FROM smart_alarms")
+    suspend fun clearAllAlarms()
 }

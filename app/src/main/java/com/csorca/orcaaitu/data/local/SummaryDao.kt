@@ -45,8 +45,14 @@ interface SummaryDao {
     @Query("DELETE FROM summary_history WHERE id = :id")
     suspend fun deleteById(id: Long)
 
+    @Query("DELETE FROM summary_history WHERE id IN (:ids)")
+    suspend fun deleteByIds(ids: List<Long>): Int
+
     @Query("DELETE FROM summary_history WHERE sessionId = :sessionId")
     suspend fun deleteBySessionId(sessionId: String): Int
+
+    @Query("DELETE FROM summary_history")
+    suspend fun clearAllSummaries()
 
     @Query("SELECT * FROM summary_history WHERE sessionId = :sessionId OR (:sessionId = 'session_main_default' AND (sessionId = '' OR sessionId IS NULL)) ORDER BY timestamp DESC LIMIT :limit")
     suspend fun getRecentSummariesForSession(sessionId: String, limit: Int = 10): List<SummaryHistoryEntity>

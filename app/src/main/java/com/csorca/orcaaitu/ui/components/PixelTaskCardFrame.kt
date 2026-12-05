@@ -1,13 +1,18 @@
 package com.csorca.orcaaitu.ui.components
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.unit.Dp
@@ -254,6 +259,44 @@ fun Modifier.pixelPanelFrame(
             pxRect(c3.x + p, c3.y + p * 0.4f, blLeafCol, p, p, p)
         }
     }
+}
+
+fun aituThemeShape(isPixelNature: Boolean, cornerRadiusDp: Dp): Shape =
+    RoundedCornerShape(if (isPixelNature) 4.dp else cornerRadiusDp)
+
+fun Modifier.aituThemedPanel(
+    isPixelNature: Boolean,
+    fillColor: Color,
+    borderColor: Color,
+    accentColor: Color = borderColor,
+    cornerRadiusDp: Dp = 10.dp,
+    subtle: Boolean = true
+): Modifier {
+    val shape = RoundedCornerShape(if (isPixelNature) 4.dp else cornerRadiusDp)
+    return if (isPixelNature) {
+        this
+            .background(fillColor, shape)
+            .pixelPanelFrame(
+                accentColor = accentColor,
+                cornerRadiusDp = 4.dp,
+                subtle = subtle
+            )
+    } else {
+        this
+            .clip(shape)
+            .background(fillColor, shape)
+            .border(1.dp, borderColor, shape)
+    }
+}
+
+fun Modifier.aituButtonFrame(
+    isPixelNature: Boolean,
+    accentColor: Color,
+    subtle: Boolean = false
+): Modifier = if (isPixelNature) {
+    pixelPanelFrame(accentColor = accentColor, cornerRadiusDp = 4.dp, subtle = subtle)
+} else {
+    this
 }
 
 internal fun Modifier.pixelTaskCardFrame(

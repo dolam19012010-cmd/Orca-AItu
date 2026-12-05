@@ -382,6 +382,10 @@ internal class FakeSmartAlarmDao : SmartAlarmDao {
         _alarmsFlow.value = _alarmsFlow.value - alarmId
     }
 
+    override suspend fun clearAllAlarms() = synchronized(lock) {
+        _alarmsFlow.value = emptyMap()
+    }
+
     fun clearAll() = synchronized(lock) {
         _alarmsFlow.value = emptyMap()
     }
@@ -459,10 +463,22 @@ internal class FakeSummaryDao : SummaryDao {
         _summariesFlow.value = _summariesFlow.value - id
     }
 
+    override suspend fun deleteByIds(ids: List<Long>): Int = synchronized(lock) {
+        val toRemove = ids.toSet()
+        val before = _summariesFlow.value.size
+        _summariesFlow.value = _summariesFlow.value - toRemove
+        before - _summariesFlow.value.size
+    }
+
     override suspend fun deleteBySessionId(sessionId: String): Int = synchronized(lock) {
         val toRemove = _summariesFlow.value.values.filter { it.sessionId == sessionId }.map { it.id }
         _summariesFlow.value = _summariesFlow.value - toRemove.toSet()
         toRemove.size
+    }
+
+    override suspend fun clearAllSummaries() = synchronized(lock) {
+        _summariesFlow.value = emptyMap()
+        nextId.set(1L)
     }
 
     override suspend fun getRecentSummariesForSession(sessionId: String, limit: Int): List<SummaryHistoryEntity> = synchronized(lock) {

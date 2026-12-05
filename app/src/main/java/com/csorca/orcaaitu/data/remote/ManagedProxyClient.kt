@@ -290,8 +290,8 @@ class ManagedProxyClient(
                             httpCode = response.code,
                             isSuccess = false,
                             durationMs = dur,
-                            promptPreview = prompt.take(4000),
-                            rawResponseSnippet = rawBody.take(8000),
+                            promptPreview = prompt.take(ApiDebugLogManager.MAX_LOG_TEXT_CHARS),
+                            rawResponseSnippet = rawBody.take(ApiDebugLogManager.MAX_LOG_TEXT_CHARS),
                             errorMessage = proxyErr.message ?: "HTTP ${response.code}"
                         )
                     )
@@ -316,8 +316,8 @@ class ManagedProxyClient(
                         httpCode = response.code,
                         isSuccess = true,
                         durationMs = dur,
-                        promptPreview = prompt.take(4000),
-                        rawResponseSnippet = extracted.take(8000)
+                        promptPreview = prompt.take(ApiDebugLogManager.MAX_LOG_TEXT_CHARS),
+                        rawResponseSnippet = extracted.take(ApiDebugLogManager.MAX_LOG_TEXT_CHARS)
                     )
                 )
                 Result.success(Pair(SummaryParser.parse(extracted).rawCleanText, displayConfig))
@@ -402,8 +402,8 @@ class ManagedProxyClient(
                                     httpCode = response.code,
                                     isSuccess = false,
                                     durationMs = System.currentTimeMillis() - startMs,
-                                    promptPreview = prompt.take(4000),
-                                    rawResponseSnippet = errBody.take(8000),
+                                    promptPreview = prompt.take(ApiDebugLogManager.MAX_LOG_TEXT_CHARS),
+                                    rawResponseSnippet = errBody.take(ApiDebugLogManager.MAX_LOG_TEXT_CHARS),
                                     errorMessage = proxyErr.message ?: "HTTP ${response.code}"
                                 )
                             )
@@ -477,7 +477,7 @@ class ManagedProxyClient(
                                     httpCode = 200,
                                     isSuccess = false,
                                     durationMs = totalDuration,
-                                    promptPreview = prompt.take(4000),
+                                    promptPreview = prompt.take(ApiDebugLogManager.MAX_LOG_TEXT_CHARS),
                                     rawResponseSnippet = "$streamMeta(empty content)",
                                     errorMessage = "Luồng phản hồi từ Key sẵn bị ngắt trước khi nhận đủ nội dung."
                                 )
@@ -503,8 +503,8 @@ class ManagedProxyClient(
                                     httpCode = 200,
                                     isSuccess = false,
                                     durationMs = totalDuration,
-                                    promptPreview = prompt.take(4000),
-                                    rawResponseSnippet = (streamMeta + finalContent).take(8000),
+                                    promptPreview = prompt.take(ApiDebugLogManager.MAX_LOG_TEXT_CHARS),
+                                    rawResponseSnippet = (streamMeta + finalContent).take(ApiDebugLogManager.MAX_LOG_TEXT_CHARS),
                                     errorMessage = errMsg
                                 )
                             )
@@ -520,8 +520,8 @@ class ManagedProxyClient(
                                 httpCode = 200,
                                 isSuccess = true,
                                 durationMs = totalDuration,
-                                promptPreview = prompt.take(4000),
-                                rawResponseSnippet = (streamMeta + finalContent).take(8000)
+                                promptPreview = prompt.take(ApiDebugLogManager.MAX_LOG_TEXT_CHARS),
+                                rawResponseSnippet = (streamMeta + finalContent).take(ApiDebugLogManager.MAX_LOG_TEXT_CHARS)
                             )
                         )
 

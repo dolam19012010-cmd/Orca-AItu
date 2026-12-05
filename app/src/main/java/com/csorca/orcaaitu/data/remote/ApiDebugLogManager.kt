@@ -45,6 +45,7 @@ data class ApiDebugLogEntry(
 }
 
 object ApiDebugLogManager {
+    const val MAX_LOG_TEXT_CHARS = 32_000
     private const val MAX_LOGS = 60
     private const val LOG_FILENAME = "api_debug_logs.json"
     private val EXPORT_TIME_FORMATTER: DateTimeFormatter =
@@ -159,13 +160,13 @@ object ApiDebugLogManager {
             sb.append("Thời gian phản hồi: ${log.durationMs}ms\n")
             sb.append("Endpoint: ${redactSecrets(log.endpoint)}\n")
             if (log.promptPreview.isNotBlank()) {
-                sb.append("Prompt:\n${redactSecrets(log.promptPreview.take(4000))}\n")
+                sb.append("Prompt:\n${redactSecrets(log.promptPreview.take(MAX_LOG_TEXT_CHARS))}\n")
             }
             if (!log.errorMessage.isNullOrBlank()) {
                 sb.append("Chi tiết lỗi máy chủ:\n${redactSecrets(log.errorMessage)}\n")
             }
             if (log.rawResponseSnippet.isNotBlank()) {
-                sb.append("Phản hồi thô:\n${redactSecrets(log.rawResponseSnippet.take(8000))}\n")
+                sb.append("Phản hồi thô:\n${redactSecrets(log.rawResponseSnippet.take(MAX_LOG_TEXT_CHARS))}\n")
             }
             sb.append("\n")
         }

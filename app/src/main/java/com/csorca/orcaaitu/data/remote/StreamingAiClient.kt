@@ -423,7 +423,7 @@ class StreamingAiClient(
                             httpCode = code,
                             isSuccess = false,
                             durationMs = System.currentTimeMillis() - totalStartTime,
-                            promptPreview = prompt.take(4000),
+                            promptPreview = prompt.take(ApiDebugLogManager.MAX_LOG_TEXT_CHARS),
                             errorMessage = "HTTP $code: $errBody"
                         )
                     )
@@ -527,8 +527,8 @@ class StreamingAiClient(
                         httpCode = 200,
                         isSuccess = false,
                         durationMs = System.currentTimeMillis() - totalStartTime,
-                        promptPreview = prompt.take(4000),
-                        rawResponseSnippet = ("[finish=$lastFinishReason, thoughtChars=${fullThoughtAcc.length}]\n$finalPartial").take(8000),
+                        promptPreview = prompt.take(ApiDebugLogManager.MAX_LOG_TEXT_CHARS),
+                        rawResponseSnippet = ("[finish=$lastFinishReason, thoughtChars=${fullThoughtAcc.length}]\n$finalPartial").take(ApiDebugLogManager.MAX_LOG_TEXT_CHARS),
                         errorMessage = "Phản hồi AI bị cắt ngang do giới hạn độ dài ($lastFinishReason)."
                     )
                 )
@@ -549,8 +549,8 @@ class StreamingAiClient(
                         httpCode = 200,
                         isSuccess = true,
                         durationMs = totalDuration,
-                        promptPreview = prompt.take(4000),
-                        rawResponseSnippet = ("[finish=${lastFinishReason ?: "NONE"}, thoughtChars=${finalThought.length}]\n$finalContent").take(8000)
+                        promptPreview = prompt.take(ApiDebugLogManager.MAX_LOG_TEXT_CHARS),
+                        rawResponseSnippet = ("[finish=${lastFinishReason ?: "NONE"}, thoughtChars=${finalThought.length}]\n$finalContent").take(ApiDebugLogManager.MAX_LOG_TEXT_CHARS)
                     )
                 )
 

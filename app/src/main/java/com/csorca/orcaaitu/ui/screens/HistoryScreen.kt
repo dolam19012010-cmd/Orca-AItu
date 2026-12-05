@@ -31,6 +31,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -156,6 +157,7 @@ import com.csorca.orcaaitu.service.FloatingBubbleVoiceHelper
 import com.csorca.orcaaitu.ui.components.AituIconKind
 import com.csorca.orcaaitu.ui.components.AituVectorIcon
 import com.csorca.orcaaitu.ui.components.SoundWaveVisualizerView
+import com.csorca.orcaaitu.ui.components.aituThemedPanel
 import com.csorca.orcaaitu.ui.components.pixelPanelFrame
 import com.csorca.orcaaitu.ui.theme.AppThemePreset
 import com.csorca.orcaaitu.ui.theme.LocalAituColors
@@ -246,6 +248,24 @@ fun HistoryScreen(
     }
 
     var showClearConfirmDialog by remember { mutableStateOf(false) }
+    var isSummarySelectionMode by remember { mutableStateOf(false) }
+    var selectedSummaryIds by remember { mutableStateOf<Set<Long>>(emptySet()) }
+    var showDeleteSummariesConfirm by remember { mutableStateOf(false) }
+    LaunchedEffect(selectedTab, selectedSessionId) {
+        isSummarySelectionMode = false
+        selectedSummaryIds = emptySet()
+    }
+    LaunchedEffect(displayedSummaries) {
+        if (displayedSummaries.isEmpty()) {
+            isSummarySelectionMode = false
+            selectedSummaryIds = emptySet()
+        } else if (selectedSummaryIds.isNotEmpty()) {
+            val validIds = displayedSummaries.map { it.id }.toSet()
+            if (!validIds.containsAll(selectedSummaryIds)) {
+                selectedSummaryIds = selectedSummaryIds.intersect(validIds)
+            }
+        }
+    }
     val inAppRunState by LiveAiChatHelper.inAppRunState.collectAsState()
     val showLiveCard = (inAppRunState.isRunning || !inAppRunState.errorMessage.isNullOrBlank()) &&
         (inAppRunState.sessionId.isBlank() || inAppRunState.sessionId == selectedSessionId)
@@ -446,6 +466,15 @@ fun HistoryScreen(
                                         normalizedAlarmMap = normalizedAlarmMap,
                                         pinnedTitles = pinnedTitles,
                                         preParsed = parsedSummaryMap[item.id],
+                                        isSelectionMode = isSummarySelectionMode,
+                                        isSelected = item.id in selectedSummaryIds,
+                                        onToggleSelect = {
+                                            selectedSummaryIds = if (item.id in selectedSummaryIds) {
+                                                selectedSummaryIds - item.id
+                                            } else {
+                                                selectedSummaryIds + item.id
+                                            }
+                                        },
                                         onCopy = { parsedSummary ->
                                             copyToClipboard(
                                                 context,
@@ -526,34 +555,143 @@ fun HistoryScreen(
                     onStopRun = { LiveAiChatHelper.cancelInAppSessionRun() }
                 )
 
-                // Horizontal Session Tabs Bar (Slides smoothly with GPU Header)
-                if (selectedTab == 0 && sessions.isNotEmpty()) {
+                // Horizontal Session Tabs Bar (with discreet top-bar multi-delete toggle)
+                if (selectedTab == 0 && (sessions.isNotEmpty() || isSummarySelectionMode)) {
                     Spacer(modifier = Modifier.height(8.dp))
-                    LazyRow(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        items(sessions, key = { it.id }) { session ->
-                            val isSelected = session.id == selectedSessionId
-                            Surface(
-                                onClick = { preferences.setSelectedSessionId(session.id) },
-                                shape = RoundedCornerShape(16.dp),
-                                color = if (isSelected) palette.activePillBg else palette.glassSurface,
-                                border = BorderStroke(1.dp, if (isSelected) palette.activePillBg else palette.glassBorderSubtle),
-                                modifier = Modifier.height(32.dp)
+                    if (isSummarySelectionMode) {
+                        val allSelected = displayedSummaries.isNotEmpty() && selectedSummaryIds.size == displayedSummaries.size
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .aituThemedPanel(
+                                    isPixelNature = isPixelNature,
+                                    fillColor = palette.glassSurface,
+                                    borderColor = palette.rose.copy(alpha = 0.4f),
+                                    accentColor = palette.rose,
+                                    cornerRadiusDp = 12.dp,
+                                    subtle = true
+                                )
+                                .padding(horizontal = 10.dp, vertical = 4.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = if (isEn) "Selected ${selectedSummaryIds.size}" else "Đã chọn ${selectedSummaryIds.size}",
+                                fontSize = 12.5.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = palette.textPrimary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f, fill = false)
+                            )
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(2.dp)
                             ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                TextButton(
+                                    onClick = {
+                                        selectedSummaryIds = if (allSelected) {
+                                            emptySet()
+                                        } else {
+                                            displayedSummaries.map { it.id }.toSet()
+                                        }
+                                    },
+                                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp),
+                                    modifier = Modifier
+                                        .height(28.dp)
+                                        .defaultMinSize(minWidth = 1.dp)
                                 ) {
-                                    Text(text = session.iconEmoji, fontSize = 12.sp)
                                     Text(
-                                        text = session.name,
+                                        text = if (allSelected) (if (isEn) "None" else "Bỏ chọn") else (if (isEn) "All" else "Chọn hết"),
                                         fontSize = 12.sp,
-                                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
-                                        color = if (isSelected) palette.activePillText else palette.textSecondary
+                                        color = palette.accent,
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 1
+                                    )
+                                }
+                                TextButton(
+                                    enabled = selectedSummaryIds.isNotEmpty(),
+                                    onClick = { showDeleteSummariesConfirm = true },
+                                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp),
+                                    modifier = Modifier
+                                        .height(28.dp)
+                                        .defaultMinSize(minWidth = 1.dp)
+                                ) {
+                                    Text(
+                                        text = if (isEn) "Delete" else "Xóa",
+                                        fontSize = 12.sp,
+                                        color = if (selectedSummaryIds.isNotEmpty()) palette.rose else palette.textMuted,
+                                        fontWeight = FontWeight.Bold,
+                                        maxLines = 1
+                                    )
+                                }
+                                TextButton(
+                                    onClick = {
+                                        isSummarySelectionMode = false
+                                        selectedSummaryIds = emptySet()
+                                    },
+                                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp),
+                                    modifier = Modifier
+                                        .height(28.dp)
+                                        .defaultMinSize(minWidth = 1.dp)
+                                ) {
+                                    Text(
+                                        text = if (isEn) "Cancel" else "Hủy",
+                                        fontSize = 12.sp,
+                                        color = palette.textSecondary,
+                                        maxLines = 1
+                                    )
+                                }
+                            }
+                        }
+                    } else {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            LazyRow(
+                                modifier = Modifier.weight(1f),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                items(sessions, key = { it.id }) { session ->
+                                    val isSelected = session.id == selectedSessionId
+                                    Surface(
+                                        onClick = { preferences.setSelectedSessionId(session.id) },
+                                        shape = RoundedCornerShape(if (isPixelNature) 4.dp else 16.dp),
+                                        color = if (isSelected) palette.activePillBg else palette.glassSurface,
+                                        border = BorderStroke(1.dp, if (isSelected) palette.activePillBg else palette.glassBorderSubtle),
+                                        modifier = Modifier.height(32.dp)
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                        ) {
+                                            Text(text = session.iconEmoji, fontSize = 12.sp)
+                                            Text(
+                                                text = session.name,
+                                                fontSize = 12.sp,
+                                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
+                                                color = if (isSelected) palette.activePillText else palette.textSecondary
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                            if (displayedSummaries.isNotEmpty()) {
+                                Spacer(modifier = Modifier.width(4.dp))
+                                IconButton(
+                                    onClick = {
+                                        isSummarySelectionMode = true
+                                        selectedSummaryIds = emptySet()
+                                    },
+                                    modifier = Modifier.size(30.dp)
+                                ) {
+                                    AituVectorIcon(
+                                        kind = AituIconKind.DELETE_SWEEP,
+                                        tint = palette.textMuted.copy(alpha = 0.68f),
+                                        size = 15.dp
                                     )
                                 }
                             }
@@ -639,6 +777,65 @@ fun HistoryScreen(
             dismissButton = {
                 TextButton(onClick = { showClearConfirmDialog = false }) {
                     Text("H\u1EE7y", color = palette.textSecondary)
+                }
+            },
+            containerColor = palette.surface
+        )
+    }
+
+    if (showDeleteSummariesConfirm && selectedSummaryIds.isNotEmpty()) {
+        val countToDelete = selectedSummaryIds.size
+        AlertDialog(
+            onDismissRequest = { showDeleteSummariesConfirm = false },
+            title = {
+                Text(
+                    text = if (isEn) "Delete $countToDelete report(s)?" else "Xóa $countToDelete báo cáo đã chọn?",
+                    fontWeight = FontWeight.Bold,
+                    color = palette.textPrimary
+                )
+            },
+            text = {
+                Text(
+                    text = if (isEn) {
+                        "Selected shift reports will be permanently removed from history and future AI context."
+                    } else {
+                        "Các báo cáo ca đã chọn sẽ bị xóa vĩnh viễn khỏi lịch sử và ngữ cảnh các ca sau."
+                    },
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = palette.textSecondary
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        val ids = selectedSummaryIds.toList()
+                        showDeleteSummariesConfirm = false
+                        isSummarySelectionMode = false
+                        selectedSummaryIds = emptySet()
+                        scope.launch {
+                            withContext(Dispatchers.IO) {
+                                database.summaryDao().deleteByIds(ids)
+                            }
+                            Toast.makeText(
+                                context,
+                                if (isEn) "Deleted ${ids.size} report(s)" else "Đã xóa ${ids.size} báo cáo",
+                                Toast.LENGTH_SHORT
+                            ).show()
+                        }
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = palette.rose),
+                    shape = RoundedCornerShape(8.dp)
+                ) {
+                    Text(
+                        text = if (isEn) "Delete" else "Xóa ngay",
+                        color = Color.White,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDeleteSummariesConfirm = false }) {
+                    Text(if (isEn) "Cancel" else "Hủy", color = palette.textSecondary)
                 }
             },
             containerColor = palette.surface

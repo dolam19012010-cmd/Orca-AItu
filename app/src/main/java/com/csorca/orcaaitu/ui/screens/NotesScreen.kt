@@ -207,10 +207,10 @@ fun NotesScreen() {
                     trailingIcon = {
                         if (searchQuery.isNotEmpty()) {
                             IconButton(onClick = { searchQuery = "" }) {
-                                Icon(
-                                    imageVector = Icons.Default.Clear,
-                                    contentDescription = "Xóa từ khóa",
-                                    tint = palette.textSecondary
+                                AituVectorIcon(
+                                    kind = AituIconKind.CLOSE,
+                                    tint = palette.textSecondary,
+                                    size = 16.dp
                                 )
                             }
                         }
@@ -333,6 +333,7 @@ fun NotesScreen() {
 
         // Floating Action Button for creating new note (Only in active mode)
         if (filterMode != NoteFilterMode.TRASH) {
+            val isPixelNatureFab = !palette.isCustomWallpaper && palette.preset == AppThemePreset.PIXEL_NATURE
             FloatingActionButton(
                 onClick = {
                     editingNote = null
@@ -340,10 +341,21 @@ fun NotesScreen() {
                 },
                 containerColor = palette.primary,
                 contentColor = palette.onPrimary,
-                shape = CircleShape,
+                shape = if (isPixelNatureFab) RoundedCornerShape(4.dp) else CircleShape,
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
                     .padding(24.dp)
+                    .then(
+                        if (isPixelNatureFab) {
+                            Modifier.pixelPanelFrame(
+                                accentColor = palette.accent,
+                                cornerRadiusDp = 4.dp,
+                                subtle = false
+                            )
+                        } else {
+                            Modifier
+                        }
+                    )
             ) {
                 AituVectorIcon(
                     kind = AituIconKind.PLUS,
@@ -730,11 +742,10 @@ private fun TrashModeBanner(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(
-                    imageVector = Icons.Default.DeleteSweep,
-                    contentDescription = null,
+                AituVectorIcon(
+                    kind = AituIconKind.DELETE_SWEEP,
                     tint = palette.rose,
-                    modifier = Modifier.size(18.dp)
+                    size = 18.dp
                 )
                 Spacer(modifier = Modifier.width(8.dp))
                 Text(
@@ -838,11 +849,12 @@ private fun NoteCardItem(
                         onClick = onTogglePin,
                         modifier = Modifier.size(28.dp)
                     ) {
-                        Icon(
-                            imageVector = if (note.isPinned) Icons.Default.Bookmark else Icons.Default.BookmarkBorder,
-                            contentDescription = if (note.isPinned) "Bỏ ghim" else "Ghim lên đầu",
+                        AituVectorIcon(
+                            kind = AituIconKind.BOOKMARK,
                             tint = if (note.isPinned) palette.emerald else palette.textMuted,
-                            modifier = Modifier.size(18.dp)
+                            active = note.isPinned,
+                            secondaryFill = palette.emerald.copy(alpha = 0.25f),
+                            size = 18.dp
                         )
                     }
                 }
@@ -902,11 +914,10 @@ private fun NoteCardItem(
                             onClick = onPermanentDelete,
                             modifier = Modifier.size(32.dp)
                         ) {
-                            Icon(
-                                imageVector = Icons.Default.DeleteForever,
-                                contentDescription = "Xóa vĩnh viễn",
+                            AituVectorIcon(
+                                kind = AituIconKind.DELETE_FOREVER,
                                 tint = palette.rose,
-                                modifier = Modifier.size(18.dp)
+                                size = 18.dp
                             )
                         }
                     } else {
@@ -944,6 +955,7 @@ private fun EmptyNotesView(
     onCreateClick: () -> Unit
 ) {
     val palette = LocalAituColors.current
+    val isPixelNature = !palette.isCustomWallpaper && palette.preset == AppThemePreset.PIXEL_NATURE
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -952,63 +964,59 @@ private fun EmptyNotesView(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {
-        val (iconKind, fallbackVector, title, desc) = when {
-            searchQuery.isNotBlank() -> listOf(
+        val (iconKind, title, desc) = when {
+            searchQuery.isNotBlank() -> Triple(
                 AituIconKind.SEARCH,
-                null,
                 "Không tìm thấy kết quả",
                 "Không có ghi chú nào khớp với từ khóa \"$searchQuery\"."
             )
-            filterMode == NoteFilterMode.TRASH -> listOf(
-                null,
-                Icons.Default.DeleteSweep,
+            filterMode == NoteFilterMode.TRASH -> Triple(
+                AituIconKind.DELETE_SWEEP,
                 "Thùng rác trống",
                 "Chưa có ghi chú nào bị xóa tạm thời."
             )
-            filterMode == NoteFilterMode.PRIVATE -> listOf(
+            filterMode == NoteFilterMode.PRIVATE -> Triple(
                 AituIconKind.LOCK,
-                null,
                 "Chưa có ghi chú riêng tư",
                 "Tạo ghi chú và bật cờ riêng tư để bảo vệ bằng Sealed Pointer (0 byte gửi ra mạng)."
             )
-            else -> listOf(
+            else -> Triple(
                 AituIconKind.NOTES,
-                Icons.Default.Description,
                 "Kho ghi chú đang trống",
                 "Tạo ghi chú mới hoặc để Trợ lý AI tự động lưu lại các thông tin quan trọng."
             )
         }
 
+        val badgeColor = if (filterMode == NoteFilterMode.TRASH) palette.rose else palette.accent
         Box(
             modifier = Modifier
                 .size(64.dp)
-                .clip(CircleShape)
-                .background(palette.glassSurfaceInner)
-                .border(1.dp, palette.glassBorderSubtle, CircleShape),
+                .then(
+                    if (isPixelNature) {
+                        Modifier
+                            .background(palette.glassSurfaceInner, RoundedCornerShape(4.dp))
+                            .pixelPanelFrame(accentColor = badgeColor, cornerRadiusDp = 4.dp, subtle = false)
+                    } else {
+                        Modifier
+                            .clip(CircleShape)
+                            .background(palette.glassSurfaceInner)
+                            .border(1.dp, palette.glassBorderSubtle, CircleShape)
+                    }
+                ),
             contentAlignment = Alignment.Center
         ) {
-            val iconTint = if (filterMode == NoteFilterMode.TRASH) palette.rose else palette.accent
-            if (iconKind is AituIconKind) {
-                AituVectorIcon(
-                    kind = iconKind,
-                    tint = iconTint,
-                    active = true,
-                    size = 28.dp
-                )
-            } else if (fallbackVector is androidx.compose.ui.graphics.vector.ImageVector) {
-                Icon(
-                    imageVector = fallbackVector,
-                    contentDescription = null,
-                    tint = iconTint,
-                    modifier = Modifier.size(28.dp)
-                )
-            }
+            AituVectorIcon(
+                kind = iconKind,
+                tint = badgeColor,
+                active = true,
+                size = 28.dp
+            )
         }
 
         Spacer(modifier = Modifier.height(16.dp))
 
         Text(
-            text = title as String,
+            text = title,
             color = palette.textPrimary,
             fontSize = 17.sp,
             fontWeight = FontWeight.Bold
@@ -1017,7 +1025,7 @@ private fun EmptyNotesView(
         Spacer(modifier = Modifier.height(6.dp))
 
         Text(
-            text = desc as String,
+            text = desc,
             color = palette.textSecondary,
             fontSize = 13.sp,
             modifier = Modifier.padding(horizontal = 32.dp),
@@ -1159,11 +1167,10 @@ fun NoteEditDialog(
                                         size = 18.dp
                                     )
                                 } else {
-                                    Icon(
-                                        imageVector = Icons.Default.LockOpen,
-                                        contentDescription = null,
+                                    AituVectorIcon(
+                                        kind = AituIconKind.LOCK_OPEN,
                                         tint = palette.textSecondary,
-                                        modifier = Modifier.size(18.dp)
+                                        size = 18.dp
                                     )
                                 }
                                 Spacer(modifier = Modifier.width(8.dp))
@@ -1201,11 +1208,10 @@ fun NoteEditDialog(
                                 .clickable { showExplanation = !showExplanation }
                                 .padding(vertical = 2.dp)
                         ) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Filled.HelpOutline,
-                                contentDescription = null,
+                            AituVectorIcon(
+                                kind = AituIconKind.HELP,
                                 tint = palette.accent,
-                                modifier = Modifier.size(13.dp)
+                                size = 14.dp
                             )
                             Spacer(modifier = Modifier.width(4.dp))
                             Text(
