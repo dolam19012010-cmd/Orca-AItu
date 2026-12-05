@@ -77,7 +77,9 @@ data class ProxyExecutionConfig(
 
 class ProxyRoundContext(
     val turnId: String = UUID.randomUUID().toString(),
-    val roundOverride: String? = null
+    val roundOverride: String? = null,
+    /** True for scheduled (fixed-hour) shift summaries; false for user-triggered active calls. */
+    val isFixedSession: Boolean = false
 ) {
     @Volatile
     var round1CommittedOnProxy: Boolean = false
@@ -253,7 +255,8 @@ class ManagedProxyClient(
         systemInstruction: String = "",
         thinkingLevel: AssistantThinkingLevel? = null,
         turnId: String,
-        round: String
+        round: String,
+        fixedSession: Boolean = false
     ): Result<Pair<String, ApiKeyConfig>> = withContext(Dispatchers.IO) {
         val base = config.baseUrl.trimEnd('/')
         val jsonBody = buildGeminiPayload(prompt, systemInstruction, thinkingLevel)
@@ -265,6 +268,7 @@ class ManagedProxyClient(
             .addHeader("X-Client-Id", config.clientId.trim())
             .addHeader("X-Turn-Id", turnId)
             .addHeader("X-Round", round)
+            .addHeader("X-Session-Kind", sessionKindHeader(fixedSession))
             .build()
 
         val startMs = System.currentTimeMillis()
@@ -336,7 +340,8 @@ class ManagedProxyClient(
         thinkingLevel: AssistantThinkingLevel = AssistantThinkingLevel.BALANCED,
         turnId: String,
         round: String,
-        hardTimeoutMs: Long = 300_000L
+        hardTimeoutMs: Long = 300_000L,
+        fixedSession: Boolean = false
     ): Flow<StreamUiEvent> = channelFlow {
         val base = config.baseUrl.trimEnd('/')
         val jsonBody = buildGeminiPayload(prompt, systemInstruction, thinkingLevel)
@@ -351,6 +356,7 @@ class ManagedProxyClient(
             .addHeader("X-Client-Id", config.clientId.trim())
             .addHeader("X-Turn-Id", turnId)
             .addHeader("X-Round", round)
+            .addHeader("X-Session-Kind", sessionKindHeader(fixedSession))
             .build()
 
         val startMs = System.currentTimeMillis()
@@ -784,6 +790,9 @@ class ManagedProxyClient(
     }
 
     companion object {
+        internal fun sessionKindHeader(fixedSession: Boolean): String =
+            if (fixedSession) "fixed" else "active"
+
         val DEFAULT_PROXY_BASE_URL: String
             get() = BuildConfig.PROXY_BASE_URL
 

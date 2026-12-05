@@ -108,7 +108,8 @@ open class Round1Router(
                         config = proxyConfig,
                         prompt = promptForRouter,
                         turnId = turnId,
-                        round = round
+                        round = round,
+                        fixedSession = roundCtx.isFixedSession
                     )
                 }
                 if (res?.isSuccess == true) {

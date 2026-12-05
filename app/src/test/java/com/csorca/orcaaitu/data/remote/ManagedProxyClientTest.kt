@@ -102,11 +102,56 @@ class ManagedProxyClientTest {
         assertEquals("client-uuid-123456", req?.header("X-Client-Id"))
         assertEquals("t-1", req?.header("X-Turn-Id"))
         assertEquals("1", req?.header("X-Round"))
+        assertEquals("active", req?.header("X-Session-Kind"))
 
         val snap = latestQuota.get()
         assertNotNull(snap)
         assertEquals(6, snap?.remaining)
         assertEquals(7, snap?.limit)
+    }
+
+    @Test
+    fun proxyRoundContext_isFixedSessionDefaultsToActive() {
+        assertFalse(ProxyRoundContext().isFixedSession)
+        assertTrue(ProxyRoundContext(isFixedSession = true).isFixedSession)
+        assertEquals("fixed", ManagedProxyClient.sessionKindHeader(true))
+        assertEquals("active", ManagedProxyClient.sessionKindHeader(false))
+    }
+
+    @Test
+    fun executeNonStream_fixedSession_sendsFixedSessionKindHeader() = runBlocking {
+        val capturedRequest = AtomicReference<Request?>(null)
+        val responseJson = """{"candidates":[{"content":{"role":"model","parts":[{"text":"OK"}]}}]}"""
+        val client = ManagedProxyClient(
+            OkHttpClient.Builder()
+                .addInterceptor(Interceptor { chain ->
+                    capturedRequest.set(chain.request())
+                    Response.Builder()
+                        .request(chain.request())
+                        .protocol(Protocol.HTTP_1_1)
+                        .code(200)
+                        .message("OK")
+                        .body(responseJson.toResponseBody("application/json".toMediaType()))
+                        .build()
+                })
+                .build()
+        )
+        val cfg = ProxyExecutionConfig(
+            baseUrl = "https://example.workers.dev",
+            accessCode = "ORCA2026",
+            clientId = "client-uuid-123456"
+        )
+
+        val res = client.executeNonStream(
+            config = cfg,
+            prompt = "Hello",
+            turnId = "t-fixed",
+            round = "1",
+            fixedSession = true
+        )
+
+        assertTrue(res.isSuccess)
+        assertEquals("fixed", capturedRequest.get()?.header("X-Session-Kind"))
     }
 
     @Test

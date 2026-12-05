@@ -408,7 +408,9 @@ object LiveAiChatHelper {
                 IllegalArgumentException("Chưa cấu hình API Key nào! Vui lòng vào Cài đặt để thêm API Key.")
             )
         }
-        val proxyRoundContext = if (proxyConfig != null) ProxyRoundContext() else null
+        val proxyRoundContext = if (proxyConfig != null) {
+            ProxyRoundContext(isFixedSession = !nominalShiftTag.isNullOrBlank())
+        } else null
 
         // 1. Purge old notifications (>24h) and fetch up to 300 messages so high-volume chats never starve quiet VIP sessions
         val cutoff24h = System.currentTimeMillis() - (24 * 60 * 60 * 1000L)

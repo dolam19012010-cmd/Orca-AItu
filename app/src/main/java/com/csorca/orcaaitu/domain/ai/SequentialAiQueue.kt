@@ -98,7 +98,8 @@ object SequentialAiQueue {
                                     prompt = prompt,
                                     thinkingLevel = thinkingLevel,
                                     turnId = turnId,
-                                    round = round
+                                    round = round,
+                                    fixedSession = proxyRoundContext?.isFixedSession == true
                                 ).collect { event ->
                                     when (event) {
                                         is StreamUiEvent.Started -> {
@@ -158,7 +159,8 @@ object SequentialAiQueue {
                             prompt = prompt,
                             thinkingLevel = thinkingLevel,
                             turnId = turnId,
-                            round = round
+                            round = round,
+                            fixedSession = proxyRoundContext?.isFixedSession == true
                         )
                     }
                 }
