@@ -682,6 +682,111 @@ private val GRID_DOCUMENT = arrayOf(
     "............"
 )
 
+private val GRID_EDIT = arrayOf(
+    "........TTT.",
+    ".......TTFFT",
+    "......TTFFTT",
+    ".....TTFFTT.",
+    "....TTFFTT..",
+    "...TTFFTT...",
+    "..TTFFTT....",
+    ".TTFFTT.....",
+    ".TFFTT......",
+    ".TTTT.......",
+    ".TTT........",
+    "............"
+)
+
+private val GRID_ARROW_UP = arrayOf(
+    "............",
+    ".....TT.....",
+    "....TTTT....",
+    "...TTTTTT...",
+    "..TTT..TTT..",
+    ".TT..TT..TT.",
+    ".....TT.....",
+    ".....TT.....",
+    ".....TT.....",
+    ".....TT.....",
+    ".....TT.....",
+    "............"
+)
+
+private val GRID_ARROW_DOWN = arrayOf(
+    "............",
+    ".....TT.....",
+    ".....TT.....",
+    ".....TT.....",
+    ".....TT.....",
+    ".....TT.....",
+    ".TT..TT..TT.",
+    "..TTT..TTT..",
+    "...TTTTTT...",
+    "....TTTT....",
+    ".....TT.....",
+    "............"
+)
+
+private val GRID_BATTERY = arrayOf(
+    "....TTTT....",
+    "...TTTTTT...",
+    "..TTTTTTTT..",
+    "..TFFFFFFT..",
+    "..TFTTTTFT..",
+    "..TFTT..FT..",
+    "..TF..TTFT..",
+    "..TFTTTTFT..",
+    "..TGGGGGGT..",
+    "..TGGGGGGT..",
+    "..TTTTTTTT..",
+    "............"
+)
+
+private val GRID_VOLUME_UP = arrayOf(
+    "............",
+    ".....TT..TT.",
+    "....TTT...TT",
+    ".TTTTTT.T..T",
+    ".TFFFFT..T.T",
+    ".TFFFFT..T.T",
+    ".TFFFFT..T.T",
+    ".TTTTTT.T..T",
+    "....TTT...TT",
+    ".....TT..TT.",
+    "............",
+    "............"
+)
+
+private val GRID_VISIBILITY_OFF = arrayOf(
+    "............",
+    ".........TT.",
+    "..TTTTTTTT..",
+    ".TTFFTTTFFT.",
+    "TTFFT..TTTFT",
+    "TFFT.TT..FFT",
+    "TTF..TT.TFFT",
+    ".TT.TTTTFFT.",
+    "..TTTTTTTT..",
+    ".TT.........",
+    "............",
+    "............"
+)
+
+private val GRID_SWIPE = arrayOf(
+    "............",
+    "..TT....TT..",
+    ".TTT....TTT.",
+    "TTTTTTTTTTTT",
+    ".TTT....TTT.",
+    "..TT....TT..",
+    "............",
+    "...TTTTTT...",
+    "..TTFFFFTT..",
+    "..TTTTTTTT..",
+    "............",
+    "............"
+)
+
 internal fun pixelArtGridFor(kind: AituIconKind): Array<String> = when (kind) {
     AituIconKind.HISTORY -> GRID_HISTORY
     AituIconKind.NOTES -> GRID_NOTES
@@ -729,6 +834,13 @@ internal fun pixelArtGridFor(kind: AituIconKind): Array<String> = when (kind) {
     AituIconKind.DELETE_SWEEP -> GRID_DELETE_SWEEP
     AituIconKind.DELETE_FOREVER -> GRID_DELETE_FOREVER
     AituIconKind.DOCUMENT -> GRID_DOCUMENT
+    AituIconKind.EDIT -> GRID_EDIT
+    AituIconKind.ARROW_UP -> GRID_ARROW_UP
+    AituIconKind.ARROW_DOWN -> GRID_ARROW_DOWN
+    AituIconKind.BATTERY -> GRID_BATTERY
+    AituIconKind.VOLUME_UP -> GRID_VOLUME_UP
+    AituIconKind.VISIBILITY_OFF -> GRID_VISIBILITY_OFF
+    AituIconKind.SWIPE -> GRID_SWIPE
 }
 
 /**
@@ -819,8 +931,10 @@ private class PixelArtCanvasDrawable(
 
     override fun draw(canvas: Canvas) {
         val b = bounds
-        val w = b.width().toFloat().takeIf { it > 0f } ?: sizePx.toFloat()
-        val h = b.height().toFloat().takeIf { it > 0f } ?: sizePx.toFloat()
+        val bw = b.width()
+        val bh = b.height()
+        val w = if (bw > 0) bw.toFloat() else sizePx.toFloat()
+        val h = if (bh > 0) bh.toFloat() else sizePx.toFloat()
         val rows = grid.size
         val cols = grid[0].length
         val cellW = w / cols.toFloat()

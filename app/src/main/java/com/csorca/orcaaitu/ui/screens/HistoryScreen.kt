@@ -109,6 +109,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.csorca.orcaaitu.ui.components.aituThemeShape
 import com.csorca.orcaaitu.data.local.AppDatabase
 import com.csorca.orcaaitu.data.local.NotificationEntity
 import com.csorca.orcaaitu.data.local.getBestSummaryForSession
@@ -373,19 +374,21 @@ fun HistoryScreen(
                 )
             },
             divider = {},
-            modifier = Modifier
-                .clip(RoundedCornerShape(12.dp))
-                .then(
-                    if (isPixelNature) {
-                        Modifier.pixelPanelFrame(
+            modifier = Modifier.then(
+                if (isPixelNature) {
+                    Modifier
+                        .pixelPanelFrame(
                             accentColor = palette.primary,
-                            cornerRadiusDp = 12.dp,
+                            cornerRadiusDp = 4.dp,
                             subtle = true
                         )
-                    } else {
-                        Modifier.border(1.dp, palette.glassBorder, RoundedCornerShape(12.dp))
-                    }
-                )
+                        .clip(RoundedCornerShape(4.dp))
+                } else {
+                    Modifier
+                        .border(1.dp, palette.glassBorder, RoundedCornerShape(12.dp))
+                        .clip(RoundedCornerShape(12.dp))
+                }
+            )
         ) {
             Tab(
                 selected = selectedTab == 0,
@@ -1344,9 +1347,10 @@ private fun HistoryAiPromptCard(
                 Spacer(modifier = Modifier.width(6.dp))
 
                 if (!isRecordingVoice && !isRunning) {
+                    val isPixelChip = !palette.isCustomWallpaper && palette.preset == AppThemePreset.PIXEL_NATURE
                     Surface(
                         onClick = { isDeferMode = !isDeferMode },
-                        shape = RoundedCornerShape(12.dp),
+                        shape = aituThemeShape(isPixelChip, 12.dp),
                         color = if (isDeferMode) palette.amber.copy(alpha = 0.20f) else palette.glassSurfaceInner,
                         border = BorderStroke(
                             1.dp,
@@ -1396,7 +1400,7 @@ private fun HistoryAiPromptCard(
                                 Toast.makeText(context, if (isEn) "Opened chat bubble (${activeSession.name})!" else "Đã mở bong bóng chat (${activeSession.name})!", Toast.LENGTH_SHORT).show()
                             }
                         },
-                        shape = RoundedCornerShape(12.dp),
+                        shape = aituThemeShape(!palette.isCustomWallpaper && palette.preset == AppThemePreset.PIXEL_NATURE, 12.dp),
                         color = palette.glassSurfaceInner,
                         border = BorderStroke(1.dp, palette.glassBorderSubtle),
                         modifier = Modifier.height(27.dp)
@@ -1421,12 +1425,16 @@ private fun HistoryAiPromptCard(
                 val shiftTag = nextShiftLabel?.let {
                     if (isEn) "Next $it" else "Đợi ca $it"
                 } ?: if (isEn) "Queued" else "Đợi ca"
+                val queuedBannerShape = aituThemeShape(
+                    !palette.isCustomWallpaper && palette.preset == AppThemePreset.PIXEL_NATURE,
+                    10.dp
+                )
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(10.dp))
+                        .clip(queuedBannerShape)
                         .background(palette.amber.copy(alpha = 0.12f))
-                        .border(1.dp, palette.amber.copy(alpha = 0.4f), RoundedCornerShape(10.dp))
+                        .border(1.dp, palette.amber.copy(alpha = 0.4f), queuedBannerShape)
                         .clickable { showQueuedDialog = true }
                         .padding(horizontal = 10.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -1834,11 +1842,10 @@ private fun InAppLiveRunCard(
                         onClick = onRetry,
                         contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
                     ) {
-                        Icon(
-                            imageVector = Icons.Default.Refresh,
-                            contentDescription = if (isEn) "Retry" else "Thử lại",
+                        AituVectorIcon(
+                            kind = AituIconKind.RESTORE,
                             tint = palette.accent,
-                            modifier = Modifier.size(15.dp)
+                            size = 15.dp
                         )
                         Spacer(modifier = Modifier.width(4.dp))
                         Text(
@@ -1871,9 +1878,10 @@ private fun HistoryThinkingChip(
     onClick: () -> Unit
 ) {
     val palette = LocalAituColors.current
+    val isPixelNature = !palette.isCustomWallpaper && palette.preset == AppThemePreset.PIXEL_NATURE
     Surface(
         onClick = onClick,
-        shape = RoundedCornerShape(12.dp),
+        shape = aituThemeShape(isPixelNature, 12.dp),
         color = if (selected) palette.accent.copy(alpha = 0.16f) else palette.glassSurfaceInner,
         border = BorderStroke(1.dp, if (selected) palette.accent else palette.glassBorderSubtle),
         modifier = Modifier.height(27.dp)
@@ -1936,14 +1944,14 @@ fun RawNotificationCard(
                 if (isPixelNature) {
                     Modifier.pixelPanelFrame(
                         accentColor = appColor,
-                        cornerRadiusDp = 12.dp,
+                        cornerRadiusDp = 4.dp,
                         subtle = true
                     )
                 } else {
                     Modifier.border(1.dp, palette.glassBorder, RoundedCornerShape(12.dp))
                 }
             ),
-        shape = RoundedCornerShape(12.dp),
+        shape = aituThemeShape(isPixelNature, 12.dp),
         colors = CardDefaults.cardColors(containerColor = palette.glassSurface)
     ) {
         Column(
@@ -1959,10 +1967,11 @@ fun RawNotificationCard(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier.weight(1f, fill = false)
                 ) {
+                    val badgeShape = aituThemeShape(isPixelNature, 6.dp)
                     Box(
                         modifier = Modifier
-                            .background(appColor.copy(alpha = 0.2f), RoundedCornerShape(6.dp))
-                            .border(1.dp, appColor.copy(alpha = 0.4f), RoundedCornerShape(6.dp))
+                            .background(appColor.copy(alpha = 0.2f), badgeShape)
+                            .border(1.dp, appColor.copy(alpha = 0.4f), badgeShape)
                             .padding(horizontal = 6.dp, vertical = 2.dp)
                     ) {
                         Text(
@@ -1989,7 +1998,7 @@ fun RawNotificationCard(
                         modifier = Modifier
                             .background(
                                 if (notification.isProcessed) palette.emerald.copy(alpha = 0.15f) else palette.accent.copy(alpha = 0.15f),
-                                RoundedCornerShape(6.dp)
+                                aituThemeShape(isPixelNature, 6.dp)
                             )
                             .padding(horizontal = 6.dp, vertical = 2.dp)
                     ) {
@@ -2022,11 +2031,12 @@ fun RawNotificationCard(
                 }
             }
 
+            val bodyBoxShape = aituThemeShape(isPixelNature, 8.dp)
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(palette.glassSurfaceInner, RoundedCornerShape(8.dp))
-                    .border(1.dp, palette.glassBorderSubtle, RoundedCornerShape(8.dp))
+                    .background(palette.glassSurfaceInner, bodyBoxShape)
+                    .border(1.dp, palette.glassBorderSubtle, bodyBoxShape)
                     .animateContentSize()
                     .clickable(enabled = isLongContent) { isExpanded = !isExpanded }
                     .padding(10.dp)
@@ -2058,6 +2068,7 @@ fun RawNotificationCard(
 @Composable
 private fun EmptyStateView(title: String, desc: String) {
     val palette = LocalAituColors.current
+    val isPixelNature = !palette.isCustomWallpaper && palette.preset == AppThemePreset.PIXEL_NATURE
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -2071,8 +2082,21 @@ private fun EmptyStateView(title: String, desc: String) {
             Box(
                 modifier = Modifier
                     .size(72.dp)
-                    .background(palette.surface, CircleShape)
-                    .border(1.dp, palette.glassBorderSubtle, CircleShape),
+                    .then(
+                        if (isPixelNature) {
+                            Modifier
+                                .background(palette.surface, RoundedCornerShape(4.dp))
+                                .pixelPanelFrame(
+                                    accentColor = palette.primary,
+                                    cornerRadiusDp = 4.dp,
+                                    subtle = true
+                                )
+                        } else {
+                            Modifier
+                                .background(palette.surface, CircleShape)
+                                .border(1.dp, palette.glassBorderSubtle, CircleShape)
+                        }
+                    ),
                 contentAlignment = Alignment.Center
             ) {
                 AituVectorIcon(

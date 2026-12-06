@@ -1674,41 +1674,40 @@ fun SettingsScreen(
                             fontSize = 16.sp
                         )
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            IconButton(
-                                onClick = {
-                                    val snapshot = buildString {
-                                        appendLine("=== LONG-TERM MEMORY DEBUG SNAPSHOT ===")
-                                        appendLine("Tasks Context Enabled: $isLongTermTasksContextEnabled (active=$activeCount, done=$completedCount)")
-                                        appendLine("Daily Rollup Enabled: $isContextualMemoryEnabled (days=${contextualMemories.size})")
-                                        appendLine()
-                                        appendLine("--- SMART ALARMS / LONG-TERM TASKS ---")
-                                        sortedLongTermAlarms.forEach { task ->
-                                            appendLine("[${task.status}] ${task.taskTitle} | ${task.targetDateLabel} | id=${task.alarmId}")
-                                        }
-                                        appendLine()
-                                        appendLine("--- DAILY CONTEXTUAL MEMORIES ---")
-                                        contextualMemories.forEach { mem ->
-                                            appendLine("[${mem.dateString}] (${mem.shiftCount} ca, ${mem.totalMessagesProcessed} tin)")
-                                            appendLine(mem.condensedMemory)
+                                IconButton(
+                                    onClick = {
+                                        val snapshot = buildString {
+                                            appendLine("=== LONG-TERM MEMORY DEBUG SNAPSHOT ===")
+                                            appendLine("Tasks Context Enabled: $isLongTermTasksContextEnabled (active=$activeCount, done=$completedCount)")
+                                            appendLine("Daily Rollup Enabled: $isContextualMemoryEnabled (days=${contextualMemories.size})")
                                             appendLine()
+                                            appendLine("--- SMART ALARMS / LONG-TERM TASKS ---")
+                                            sortedLongTermAlarms.forEach { task ->
+                                                appendLine("[${task.status}] ${task.taskTitle} | ${task.targetDateLabel} | id=${task.alarmId}")
+                                            }
+                                            appendLine()
+                                            appendLine("--- DAILY CONTEXTUAL MEMORIES ---")
+                                            contextualMemories.forEach { mem ->
+                                                appendLine("[${mem.dateString}] (${mem.shiftCount} ca, ${mem.totalMessagesProcessed} tin)")
+                                                appendLine(mem.condensedMemory)
+                                                appendLine()
+                                            }
                                         }
-                                    }
-                                    clipboardManager.setText(androidx.compose.ui.text.AnnotatedString(snapshot))
-                                    Toast.makeText(
-                                        context,
-                                        if (isEnUi) "Debug snapshot copied!" else "Đã sao chép debug snapshot!",
-                                        Toast.LENGTH_SHORT
-                                    ).show()
-                                },
-                                modifier = Modifier.size(30.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.ContentCopy,
-                                    contentDescription = if (isEnUi) "Copy snapshot" else "Sao chép snapshot",
-                                    tint = AccentCyan,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                            }
+                                        clipboardManager.setText(androidx.compose.ui.text.AnnotatedString(snapshot))
+                                        Toast.makeText(
+                                            context,
+                                            if (isEnUi) "Debug snapshot copied!" else "Đã sao chép debug snapshot!",
+                                            Toast.LENGTH_SHORT
+                                        ).show()
+                                    },
+                                    modifier = Modifier.size(30.dp)
+                                ) {
+                                    AituVectorIcon(
+                                        kind = AituIconKind.COPY,
+                                        tint = AccentCyan,
+                                        size = 16.dp
+                                    )
+                                }
                             if (selectedMemoryTab == 1 && contextualMemories.isNotEmpty()) {
                                 TextButton(
                                     onClick = {
@@ -1897,7 +1896,7 @@ fun SettingsScreen(
                                                 },
                                                 modifier = Modifier.size(28.dp)
                                             ) {
-                                                Icon(Icons.Default.Delete, contentDescription = if (isEnUi) "Delete" else "Xóa", tint = AccentRose, modifier = Modifier.size(15.dp))
+                                                AituVectorIcon(kind = AituIconKind.TRASH, tint = AccentRose, size = 15.dp)
                                             }
                                         }
                                     }
@@ -1971,7 +1970,7 @@ fun SettingsScreen(
                                                     },
                                                     modifier = Modifier.size(28.dp)
                                                 ) {
-                                                    Icon(Icons.Default.ContentCopy, contentDescription = if (isEnUi) "Copy" else "Sao chép", tint = AccentCyan, modifier = Modifier.size(15.dp))
+                                                    AituVectorIcon(kind = AituIconKind.COPY, tint = AccentCyan, size = 15.dp)
                                                 }
                                                 IconButton(
                                                     onClick = {
@@ -1981,7 +1980,7 @@ fun SettingsScreen(
                                                     },
                                                     modifier = Modifier.size(28.dp)
                                                 ) {
-                                                    Icon(Icons.Default.Delete, contentDescription = if (isEnUi) "Delete" else "Xóa", tint = AccentRose, modifier = Modifier.size(15.dp))
+                                                    AituVectorIcon(kind = AituIconKind.TRASH, tint = AccentRose, size = 15.dp)
                                                 }
                                             }
                                         }

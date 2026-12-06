@@ -22,11 +22,12 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Key
-import androidx.compose.material.icons.filled.FilterAlt
 import androidx.compose.ui.draw.clip
+import com.csorca.orcaaitu.ui.components.AituIconKind
+import com.csorca.orcaaitu.ui.components.AituVectorIcon
+import com.csorca.orcaaitu.ui.components.aituThemeShape
+import com.csorca.orcaaitu.ui.components.pixelPanelFrame
+import com.csorca.orcaaitu.ui.theme.AppThemePreset
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.material3.InputChip
 import androidx.compose.material3.InputChipDefaults
@@ -105,8 +106,16 @@ internal fun EditKeyModelDialog(
         }
     }
 
+    val editPalette = LocalAituColors.current
+    val isPixelEdit = !editPalette.isCustomWallpaper && editPalette.preset == AppThemePreset.PIXEL_NATURE
     AlertDialog(
         onDismissRequest = onDismiss,
+        shape = aituThemeShape(isPixelEdit, 20.dp),
+        modifier = if (isPixelEdit) {
+            Modifier.pixelPanelFrame(accentColor = PrimaryIndigo, cornerRadiusDp = 4.dp, subtle = true)
+        } else {
+            Modifier
+        },
         title = {
             Column {
                 Text("Sửa Mô Hình AI (Model)", fontWeight = FontWeight.Bold, color = TextPrimaryDark)
@@ -219,23 +228,31 @@ internal fun AppChatFilterDialog(
     val chatNamesList = remember { mutableStateListOf<String>().apply { addAll(initialRule.chatNames) } }
     var newChatInput by remember { mutableStateOf("") }
 
+    val diagPalette = LocalAituColors.current
+    val isPixelFilter = !diagPalette.isCustomWallpaper && diagPalette.preset == AppThemePreset.PIXEL_NATURE
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = SurfaceDark,
+        shape = aituThemeShape(isPixelFilter, 20.dp),
+        modifier = if (isPixelFilter) {
+            Modifier.pixelPanelFrame(accentColor = PrimaryIndigo, cornerRadiusDp = 4.dp, subtle = true)
+        } else {
+            Modifier
+        },
         title = {
             Column {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Box(
                         modifier = Modifier
                             .size(32.dp)
-                            .background(PrimaryIndigo.copy(alpha = 0.2f), RoundedCornerShape(8.dp)),
+                            .background(PrimaryIndigo.copy(alpha = 0.2f), aituThemeShape(isPixelFilter, 8.dp)),
                         contentAlignment = Alignment.Center
                     ) {
-                        Icon(
-                            imageVector = Icons.Default.FilterAlt,
-                            contentDescription = null,
+                        AituVectorIcon(
+                            kind = AituIconKind.FILTER,
                             tint = PrimaryIndigoLight,
-                            modifier = Modifier.size(18.dp)
+                            active = true,
+                            size = 18.dp
                         )
                     }
                     Spacer(modifier = Modifier.width(10.dp))
@@ -381,17 +398,17 @@ internal fun AppChatFilterDialog(
                             InputChip(
                                 selected = false,
                                 onClick = {},
+                                shape = aituThemeShape(isPixelFilter, 8.dp),
                                 label = { Text(text = name, fontSize = 12.sp, color = TextPrimaryDark) },
                                 trailingIcon = {
                                     IconButton(
                                         onClick = { chatNamesList.remove(name) },
                                         modifier = Modifier.size(16.dp)
                                     ) {
-                                        Icon(
-                                            imageVector = Icons.Default.Close,
-                                            contentDescription = "Xóa",
+                                        AituVectorIcon(
+                                            kind = AituIconKind.CLOSE,
                                             tint = AccentRose,
-                                            modifier = Modifier.size(14.dp)
+                                            size = 13.dp
                                         )
                                     }
                                 },
@@ -527,11 +544,21 @@ internal fun ApiDebugConsoleDialog(
     var pingTestResult by remember { mutableStateOf<String?>(null) }
     var expandedLogId by remember { mutableStateOf<String?>(null) }
 
+    val dbgPalette = LocalAituColors.current
+    val isPixelDbg = !dbgPalette.isCustomWallpaper && dbgPalette.preset == AppThemePreset.PIXEL_NATURE
     AlertDialog(
         onDismissRequest = onDismiss,
+        shape = aituThemeShape(isPixelDbg, 20.dp),
         modifier = Modifier
             .fillMaxWidth()
-            .heightIn(max = 680.dp),
+            .heightIn(max = 680.dp)
+            .then(
+                if (isPixelDbg) {
+                    Modifier.pixelPanelFrame(accentColor = AccentCyan, cornerRadiusDp = 4.dp, subtle = true)
+                } else {
+                    Modifier
+                }
+            ),
         title = {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -557,7 +584,7 @@ internal fun ApiDebugConsoleDialog(
                     }
                 }
                 IconButton(onClick = onDismiss, modifier = Modifier.size(28.dp)) {
-                    Icon(imageVector = Icons.Default.Close, contentDescription = "Đóng", tint = TextSecondaryDark)
+                    AituVectorIcon(kind = AituIconKind.CLOSE, tint = TextSecondaryDark, size = 16.dp)
                 }
             }
         },
@@ -627,7 +654,11 @@ internal fun ApiDebugConsoleDialog(
                             modifier = Modifier.weight(1f),
                             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
                             enabled = !isRunningPingTest,
-                            shape = RoundedCornerShape(8.dp),
+                            shape = aituThemeShape(
+                                !LocalAituColors.current.isCustomWallpaper &&
+                                    LocalAituColors.current.preset == AppThemePreset.PIXEL_NATURE,
+                                8.dp
+                            ),
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = PrimaryIndigo,
                                 contentColor = LocalAituColors.current.onPrimary
@@ -915,7 +946,6 @@ internal fun ApiDebugConsoleDialog(
                 Text("Đóng", color = AccentCyan, fontWeight = FontWeight.Bold)
             }
         },
-        containerColor = SurfaceDark,
-        shape = RoundedCornerShape(18.dp)
+        containerColor = SurfaceDark
     )
 }

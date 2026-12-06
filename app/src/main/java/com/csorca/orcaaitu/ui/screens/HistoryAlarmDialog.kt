@@ -18,12 +18,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Alarm
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.Edit
 import com.csorca.orcaaitu.service.ChatIntentManager
+import com.csorca.orcaaitu.ui.components.AituIconKind
+import com.csorca.orcaaitu.ui.components.AituVectorIcon
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
@@ -31,7 +28,6 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
@@ -58,6 +54,9 @@ import com.csorca.orcaaitu.ui.locale.AppLanguage
 import java.util.Calendar
 import java.util.Locale
 import com.csorca.orcaaitu.ui.theme.AccentAmber
+import com.csorca.orcaaitu.ui.theme.AppThemePreset
+import com.csorca.orcaaitu.ui.components.aituThemeShape
+import com.csorca.orcaaitu.ui.components.pixelPanelFrame
 import com.csorca.orcaaitu.ui.theme.AccentCyan
 import com.csorca.orcaaitu.ui.theme.AccentEmerald
 import com.csorca.orcaaitu.ui.theme.AccentRose
@@ -82,6 +81,8 @@ fun TaskAlarmConfigDialog(
     onPinChanged: () -> Unit = {}
 ) {
     val context = LocalContext.current
+    val palette = LocalAituColors.current
+    val isPixelNature = !palette.isCustomWallpaper && palette.preset == AppThemePreset.PIXEL_NATURE
     val prefs = remember { UserPreferences.getInstance(context) }
     val isEn = remember { prefs.getAppLanguage() == AppLanguage.ENGLISH }
     val cleanTitle = remember(task.title) {
@@ -141,13 +142,23 @@ fun TaskAlarmConfigDialog(
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = SurfaceDark,
+        shape = aituThemeShape(isPixelNature, 20.dp),
+        modifier = if (isPixelNature) {
+            Modifier.pixelPanelFrame(
+                accentColor = AccentCyan,
+                cornerRadiusDp = 4.dp,
+                subtle = false
+            )
+        } else {
+            Modifier
+        },
         title = {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(
-                    imageVector = Icons.Default.Edit,
-                    contentDescription = null,
+                AituVectorIcon(
+                    kind = AituIconKind.EDIT,
                     tint = AccentCyan,
-                    modifier = Modifier.size(22.dp)
+                    active = true,
+                    size = 20.dp
                 )
                 Spacer(modifier = Modifier.width(8.dp))
                 Column {
@@ -173,18 +184,21 @@ fun TaskAlarmConfigDialog(
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
+                val panelShape8 = aituThemeShape(isPixelNature, 8.dp)
+                val panelShape12 = aituThemeShape(isPixelNature, 12.dp)
+                val panelShape6 = aituThemeShape(isPixelNature, 6.dp)
                 // Section 1: Ghim nhiệm vụ lên đầu bảng
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .background(
                             if (isPinned) AccentAmber.copy(alpha = 0.15f) else SurfaceVariantDark.copy(alpha = 0.4f),
-                            RoundedCornerShape(8.dp)
+                            panelShape8
                         )
                         .border(
                             width = 1.dp,
                             color = if (isPinned) AccentAmber.copy(alpha = 0.5f) else CardBorder,
-                            shape = RoundedCornerShape(8.dp)
+                            shape = panelShape8
                         )
                         .clickable { isPinned = !isPinned }
                         .padding(horizontal = 8.dp, vertical = 6.dp),
@@ -197,12 +211,20 @@ fun TaskAlarmConfigDialog(
                     )
                     Spacer(modifier = Modifier.width(6.dp))
                     Column {
-                        Text(
-                            text = "📌 Ghim nhiệm vụ lên đầu",
-                            fontWeight = FontWeight.Bold,
-                            color = if (isPinned) AccentAmber else TextSecondaryDark,
-                            fontSize = 13.sp
-                        )
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                            AituVectorIcon(
+                                kind = AituIconKind.PIN,
+                                tint = if (isPinned) AccentAmber else TextSecondaryDark,
+                                active = isPinned,
+                                size = 13.dp
+                            )
+                            Text(
+                                text = "Ghim nhiệm vụ lên đầu",
+                                fontWeight = FontWeight.Bold,
+                                color = if (isPinned) AccentAmber else TextSecondaryDark,
+                                fontSize = 13.sp
+                            )
+                        }
                         Text(
                             text = if (isPinned) "Đang ghim cố định ở vị trí trên cùng" else "Giữ nhiệm vụ ở đầu bảng dù có tóm tắt mới",
                             color = TextMutedDark,
@@ -215,7 +237,8 @@ fun TaskAlarmConfigDialog(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(SurfaceVariantDark.copy(alpha = 0.4f), RoundedCornerShape(8.dp))
+                        .background(SurfaceVariantDark.copy(alpha = 0.4f), panelShape8)
+                        .border(1.dp, CardBorder.copy(alpha = 0.5f), panelShape8)
                         .clickable { isAlarmEnabled = !isAlarmEnabled }
                         .padding(horizontal = 8.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically
@@ -248,7 +271,8 @@ fun TaskAlarmConfigDialog(
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .background(SurfaceVariantDark, RoundedCornerShape(12.dp))
+                                .background(SurfaceVariantDark, panelShape12)
+                                .border(1.dp, CardBorder, panelShape12)
                                 .padding(vertical = 12.dp, horizontal = 12.dp),
                             contentAlignment = Alignment.Center
                         ) {
@@ -261,7 +285,7 @@ fun TaskAlarmConfigDialog(
                                 )
                                 Spacer(modifier = Modifier.height(2.dp))
                                 Text(
-                                    text = "📅 ${parsedDateTime?.dateLabel ?: "Hôm nay"} • ${if (task.deadline.isNotBlank()) task.deadline else "Gợi ý tự động"}",
+                                    text = "${parsedDateTime?.dateLabel ?: "Hôm nay"} • ${if (task.deadline.isNotBlank()) task.deadline else "Gợi ý tự động"}",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = if (parsedDateTime?.isFarFuture == true) AccentAmber else TextMutedDark,
                                     fontWeight = if (parsedDateTime?.isFarFuture == true) FontWeight.Bold else FontWeight.Normal
@@ -274,13 +298,13 @@ fun TaskAlarmConfigDialog(
                             Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .background(AccentAmber.copy(alpha = 0.14f), RoundedCornerShape(8.dp))
-                                    .border(1.dp, AccentAmber.copy(alpha = 0.5f), RoundedCornerShape(8.dp))
+                                    .background(AccentAmber.copy(alpha = 0.14f), panelShape8)
+                                    .border(1.dp, AccentAmber.copy(alpha = 0.5f), panelShape8)
                                     .padding(8.dp)
                             ) {
                                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                     Text(
-                                        text = "💡 Lịch hẹn tương lai (> 24 giờ):",
+                                        text = "Lịch hẹn tương lai (> 24 giờ):",
                                         color = AccentAmber,
                                         fontWeight = FontWeight.Bold,
                                         fontSize = 11.sp
@@ -294,13 +318,13 @@ fun TaskAlarmConfigDialog(
                                         onClick = {
                                             SystemAlarmHelper.addToGoogleCalendar(context, task.title, targetCalendar)
                                         },
-                                        shape = RoundedCornerShape(6.dp),
+                                        shape = panelShape6,
                                         contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
                                         modifier = Modifier.height(28.dp),
                                         colors = ButtonDefaults.outlinedButtonColors(contentColor = AccentCyan),
                                         border = BorderStroke(1.dp, AccentCyan.copy(alpha = 0.6f))
                                     ) {
-                                        Text("\uD83D\uDCC5 M\u1EDF th\u00EAm v\u00E0o L\u1ECBch Google / M\u00E1y", fontSize = 10.5.sp, color = AccentCyan)
+                                        Text("Mở thêm vào Lịch Google / Máy", fontSize = 10.5.sp, color = AccentCyan)
                                     }
                                 }
                             }
@@ -314,7 +338,7 @@ fun TaskAlarmConfigDialog(
                             listOf(-15, -5, 5, 15).forEach { delta ->
                                 OutlinedButton(
                                     onClick = { adjustMinutes(delta) },
-                                    shape = RoundedCornerShape(8.dp),
+                                    shape = panelShape8,
                                     contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
                                     modifier = Modifier.height(32.dp),
                                     colors = ButtonDefaults.outlinedButtonColors(contentColor = TextPrimaryDark),
@@ -350,11 +374,11 @@ fun TaskAlarmConfigDialog(
                                             .border(
                                                 width = if (isSelected) 1.5.dp else 1.dp,
                                                 color = if (isSelected) AccentCyan else CardBorder,
-                                                shape = RoundedCornerShape(8.dp)
+                                                shape = panelShape8
                                             )
                                             .background(
                                                 color = if (isSelected) PrimaryIndigo.copy(alpha = 0.25f) else SurfaceVariantDark.copy(alpha = 0.4f),
-                                                shape = RoundedCornerShape(8.dp)
+                                                shape = panelShape8
                                             )
                                             .clickable { cascadeMode = mode }
                                             .padding(vertical = 8.dp, horizontal = 4.dp),
@@ -404,11 +428,11 @@ fun TaskAlarmConfigDialog(
                                                     .border(
                                                         width = if (isSelected) 1.5.dp else 1.dp,
                                                         color = if (isSelected) AccentCyan else CardBorder,
-                                                        shape = RoundedCornerShape(8.dp)
+                                                        shape = panelShape8
                                                     )
                                                     .background(
                                                         color = if (isSelected) PrimaryIndigo.copy(alpha = 0.18f) else SurfaceVariantDark.copy(alpha = 0.4f),
-                                                        shape = RoundedCornerShape(8.dp)
+                                                        shape = panelShape8
                                                     )
                                                     .clickable { cascadeIntervalMinutes = interval }
                                                     .padding(vertical = 6.dp),
@@ -431,7 +455,8 @@ fun TaskAlarmConfigDialog(
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .background(SurfaceVariantDark.copy(alpha = 0.45f), RoundedCornerShape(8.dp))
+                                .background(SurfaceVariantDark.copy(alpha = 0.45f), panelShape8)
+                                .border(1.dp, CardBorder.copy(alpha = 0.5f), panelShape8)
                                 .padding(8.dp),
                             verticalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
@@ -446,9 +471,16 @@ fun TaskAlarmConfigDialog(
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                                 ) {
+                                    val bellCol = if (s.isPrimary) AccentRose else AccentCyan
+                                    AituVectorIcon(
+                                        kind = AituIconKind.ALARM_CLOCK,
+                                        tint = bellCol,
+                                        active = s.isPrimary,
+                                        size = 11.dp
+                                    )
                                     Text(
-                                        text = "🔔 ${s.formattedTime}",
-                                        color = if (s.isPrimary) AccentRose else AccentCyan,
+                                        text = s.formattedTime,
+                                        color = bellCol,
                                         fontWeight = FontWeight.Bold,
                                         fontSize = 11.sp
                                     )
@@ -473,10 +505,12 @@ fun TaskAlarmConfigDialog(
                                 },
                                 colors = ButtonDefaults.buttonColors(containerColor = AccentRose.copy(alpha = 0.15f)),
                                 border = androidx.compose.foundation.BorderStroke(1.dp, AccentRose.copy(alpha = 0.6f)),
-                                shape = RoundedCornerShape(8.dp),
+                                shape = panelShape8,
                                 modifier = Modifier.fillMaxWidth().height(36.dp)
                             ) {
-                                Text("🗑 Hủy bỏ chuông báo này ngay lập tức", color = AccentRose, fontWeight = FontWeight.Bold, fontSize = 11.sp)
+                                AituVectorIcon(kind = AituIconKind.TRASH, tint = AccentRose, size = 13.dp)
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("Hủy bỏ chuông báo này ngay lập tức", color = AccentRose, fontWeight = FontWeight.Bold, fontSize = 11.sp)
                             }
                         }
                     }
@@ -535,21 +569,21 @@ fun TaskAlarmConfigDialog(
                 },
                 colors = ButtonDefaults.buttonColors(
                     containerColor = PrimaryIndigo,
-                    contentColor = LocalAituColors.current.onPrimary
+                    contentColor = palette.onPrimary
                 ),
-                shape = RoundedCornerShape(8.dp)
+                shape = aituThemeShape(isPixelNature, 8.dp)
             ) {
-                Icon(
-                    imageVector = Icons.Default.Check,
-                    contentDescription = null,
-                    modifier = Modifier.size(16.dp),
-                    tint = LocalAituColors.current.onPrimary
+                AituVectorIcon(
+                    kind = AituIconKind.CHECK,
+                    tint = palette.onPrimary,
+                    active = true,
+                    size = 16.dp
                 )
                 Spacer(modifier = Modifier.width(6.dp))
                 Text(
                     text = "Lưu thiết lập",
                     fontWeight = FontWeight.Bold,
-                    color = LocalAituColors.current.onPrimary
+                    color = palette.onPrimary
                 )
             }
         },
@@ -566,10 +600,12 @@ fun TaskAlarmConfigDialog(
                             )
                             onDismiss()
                         },
-                        shape = RoundedCornerShape(8.dp),
+                        shape = aituThemeShape(isPixelNature, 8.dp),
                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
                     ) {
-                        Text(if (isEn) "🚀 Open chat" else "🚀 Mở đoạn chat", fontSize = 12.sp)
+                        AituVectorIcon(kind = AituIconKind.CHAT_BUBBLE, tint = AccentCyan, size = 12.dp)
+                        Spacer(modifier = Modifier.width(5.dp))
+                        Text(if (isEn) "Open chat" else "Mở đoạn chat", fontSize = 12.sp)
                     }
                 }
                 TextButton(onClick = onDismiss) {

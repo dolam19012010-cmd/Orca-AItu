@@ -454,15 +454,14 @@ class BubbleTaskBoardController(
                     context, theme, theme.cancelledPillBg, theme.cancelledPillStroke, cornerDp = 4, strokeDp = 1, subtle = true
                 )
                 if (theme.isPixelNature) {
-                    holder.checkCircle.layoutParams = LinearLayout.LayoutParams(px20, px20).apply {
-                        rightMargin = px8
-                    }
-                    holder.checkCircle.gravity = Gravity.CENTER
-                    holder.checkCircle.textSize = 11f
-                    holder.checkCircle.setPadding(0, 0, 0, 0)
-                    holder.checkCircle.background = BubblePixelStyleHelper.createThemedBackground(
-                        context, theme, Color.TRANSPARENT, theme.textSecondary, cornerDp = 3, strokeDp = 1, subtle = true
+                    holder.checkCircle.layoutParams = LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.WRAP_CONTENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT
                     )
+                    holder.checkCircle.gravity = Gravity.CENTER
+                    holder.checkCircle.textSize = 13f
+                    holder.checkCircle.setPadding(0, 0, px6, 0)
+                    holder.checkCircle.background = null
                 } else {
                     holder.checkCircle.layoutParams = LinearLayout.LayoutParams(
                         ViewGroup.LayoutParams.WRAP_CONTENT,
@@ -473,6 +472,10 @@ class BubbleTaskBoardController(
                     holder.checkCircle.setPadding(0, 0, px8, 0)
                     holder.checkCircle.background = null
                 }
+                (holder.badgeRow.layoutParams as? LinearLayout.LayoutParams)?.leftMargin =
+                    if (theme.isPixelNature) 0 else px20
+                (holder.actionRow.layoutParams as? LinearLayout.LayoutParams)?.leftMargin =
+                    if (theme.isPixelNature) 0 else px20
                 BubblePixelStyleHelper.applyBubbleTypography(holder.container, context, theme.isPixelNature)
             }
 
@@ -500,6 +503,16 @@ class BubbleTaskBoardController(
             }
             BubblePixelStyleHelper.setThemedFillAndStroke(holder.sourcePill.background, theme.sourcePillBg, px1, theme.sourcePillStroke)
             holder.cancelledPill.setTextColor(theme.rose)
+            holder.cancelledPill.text = if (theme.isPixelNature) "Đã hủy (Nhấn giữ khôi phục)" else "↺ Đã hủy (Nhấn giữ khôi phục)"
+            if (theme.isPixelNature) {
+                holder.cancelledPill.setCompoundDrawablesRelativeWithIntrinsicBounds(
+                    createPixelArtIconDrawable(context, AituIconKind.RESTORE, theme.rose, sizeDp = 11, active = true),
+                    null, null, null
+                )
+                holder.cancelledPill.compoundDrawablePadding = px4
+            } else {
+                holder.cancelledPill.setCompoundDrawablesRelativeWithIntrinsicBounds(null, null, null, null)
+            }
             BubblePixelStyleHelper.setThemedFillAndStroke(holder.cancelledPill.background, theme.cancelledPillBg, px1, theme.cancelledPillStroke)
         }
 
@@ -527,24 +540,18 @@ class BubbleTaskBoardController(
                 strokeColor
             )
             if (theme.isPixelNature) {
-                holder.checkCircle.text = when {
-                    isCompleted -> "✓"
-                    isCancelled -> "✕"
-                    else -> ""
+                if (isCompleted) {
+                    holder.checkCircle.visibility = View.VISIBLE
+                    holder.checkCircle.text = BubblePixelStyleHelper.makePixelIconLabel(
+                        context, AituIconKind.CHECK, theme.emerald, "", sizeDp = 15, active = true
+                    )
+                    holder.checkCircle.setTextColor(theme.emerald)
+                } else {
+                    holder.checkCircle.visibility = View.GONE
+                    holder.checkCircle.text = ""
                 }
-                val boxFill = when {
-                    isCompleted -> theme.emerald
-                    isCancelled -> theme.rose
-                    else -> Color.TRANSPARENT
-                }
-                val boxStroke = when {
-                    isCompleted -> theme.emerald
-                    isCancelled -> theme.rose
-                    else -> theme.textSecondary
-                }
-                BubblePixelStyleHelper.setThemedFillAndStroke(holder.checkCircle.background, boxFill, px1, boxStroke)
-                holder.checkCircle.setTextColor(Color.WHITE)
             } else {
+                holder.checkCircle.visibility = View.VISIBLE
                 holder.checkCircle.text = when {
                     isCompleted -> "✓"
                     isCancelled -> "✕"
@@ -946,14 +953,9 @@ class BubbleTaskBoardController(
             typeface = Typeface.DEFAULT_BOLD
             isClickable = true
             if (initialTheme.isPixelNature) {
-                textSize = 11f
+                textSize = 13f
                 gravity = Gravity.CENTER
-                layoutParams = LinearLayout.LayoutParams(px20, px20).apply {
-                    rightMargin = px8
-                }
-                background = BubblePixelStyleHelper.createThemedBackground(
-                    context, initialTheme, Color.TRANSPARENT, initialTheme.textSecondary, cornerDp = 3, strokeDp = 1, subtle = true
-                )
+                setPadding(0, 0, px6, 0)
             } else {
                 textSize = 15f
                 setPadding(0, 0, px8, 0)
@@ -975,7 +977,7 @@ class BubbleTaskBoardController(
         val badgeRow = FlowWrapLayout(context, hGapPx = px6, vGapPx = px4).apply {
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
                 topMargin = dpToPx(5)
-                leftMargin = px20
+                leftMargin = if (initialTheme.isPixelNature) 0 else px20
             }
         }
 
@@ -1047,12 +1049,12 @@ class BubbleTaskBoardController(
             gravity = Gravity.CENTER_VERTICAL
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
                 topMargin = px4
-                leftMargin = px20
+                leftMargin = if (initialTheme.isPixelNature) 0 else px20
             }
         }
 
         val cancelledPill = TextView(context).apply {
-            text = "↺ Đã hủy (Nhấn giữ khôi phục)"
+            text = if (initialTheme.isPixelNature) "Đã hủy (Nhấn giữ khôi phục)" else "↺ Đã hủy (Nhấn giữ khôi phục)"
             setTextColor(initialTheme.rose)
             textSize = 10f
             maxLines = 1
@@ -1061,6 +1063,13 @@ class BubbleTaskBoardController(
             background = BubblePixelStyleHelper.createThemedBackground(
                 context, initialTheme, initialTheme.cancelledPillBg, initialTheme.cancelledPillStroke, cornerDp = 4, strokeDp = 1, subtle = true
             )
+            if (initialTheme.isPixelNature) {
+                setCompoundDrawablesRelativeWithIntrinsicBounds(
+                    createPixelArtIconDrawable(context, AituIconKind.RESTORE, initialTheme.rose, sizeDp = 11, active = true),
+                    null, null, null
+                )
+                compoundDrawablePadding = px4
+            }
             setPadding(px7, px2, px7, px3)
             isClickable = true
             setOnClickListener {

@@ -172,17 +172,23 @@ internal object BubblePixelStyleHelper {
     ): Drawable {
         if (theme.isPixelNature) {
             val density = context.resources.displayMetrics.density
-            if (cornerDp >= 8 && strokeDp > 0) {
+            val effectiveCornerDp = when {
+                cornerDp >= 20 -> 14
+                cornerDp >= 10 -> 6
+                cornerDp > 0 -> 4
+                else -> 0
+            }
+            if (effectiveCornerDp >= 4 && strokeDp > 0) {
                 return PixelPanelRimDrawable(
                     fillColor = fillColor,
                     accentColor = strokeColor,
-                    cornerRadiusPx = dpToPx(context, cornerDp).toFloat(),
+                    cornerRadiusPx = dpToPx(context, effectiveCornerDp).toFloat(),
                     density = density,
                     subtle = subtle
                 )
             }
             val stepPx = computeStepPx(context)
-            val cornerSteps = if (cornerDp >= 12) 2 else 1
+            val cornerSteps = if (effectiveCornerDp >= 12) 2 else 1
             val strokePx = if (strokeDp > 0) dpToPx(context, strokeDp).coerceAtLeast(1).toFloat() else 0f
             return PixelPanelDrawable(
                 fillColor = fillColor,
@@ -199,6 +205,32 @@ internal object BubblePixelStyleHelper {
             if (strokeDp > 0) {
                 setStroke(dpToPx(context, strokeDp).coerceAtLeast(1), strokeColor)
             }
+        }
+    }
+
+    fun makePixelIconLabel(
+        context: Context,
+        kind: com.csorca.orcaaitu.ui.components.AituIconKind,
+        tintArgb: Int,
+        label: String = "",
+        sizeDp: Int = 12,
+        active: Boolean = true
+    ): CharSequence {
+        val drawable = com.csorca.orcaaitu.ui.components.createPixelArtIconDrawable(
+            context = context,
+            kind = kind,
+            tintArgb = tintArgb,
+            sizeDp = sizeDp,
+            active = active
+        )
+        val prefix = if (label.isEmpty()) "\uFFFC" else "\uFFFC "
+        return android.text.SpannableString(prefix + label).apply {
+            setSpan(
+                CenteredPixelDrawableSpan(drawable),
+                0,
+                1,
+                android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
+            )
         }
     }
 
@@ -355,7 +387,61 @@ internal class PixelPanelDrawable(
     override fun getOpacity(): Int = PixelFormat.TRANSLUCENT
 }
 
-private class PixelRectBatch {
+private class CenteredPixelDrawableSpan(
+    private val drawable: Drawable
+) : android.text.style.ReplacementSpan() {
+    private val cachedFm = Paint.FontMetricsInt()
+
+    override fun getSize(
+        paint: Paint,
+        text: CharSequence?,
+        start: Int,
+        end: Int,
+        fm: Paint.FontMetricsInt?
+    ): Int {
+        val dBounds = drawable.bounds
+        val dw = if (dBounds.width() > 0) dBounds.width() else drawable.intrinsicWidth.coerceAtLeast(1)
+        val dh = if (dBounds.height() > 0) dBounds.height() else drawable.intrinsicHeight.coerceAtLeast(1)
+        if (fm != null) {
+            paint.getFontMetricsInt(cachedFm)
+            val center = (cachedFm.ascent + cachedFm.descent) / 2
+            val half = dh / 2
+            val newTop = min(cachedFm.top, center - half)
+            val newBottom = max(cachedFm.bottom, center + half)
+            fm.ascent = min(cachedFm.ascent, center - half)
+            fm.descent = max(cachedFm.descent, center + half)
+            fm.top = newTop
+            fm.bottom = newBottom
+        }
+        return dw
+    }
+
+    override fun draw(
+        canvas: Canvas,
+        text: CharSequence?,
+        start: Int,
+        end: Int,
+        x: Float,
+        top: Int,
+        y: Int,
+        bottom: Int,
+        paint: Paint
+    ) {
+        val dBounds = drawable.bounds
+        val dw = if (dBounds.width() > 0) dBounds.width() else drawable.intrinsicWidth.coerceAtLeast(1)
+        val dh = if (dBounds.height() > 0) dBounds.height() else drawable.intrinsicHeight.coerceAtLeast(1)
+        paint.getFontMetricsInt(cachedFm)
+        val lineCenterY = y + (cachedFm.ascent + cachedFm.descent) * 0.5f
+        val transY = lineCenterY - dh * 0.5f
+        canvas.save()
+        canvas.translate(x, transY)
+        drawable.setBounds(0, 0, dw, dh)
+        drawable.draw(canvas)
+        canvas.restore()
+    }
+}
+
+internal class PixelRectBatch {
     private var coords = FloatArray(128)
     private var colors = IntArray(32)
     var count = 0

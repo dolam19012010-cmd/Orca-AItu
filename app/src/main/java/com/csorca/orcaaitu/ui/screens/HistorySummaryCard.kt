@@ -26,10 +26,6 @@ import androidx.compose.material3.SwipeToDismissBox
 import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import com.csorca.orcaaitu.domain.voice.VoiceBriefingManager
@@ -322,17 +318,20 @@ fun TwoPartSummaryCard(
                 }
                 val isMonochromeWhite = !palette.isCustomWallpaper &&
                     palette.preset == com.csorca.orcaaitu.ui.theme.AppThemePreset.SWISS_PAPER
+                val isPixelBadge = !palette.isCustomWallpaper &&
+                    palette.preset == com.csorca.orcaaitu.ui.theme.AppThemePreset.PIXEL_NATURE
+                val headerIconShape = com.csorca.orcaaitu.ui.components.aituThemeShape(isPixelBadge, 9.dp)
                 Box(
                     modifier = Modifier
                         .size(34.dp)
                         .background(
                             if (isMonochromeWhite) palette.glassSurfaceInner else palette.primary.copy(alpha = 0.14f),
-                            RoundedCornerShape(9.dp)
+                            headerIconShape
                         )
                         .border(
                             1.dp,
                             if (isMonochromeWhite) palette.glassBorderSubtle else palette.primary.copy(alpha = 0.25f),
-                            RoundedCornerShape(9.dp)
+                            headerIconShape
                         ),
                     contentAlignment = Alignment.Center
                 ) {
@@ -456,17 +455,23 @@ fun TwoPartSummaryCard(
             ) {
                 Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (isThisCardSpeaking) {
+                        val isPixelSpk = !palette.isCustomWallpaper &&
+                            palette.preset == com.csorca.orcaaitu.ui.theme.AppThemePreset.PIXEL_NATURE
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             modifier = Modifier
-                                .background(palette.accent.copy(alpha = 0.16f), RoundedCornerShape(10.dp))
+                                .background(
+                                    palette.accent.copy(alpha = 0.16f),
+                                    com.csorca.orcaaitu.ui.components.aituThemeShape(isPixelSpk, 10.dp)
+                                )
                                 .padding(horizontal = 8.dp, vertical = 3.dp)
                         ) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Filled.VolumeUp,
-                                contentDescription = "Đang đọc",
+                            AituVectorIcon(
+                                kind = AituIconKind.VOLUME_UP,
                                 tint = palette.accent,
-                                modifier = Modifier.size(13.dp)
+                                active = true,
+                                secondaryFill = palette.accent.copy(alpha = 0.2f),
+                                size = 13.dp
                             )
                             Spacer(modifier = Modifier.width(4.dp))
                             Text(
@@ -1000,9 +1005,9 @@ private fun SwipeableTaskItemRow(
                 SwipeToDismissBoxValue.EndToStart -> Alignment.CenterEnd
                 else -> Alignment.Center
             }
-            val icon = when (direction) {
-                SwipeToDismissBoxValue.StartToEnd -> Icons.Default.CheckCircle
-                SwipeToDismissBoxValue.EndToStart -> Icons.Default.Delete
+            val iconKind = when (direction) {
+                SwipeToDismissBoxValue.StartToEnd -> AituIconKind.CHECK
+                SwipeToDismissBoxValue.EndToStart -> AituIconKind.TRASH
                 else -> null
             }
             val text = when (direction) {
@@ -1011,17 +1016,19 @@ private fun SwipeableTaskItemRow(
                 else -> ""
             }
             val contentTint = if (isArmed) Color.White else palette.textMuted
+            val isPixelTask = !palette.isCustomWallpaper &&
+                palette.preset == com.csorca.orcaaitu.ui.theme.AppThemePreset.PIXEL_NATURE
 
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(color, RoundedCornerShape(10.dp))
+                    .background(color, com.csorca.orcaaitu.ui.components.aituThemeShape(isPixelTask, 10.dp))
                     .padding(horizontal = 16.dp),
                 contentAlignment = alignment
             ) {
-                if (icon != null) {
+                if (iconKind != null) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(icon, contentDescription = null, tint = contentTint, modifier = Modifier.size(16.dp))
+                        AituVectorIcon(kind = iconKind, tint = contentTint, active = true, size = 16.dp)
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(text, color = contentTint, fontWeight = FontWeight.Bold, fontSize = 12.sp)
                     }
@@ -1106,12 +1113,20 @@ private fun SwipeableTaskItemRow(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically
             ) {
+                val pillShape4 = com.csorca.orcaaitu.ui.components.aituThemeShape(
+                    !palette.isCustomWallpaper && palette.preset == com.csorca.orcaaitu.ui.theme.AppThemePreset.PIXEL_NATURE,
+                    4.dp
+                )
+                val pillShape6 = com.csorca.orcaaitu.ui.components.aituThemeShape(
+                    !palette.isCustomWallpaper && palette.preset == com.csorca.orcaaitu.ui.theme.AppThemePreset.PIXEL_NATURE,
+                    6.dp
+                )
                 if (isCompleted) {
-                    Icon(
-                        imageVector = Icons.Default.CheckCircle,
-                        contentDescription = "Đã xong",
+                    AituVectorIcon(
+                        kind = AituIconKind.CHECK,
                         tint = palette.emerald,
-                        modifier = Modifier.size(15.dp)
+                        active = true,
+                        size = 15.dp
                     )
                     Spacer(modifier = Modifier.width(6.dp))
                 }
@@ -1126,7 +1141,7 @@ private fun SwipeableTaskItemRow(
                 if (isCancelled) {
                     Box(
                         modifier = Modifier
-                            .background(palette.rose.copy(alpha = 0.15f), RoundedCornerShape(4.dp))
+                            .background(palette.rose.copy(alpha = 0.15f), pillShape4)
                             .padding(horizontal = 6.dp, vertical = 2.dp)
                     ) {
                         Text(if (isEn) "Cancelled" else "Đã hủy", color = palette.rose, fontSize = 10.sp, fontWeight = FontWeight.Bold)
@@ -1139,11 +1154,15 @@ private fun SwipeableTaskItemRow(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
+                val badgeShape6 = com.csorca.orcaaitu.ui.components.aituThemeShape(
+                    !palette.isCustomWallpaper && palette.preset == com.csorca.orcaaitu.ui.theme.AppThemePreset.PIXEL_NATURE,
+                    6.dp
+                )
                 if (isPinned && !isCompleted && !isCancelled) {
                     Box(
                         modifier = Modifier
-                            .background(palette.amber.copy(alpha = 0.16f), RoundedCornerShape(6.dp))
-                            .border(1.dp, palette.amber.copy(alpha = 0.4f), RoundedCornerShape(6.dp))
+                            .background(palette.amber.copy(alpha = 0.16f), badgeShape6)
+                            .border(1.dp, palette.amber.copy(alpha = 0.4f), badgeShape6)
                             .padding(horizontal = 7.dp, vertical = 3.dp)
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1168,7 +1187,7 @@ private fun SwipeableTaskItemRow(
                 if (task.deadline.isNotBlank()) {
                     Box(
                         modifier = Modifier
-                            .background(badgeColor.copy(alpha = 0.15f), RoundedCornerShape(6.dp))
+                            .background(badgeColor.copy(alpha = 0.15f), badgeShape6)
                             .padding(horizontal = 7.dp, vertical = 3.dp)
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1194,7 +1213,7 @@ private fun SwipeableTaskItemRow(
                 if (task.source.isNotBlank()) {
                     Box(
                         modifier = Modifier
-                            .background(palette.surfaceVariant.copy(alpha = 0.6f), RoundedCornerShape(6.dp))
+                            .background(palette.surfaceVariant.copy(alpha = 0.6f), badgeShape6)
                             .then(
                                 if (!isSelectionMode) {
                                     Modifier.clickable {
@@ -1235,8 +1254,8 @@ private fun SwipeableTaskItemRow(
 
                     Box(
                         modifier = Modifier
-                            .background(pillBg, RoundedCornerShape(6.dp))
-                            .border(1.dp, pillBorder, RoundedCornerShape(6.dp))
+                            .background(pillBg, badgeShape6)
+                            .border(1.dp, pillBorder, badgeShape6)
                             .then(
                                 if (!isSelectionMode) {
                                     Modifier.clickable { onQuickAlarmToggle() }

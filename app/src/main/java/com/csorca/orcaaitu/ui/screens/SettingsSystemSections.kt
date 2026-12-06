@@ -32,15 +32,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.BatteryChargingFull
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Info
-import androidx.compose.material.icons.filled.Notifications
 import com.csorca.orcaaitu.ui.locale.LocalAppStrings
-import androidx.compose.material.icons.filled.Schedule
-import androidx.compose.material.icons.filled.Security
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
@@ -390,17 +382,18 @@ internal fun RecommendedPermissionsBanner(
                     modifier = Modifier.weight(1f),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
+                    val sysPalette = LocalAituColors.current
+                    val isPixelSys = !sysPalette.isCustomWallpaper && sysPalette.preset == AppThemePreset.PIXEL_NATURE
                     Box(
                         modifier = Modifier
                             .size(28.dp)
-                            .background(PrimaryIndigo.copy(alpha = 0.2f), CircleShape),
+                            .background(PrimaryIndigo.copy(alpha = 0.2f), if (isPixelSys) RoundedCornerShape(4.dp) else CircleShape),
                         contentAlignment = Alignment.Center
                     ) {
-                        Icon(
-                            imageVector = Icons.Default.Info,
-                            contentDescription = null,
+                        AituVectorIcon(
+                            kind = AituIconKind.INFO,
                             tint = AccentCyan,
-                            modifier = Modifier.size(16.dp)
+                            size = 16.dp
                         )
                     }
                     Spacer(modifier = Modifier.width(8.dp))
@@ -416,11 +409,10 @@ internal fun RecommendedPermissionsBanner(
                     onClick = onDismiss,
                     modifier = Modifier.size(24.dp)
                 ) {
-                    Icon(
-                        imageVector = Icons.Default.Close,
-                        contentDescription = "Ẩn đề xuất",
+                    AituVectorIcon(
+                        kind = AituIconKind.CLOSE,
                         tint = TextMutedDark,
-                        modifier = Modifier.size(16.dp)
+                        size = 15.dp
                     )
                 }
             }
@@ -434,7 +426,7 @@ internal fun RecommendedPermissionsBanner(
             // Permissions list
             if (!isNotificationAccessGranted) {
                 PermissionActionRow(
-                    icon = Icons.Default.Notifications,
+                    icon = AituIconKind.NOTIFICATIONS,
                     iconTint = AccentCyan,
                     title = "Quyền đọc thông báo",
                     desc = "Cho phép thu thập tin Zalo, Telegram, Messenger",
@@ -458,7 +450,7 @@ internal fun RecommendedPermissionsBanner(
 
             if (!isBatteryOptIgnored) {
                 PermissionActionRow(
-                    icon = Icons.Default.BatteryChargingFull,
+                    icon = AituIconKind.BATTERY,
                     iconTint = AccentEmerald,
                     title = "Tắt tối ưu hóa pin",
                     desc = "Giữ AI chạy đúng giờ hẹn, không bị hệ thống tắt",
@@ -476,7 +468,7 @@ internal fun RecommendedPermissionsBanner(
 
             if (!isOverlayGranted) {
                 PermissionActionRow(
-                    icon = Icons.Default.Security,
+                    icon = AituIconKind.SECURITY,
                     iconTint = PrimaryIndigo,
                     title = "Quyền bong bóng chat nổi",
                     desc = "Hiển thị bong bóng tóm tắt trên màn hình",
@@ -494,7 +486,7 @@ internal fun RecommendedPermissionsBanner(
 
             if (!isExactAlarmGranted && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                 PermissionActionRow(
-                    icon = Icons.Default.Schedule,
+                    icon = AituIconKind.ALARM_CLOCK,
                     iconTint = AccentRose,
                     title = strings.permExactAlarmTitle,
                     desc = strings.permExactAlarmDesc,
@@ -533,17 +525,19 @@ internal fun RecommendedPermissionsBanner(
 
 @Composable
 private fun PermissionActionRow(
-    icon: ImageVector,
+    icon: AituIconKind,
     iconTint: Color,
     title: String,
     desc: String,
     buttonText: String,
     onGrantClick: () -> Unit
 ) {
+    val palette = LocalAituColors.current
+    val isPixelNature = !palette.isCustomWallpaper && palette.preset == AppThemePreset.PIXEL_NATURE
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .background(SurfaceVariantDark.copy(alpha = 0.4f), RoundedCornerShape(10.dp))
+            .background(SurfaceVariantDark.copy(alpha = 0.4f), aituThemeShape(isPixelNature, 10.dp))
             .padding(10.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
@@ -555,14 +549,14 @@ private fun PermissionActionRow(
             Box(
                 modifier = Modifier
                     .size(32.dp)
-                    .background(iconTint.copy(alpha = 0.15f), RoundedCornerShape(8.dp)),
+                    .background(iconTint.copy(alpha = 0.15f), aituThemeShape(isPixelNature, 8.dp)),
                 contentAlignment = Alignment.Center
             ) {
-                Icon(
-                    imageVector = icon,
-                    contentDescription = null,
+                AituVectorIcon(
+                    kind = icon,
                     tint = iconTint,
-                    modifier = Modifier.size(18.dp)
+                    active = true,
+                    size = 18.dp
                 )
             }
             Spacer(modifier = Modifier.width(10.dp))
@@ -586,7 +580,7 @@ private fun PermissionActionRow(
 
         Button(
             onClick = onGrantClick,
-            shape = RoundedCornerShape(8.dp),
+            shape = aituThemeShape(isPixelNature, 8.dp),
             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
             colors = ButtonDefaults.buttonColors(
                 containerColor = PrimaryIndigo,

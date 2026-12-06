@@ -72,7 +72,14 @@ enum class AituIconKind {
     LOCK_OPEN,
     DELETE_SWEEP,
     DELETE_FOREVER,
-    DOCUMENT
+    DOCUMENT,
+    EDIT,
+    ARROW_UP,
+    ARROW_DOWN,
+    BATTERY,
+    VOLUME_UP,
+    VISIBILITY_OFF,
+    SWIPE
 }
 
 private val Gear6Path: Path by lazy {
@@ -607,6 +614,80 @@ private fun DrawScope.drawGlyph(
             drawLine(tint, Offset(8.5f, 9f), Offset(15.5f, 9f), strokeWidth = stroke.width, cap = stroke.cap)
             drawLine(tint, Offset(8.5f, 12.5f), Offset(15.5f, 12.5f), strokeWidth = stroke.width, cap = stroke.cap)
             drawLine(tint, Offset(8.5f, 16f), Offset(13f, 16f), strokeWidth = stroke.width, cap = stroke.cap)
+        }
+
+        AituIconKind.EDIT -> {
+            path.moveTo(15.5f, 5.2f)
+            path.lineTo(18.8f, 8.5f)
+            path.lineTo(9.2f, 18.1f)
+            path.lineTo(5.2f, 18.8f)
+            path.lineTo(5.9f, 14.8f)
+            path.close()
+            if (active) drawPath(path, color = softFill)
+            drawPath(path, color = tint, style = stroke)
+        }
+
+        AituIconKind.ARROW_UP -> {
+            drawLine(tint, Offset(12f, 18f), Offset(12f, 6f), strokeWidth = stroke.width, cap = stroke.cap)
+            path.moveTo(7.2f, 10.8f)
+            path.lineTo(12f, 6f)
+            path.lineTo(16.8f, 10.8f)
+            drawPath(path, color = tint, style = stroke)
+        }
+
+        AituIconKind.ARROW_DOWN -> {
+            drawLine(tint, Offset(12f, 6f), Offset(12f, 18f), strokeWidth = stroke.width, cap = stroke.cap)
+            path.moveTo(7.2f, 13.2f)
+            path.lineTo(12f, 18f)
+            path.lineTo(16.8f, 13.2f)
+            drawPath(path, color = tint, style = stroke)
+        }
+
+        AituIconKind.BATTERY -> {
+            drawRoundRect(color = tint, topLeft = Offset(7f, 5.5f), size = Size(10f, 14.5f), cornerRadius = CornerRadius(2f, 2f), style = stroke)
+            drawLine(tint, Offset(10f, 4f), Offset(14f, 4f), strokeWidth = stroke.width, cap = stroke.cap)
+            if (active) {
+                drawRect(color = softFill, topLeft = Offset(8.5f, 12.5f), size = Size(7f, 6f))
+            }
+            path.moveTo(12.8f, 8.2f)
+            path.lineTo(10.5f, 12.2f)
+            path.lineTo(13.5f, 12.2f)
+            path.lineTo(11.2f, 16.5f)
+            drawPath(path, color = tint, style = stroke)
+        }
+
+        AituIconKind.VOLUME_UP -> {
+            path.moveTo(5f, 10f)
+            path.lineTo(8.5f, 10f)
+            path.lineTo(12.5f, 6.5f)
+            path.lineTo(12.5f, 17.5f)
+            path.lineTo(8.5f, 14f)
+            path.lineTo(5f, 14f)
+            path.close()
+            if (active) drawPath(path, color = softFill)
+            drawPath(path, color = tint, style = stroke)
+            drawArc(color = tint, startAngle = -45f, sweepAngle = 90f, useCenter = false, topLeft = Offset(14f, 9f), size = Size(3f, 6f), style = stroke)
+            drawArc(color = tint, startAngle = -55f, sweepAngle = 110f, useCenter = false, topLeft = Offset(14.5f, 6.5f), size = Size(5f, 11f), style = stroke)
+        }
+
+        AituIconKind.VISIBILITY_OFF -> {
+            drawOval(color = tint, topLeft = Offset(3.5f, 7.5f), size = Size(17f, 9f), style = stroke)
+            drawCircle(color = tint, radius = 2.4f, center = Offset(12f, 12f), style = stroke)
+            drawLine(tint, Offset(5f, 18.5f), Offset(19f, 5.5f), strokeWidth = stroke.width, cap = stroke.cap)
+        }
+
+        AituIconKind.SWIPE -> {
+            drawLine(tint, Offset(5.5f, 9.5f), Offset(18.5f, 9.5f), strokeWidth = stroke.width, cap = stroke.cap)
+            path.moveTo(8.5f, 6.5f)
+            path.lineTo(5.5f, 9.5f)
+            path.lineTo(8.5f, 12.5f)
+            drawPath(path, color = tint, style = stroke)
+            path.reset()
+            path.moveTo(15.5f, 6.5f)
+            path.lineTo(18.5f, 9.5f)
+            path.lineTo(15.5f, 12.5f)
+            drawPath(path, color = tint, style = stroke)
+            drawRoundRect(color = tint, topLeft = Offset(7f, 14.5f), size = Size(10f, 5f), cornerRadius = CornerRadius(2f, 2f), style = stroke)
         }
     }
 }

@@ -20,21 +20,12 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.ArrowDownward
-import androidx.compose.material.icons.filled.ArrowUpward
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -63,6 +54,7 @@ import com.csorca.orcaaitu.data.remote.ApiKeyConfig
 import com.csorca.orcaaitu.ui.theme.AccentCyan
 import com.csorca.orcaaitu.ui.theme.AccentEmerald
 import com.csorca.orcaaitu.ui.theme.AccentRose
+import com.csorca.orcaaitu.ui.theme.AppThemePreset
 import com.csorca.orcaaitu.ui.theme.CardBorder
 import com.csorca.orcaaitu.ui.theme.GlassBorderSubtle
 import com.csorca.orcaaitu.ui.theme.GlassSurfaceDark
@@ -74,6 +66,8 @@ import com.csorca.orcaaitu.ui.theme.SurfaceVariantDark
 import com.csorca.orcaaitu.ui.theme.TextMutedDark
 import com.csorca.orcaaitu.ui.theme.TextPrimaryDark
 import com.csorca.orcaaitu.ui.theme.TextSecondaryDark
+import com.csorca.orcaaitu.ui.components.aituThemeShape
+import com.csorca.orcaaitu.ui.components.pixelPanelFrame
 
 @Composable
 fun MultiSessionManagementSection(
@@ -83,6 +77,8 @@ fun MultiSessionManagementSection(
     onSaveSession: (SummarySessionConfig) -> Unit,
     onDeleteSession: (String) -> Unit
 ) {
+    val palette = LocalAituColors.current
+    val isPixelNature = !palette.isCustomWallpaper && palette.preset == AppThemePreset.PIXEL_NATURE
     var editingSession by remember { mutableStateOf<SummarySessionConfig?>(null) }
     var showCreateDialog by remember { mutableStateOf(false) }
 
@@ -92,9 +88,17 @@ fun MultiSessionManagementSection(
     ) {
         // Guidance Note
         Card(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .then(
+                    if (isPixelNature) {
+                        Modifier.pixelPanelFrame(accentColor = AccentCyan, cornerRadiusDp = 4.dp, subtle = true)
+                    } else {
+                        Modifier
+                    }
+                ),
             colors = CardDefaults.cardColors(containerColor = GlassSurfaceInner),
-            shape = RoundedCornerShape(12.dp)
+            shape = aituThemeShape(isPixelNature, 12.dp)
         ) {
             Column(modifier = Modifier.padding(12.dp)) {
                 Text(
@@ -116,13 +120,25 @@ fun MultiSessionManagementSection(
         // Sessions List
         sessions.forEach { session ->
             Card(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .then(
+                        if (isPixelNature) {
+                            Modifier.pixelPanelFrame(
+                                accentColor = if (session.isMain) AccentCyan else GlassBorderSubtle,
+                                cornerRadiusDp = 4.dp,
+                                subtle = !session.isMain
+                            )
+                        } else {
+                            Modifier
+                        }
+                    ),
                 colors = CardDefaults.cardColors(containerColor = GlassSurfaceDark),
-                border = BorderStroke(
+                border = if (isPixelNature) null else BorderStroke(
                     1.dp,
                     if (session.isMain) AccentCyan.copy(alpha = 0.6f) else GlassBorderSubtle
                 ),
-                shape = RoundedCornerShape(12.dp)
+                shape = aituThemeShape(isPixelNature, 12.dp)
             ) {
                 Row(
                     modifier = Modifier
@@ -145,7 +161,7 @@ fun MultiSessionManagementSection(
                                 Spacer(modifier = Modifier.width(6.dp))
                                 Surface(
                                     color = PrimaryIndigo.copy(alpha = 0.16f),
-                                    shape = RoundedCornerShape(6.dp),
+                                    shape = aituThemeShape(isPixelNature, 6.dp),
                                     border = BorderStroke(0.8.dp, PrimaryIndigo.copy(alpha = 0.55f))
                                 ) {
                                     Text(
@@ -188,21 +204,19 @@ fun MultiSessionManagementSection(
 
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         IconButton(onClick = { editingSession = session }) {
-                            Icon(
-                                imageVector = Icons.Default.Edit,
-                                contentDescription = "S\u1EEDa phi\u00EAn",
+                            AituVectorIcon(
+                                kind = AituIconKind.EDIT,
                                 tint = AccentCyan,
-                                modifier = Modifier.size(20.dp)
+                                size = 19.dp
                             )
                         }
 
                         if (!session.isMain) {
                             IconButton(onClick = { onDeleteSession(session.id) }) {
-                                Icon(
-                                    imageVector = Icons.Default.Delete,
-                                    contentDescription = "X\u00F3a phi\u00EAn",
+                                AituVectorIcon(
+                                    kind = AituIconKind.TRASH,
                                     tint = AccentRose,
-                                    modifier = Modifier.size(20.dp)
+                                    size = 19.dp
                                 )
                             }
                         }
@@ -215,11 +229,11 @@ fun MultiSessionManagementSection(
         OutlinedButton(
             onClick = { showCreateDialog = true },
             modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(10.dp),
+            shape = aituThemeShape(isPixelNature, 10.dp),
             colors = ButtonDefaults.outlinedButtonColors(contentColor = AccentCyan),
             border = BorderStroke(1.dp, AccentCyan.copy(alpha = 0.6f))
         ) {
-            Icon(imageVector = Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+            AituVectorIcon(kind = AituIconKind.PLUS, tint = AccentCyan, active = true, size = 16.dp)
             Spacer(modifier = Modifier.width(6.dp))
             Text(text = "T\u1EA1o Phi\u00EAn M\u1EDBi", fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
         }
@@ -278,10 +292,18 @@ fun SessionConfigDialog(
     var autoCompleteOverdue by remember { mutableStateOf(session.autoCompleteOverdue) }
 
     val availableEmojis = listOf("\u26A1", "\uD83D\uDCBC", "\uD83D\uDE80", "\uD83D\uDC65", "\uD83C\uDFE0", "\uD83C\uDFAF", "\uD83D\uDCCC", "\uD83D\uDD25", "\uD83D\uDCAC", "\u2B50")
+    val dialogPalette = LocalAituColors.current
+    val isPixelDialog = !dialogPalette.isCustomWallpaper && dialogPalette.preset == AppThemePreset.PIXEL_NATURE
 
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = SurfaceDark,
+        shape = aituThemeShape(isPixelDialog, 20.dp),
+        modifier = if (isPixelDialog) {
+            Modifier.pixelPanelFrame(accentColor = AccentCyan, cornerRadiusDp = 4.dp, subtle = true)
+        } else {
+            Modifier
+        },
         title = {
             Text(
                 text = if (isNew) "T\u1EA1o Phi\u00EAn M\u1EDBi" else "C\u1EA5u H\u00ECnh: ${session.name}",
@@ -314,7 +336,7 @@ fun SessionConfigDialog(
                         val isSelectedEmoji = selectedEmoji == emoji
                         Surface(
                             onClick = { selectedEmoji = emoji },
-                            shape = CircleShape,
+                            shape = if (isPixelDialog) RoundedCornerShape(4.dp) else CircleShape,
                             color = if (isSelectedEmoji) PrimaryIndigo else GlassSurfaceDark,
                             border = BorderStroke(
                                 1.dp,
@@ -376,7 +398,7 @@ fun SessionConfigDialog(
                                         whitelist.add(sender)
                                     }
                                 },
-                                shape = RoundedCornerShape(12.dp),
+                                shape = aituThemeShape(isPixelDialog, 12.dp),
                                 color = if (isAdded) AccentEmerald.copy(alpha = 0.2f) else GlassSurfaceDark,
                                 border = BorderStroke(
                                     1.dp,
@@ -389,11 +411,11 @@ fun SessionConfigDialog(
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     if (isAdded) {
-                                        Icon(
-                                            imageVector = Icons.Default.Check,
-                                            contentDescription = null,
+                                        AituVectorIcon(
+                                            kind = AituIconKind.CHECK,
                                             tint = AccentEmerald,
-                                            modifier = Modifier.size(12.dp)
+                                            active = true,
+                                            size = 12.dp
                                         )
                                         Spacer(modifier = Modifier.width(4.dp))
                                     }
@@ -437,7 +459,7 @@ fun SessionConfigDialog(
                             containerColor = PrimaryIndigo,
                             contentColor = LocalAituColors.current.onPrimary
                         ),
-                        shape = RoundedCornerShape(8.dp)
+                        shape = aituThemeShape(isPixelDialog, 8.dp)
                     ) {
                         Text("Th\u00EAm", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = LocalAituColors.current.onPrimary)
                     }
@@ -451,7 +473,7 @@ fun SessionConfigDialog(
                     ) {
                         whitelist.forEach { item ->
                             Surface(
-                                shape = RoundedCornerShape(12.dp),
+                                shape = aituThemeShape(isPixelDialog, 12.dp),
                                 color = PrimaryIndigo.copy(alpha = 0.16f),
                                 border = BorderStroke(1.dp, PrimaryIndigo.copy(alpha = 0.6f))
                             ) {
@@ -461,13 +483,11 @@ fun SessionConfigDialog(
                                 ) {
                                     Text(text = item, color = TextPrimaryDark, fontSize = 11.sp)
                                     Spacer(modifier = Modifier.width(4.dp))
-                                    Icon(
-                                        imageVector = Icons.Default.Close,
-                                        contentDescription = "X\u00F3a",
+                                    AituVectorIcon(
+                                        kind = AituIconKind.CLOSE,
                                         tint = AccentRose,
-                                        modifier = Modifier
-                                            .size(14.dp)
-                                            .clickable { whitelist.remove(item) }
+                                        size = 13.dp,
+                                        modifier = Modifier.clickable { whitelist.remove(item) }
                                     )
                                 }
                             }
@@ -565,11 +585,10 @@ fun SessionConfigDialog(
                                             enabled = priorityIndex > 0,
                                             modifier = Modifier.size(28.dp)
                                         ) {
-                                            Icon(
-                                                imageVector = Icons.Default.ArrowUpward,
-                                                contentDescription = "T\u0103ng \u01B0u ti\u00EAn",
+                                            AituVectorIcon(
+                                                kind = AituIconKind.ARROW_UP,
                                                 tint = if (priorityIndex > 0) AccentCyan else Color.Gray,
-                                                modifier = Modifier.size(16.dp)
+                                                size = 15.dp
                                             )
                                         }
 
@@ -584,11 +603,10 @@ fun SessionConfigDialog(
                                             enabled = priorityIndex < prioritizedKeyIds.size - 1,
                                             modifier = Modifier.size(28.dp)
                                         ) {
-                                            Icon(
-                                                imageVector = Icons.Default.ArrowDownward,
-                                                contentDescription = "Gi\u1EA3m \u01B0u ti\u00EAn",
+                                            AituVectorIcon(
+                                                kind = AituIconKind.ARROW_DOWN,
                                                 tint = if (priorityIndex < prioritizedKeyIds.size - 1) AccentCyan else Color.Gray,
-                                                modifier = Modifier.size(16.dp)
+                                                size = 15.dp
                                             )
                                         }
 
@@ -596,11 +614,10 @@ fun SessionConfigDialog(
                                             onClick = { prioritizedKeyIds.remove(keyConfig.id) },
                                             modifier = Modifier.size(28.dp)
                                         ) {
-                                            Icon(
-                                                imageVector = Icons.Default.Close,
-                                                contentDescription = "B\u1ECF \u01B0u ti\u00EAn",
+                                            AituVectorIcon(
+                                                kind = AituIconKind.CLOSE,
                                                 tint = AccentRose,
-                                                modifier = Modifier.size(16.dp)
+                                                size = 15.dp
                                             )
                                         }
                                     } else {
@@ -731,7 +748,7 @@ fun SessionConfigDialog(
                     containerColor = PrimaryIndigo,
                     contentColor = LocalAituColors.current.onPrimary
                 ),
-                shape = RoundedCornerShape(8.dp)
+                shape = aituThemeShape(isPixelDialog, 8.dp)
             ) {
                 Text("L\u01B0u Phi\u00EAn", fontWeight = FontWeight.Bold, color = LocalAituColors.current.onPrimary)
             }

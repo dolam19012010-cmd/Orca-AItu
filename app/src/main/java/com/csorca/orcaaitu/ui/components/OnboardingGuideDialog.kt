@@ -26,22 +26,11 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Alarm
-import androidx.compose.material.icons.filled.ChatBubbleOutline
-import androidx.compose.material.icons.filled.KeyboardArrowDown
-import androidx.compose.material.icons.filled.Key
-import androidx.compose.material.icons.filled.Public
-import androidx.compose.material.icons.filled.Security
-import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.filled.Swipe
-import androidx.compose.material.icons.filled.Wallpaper
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
@@ -54,7 +43,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -64,6 +52,7 @@ import com.csorca.orcaaitu.R
 import com.csorca.orcaaitu.ui.theme.AccentCyan
 import com.csorca.orcaaitu.ui.theme.AccentEmerald
 import com.csorca.orcaaitu.ui.theme.AccentRose
+import com.csorca.orcaaitu.ui.theme.AppThemePreset
 import com.csorca.orcaaitu.ui.theme.CardBorder
 import com.csorca.orcaaitu.ui.theme.GlassBorderSubtle
 import com.csorca.orcaaitu.ui.theme.LocalAituColors
@@ -73,6 +62,8 @@ import com.csorca.orcaaitu.ui.theme.SurfaceVariantDark
 import com.csorca.orcaaitu.ui.theme.TextMutedDark
 import com.csorca.orcaaitu.ui.theme.TextPrimaryDark
 import com.csorca.orcaaitu.ui.theme.TextSecondaryDark
+import com.csorca.orcaaitu.ui.components.aituThemeShape
+import com.csorca.orcaaitu.ui.components.pixelPanelFrame
 
 /**
  * Detailed, categorized User Guide formatted like Android System Settings (Menu Item + Icon + Expandable Accordion).
@@ -84,24 +75,37 @@ fun OnboardingGuideDialog(
     onOpenApiKeySettings: (() -> Unit)? = null,
     onDismiss: (dontShowAgain: Boolean) -> Unit
 ) {
+    val palette = LocalAituColors.current
+    val isPixelNature = !palette.isCustomWallpaper && palette.preset == AppThemePreset.PIXEL_NATURE
     var dontShowAgain by remember { mutableStateOf(initialDontShowAgain) }
     // Keeps track of the currently expanded section index (null = all collapsed)
     var expandedSectionIndex by remember { mutableStateOf<Int?>(0) } // Default expand API Guide
 
     AlertDialog(
         onDismissRequest = { onDismiss(dontShowAgain) },
-        shape = RoundedCornerShape(20.dp),
+        shape = aituThemeShape(isPixelNature, 20.dp),
         containerColor = SurfaceDark,
         modifier = Modifier
             .fillMaxWidth()
-            .border(1.dp, CardBorder, RoundedCornerShape(20.dp)),
+            .then(
+                if (isPixelNature) {
+                    Modifier.pixelPanelFrame(
+                        accentColor = palette.primary,
+                        cornerRadiusDp = 4.dp,
+                        subtle = false
+                    )
+                } else {
+                    Modifier.border(1.dp, CardBorder, RoundedCornerShape(20.dp))
+                }
+            ),
         title = {
             Row(verticalAlignment = Alignment.CenterVertically) {
+                val logoShape = if (isPixelNature) RoundedCornerShape(4.dp) else CircleShape
                 Box(
                     modifier = Modifier
                         .size(36.dp)
-                        .background(Color(0xFF181A20), CircleShape)
-                        .border(1.dp, LocalAituColors.current.glassBorder, CircleShape),
+                        .background(Color(0xFF181A20), logoShape)
+                        .border(1.dp, palette.glassBorder, logoShape),
                     contentAlignment = Alignment.Center
                 ) {
                     Image(
@@ -146,7 +150,7 @@ fun OnboardingGuideDialog(
                         index = 0,
                         isExpanded = expandedSectionIndex == 0,
                         onToggle = { expandedSectionIndex = if (expandedSectionIndex == 0) null else 0 },
-                        icon = Icons.Default.Key,
+                        icon = AituIconKind.KEY,
                         iconBgColor = Color(0xFF0284C7),
                         title = "Kích hoạt AI (Key sẵn & API Key riêng)",
                         subtitle = "Dùng ngay bằng Mã truy cập beta hoặc tự thêm API Key cá nhân"
@@ -207,7 +211,7 @@ fun OnboardingGuideDialog(
                         index = 1,
                         isExpanded = expandedSectionIndex == 1,
                         onToggle = { expandedSectionIndex = if (expandedSectionIndex == 1) null else 1 },
-                        icon = Icons.Default.Security,
+                        icon = AituIconKind.SECURITY,
                         iconBgColor = Color(0xFFEC4899), // Pink icon like in user's screenshot
                         title = "Bảo mật & Cấp quyền hệ thống",
                         subtitle = "Quyền đọc thông báo, tối ưu pin, cửa sổ nổi & tự khởi chạy"
@@ -240,7 +244,7 @@ fun OnboardingGuideDialog(
                         index = 2,
                         isExpanded = expandedSectionIndex == 2,
                         onToggle = { expandedSectionIndex = if (expandedSectionIndex == 2) null else 2 },
-                        icon = Icons.Default.Swipe,
+                        icon = AituIconKind.SWIPE,
                         iconBgColor = AccentEmerald,
                         title = "Cử chỉ điều phối nhiệm vụ",
                         subtitle = "Vuốt phải hoàn thành, vuốt trái hủy, bấm nhanh đặt báo thức"
@@ -263,7 +267,7 @@ fun OnboardingGuideDialog(
                         index = 3,
                         isExpanded = expandedSectionIndex == 3,
                         onToggle = { expandedSectionIndex = if (expandedSectionIndex == 3) null else 3 },
-                        icon = Icons.Default.Alarm,
+                        icon = AituIconKind.ALARM_CLOCK,
                         iconBgColor = PrimaryIndigo,
                         title = "Báo thức thông minh & Lịch",
                         subtitle = "Chuông dồn x1/x2/x3, tự hủy báo thức quá hạn & Google Lịch"
@@ -286,7 +290,7 @@ fun OnboardingGuideDialog(
                         index = 4,
                         isExpanded = expandedSectionIndex == 4,
                         onToggle = { expandedSectionIndex = if (expandedSectionIndex == 4) null else 4 },
-                        icon = Icons.Default.ChatBubbleOutline,
+                        icon = AituIconKind.CHAT_BUBBLE,
                         iconBgColor = Color(0xFF475569),
                         title = "Bong bóng chat & Lệnh trực tiếp",
                         subtitle = "Thanh nhập lệnh sát cạnh dưới, hỏi đáp AI tức thì"
@@ -318,7 +322,7 @@ fun OnboardingGuideDialog(
                         index = 5,
                         isExpanded = expandedSectionIndex == 5,
                         onToggle = { expandedSectionIndex = if (expandedSectionIndex == 5) null else 5 },
-                        icon = Icons.Default.Wallpaper,
+                        icon = AituIconKind.PHOTO,
                         iconBgColor = Color(0xFFF59E0B),
                         title = "Hình nền cá nhân & 3D Parallax",
                         subtitle = "Trong suốt, mờ Frosted Glass và hiệu ứng con quay 3D"
@@ -340,7 +344,7 @@ fun OnboardingGuideDialog(
                         index = 6,
                         isExpanded = expandedSectionIndex == 6,
                         onToggle = { expandedSectionIndex = if (expandedSectionIndex == 6) null else 6 },
-                        icon = Icons.Default.Settings,
+                        icon = AituIconKind.SETTINGS,
                         iconBgColor = Color(0xFF38BDF8),
                         title = "Múi giờ & Sao lưu dữ liệu",
                         subtitle = "Cấu hình múi giờ chuẩn xác, xuất file JSON đồng bộ máy khác"
@@ -397,7 +401,7 @@ fun OnboardingGuideDialog(
                             onDismiss(dontShowAgain)
                             onOpenApiKeySettings()
                         },
-                        shape = RoundedCornerShape(10.dp),
+                        shape = aituThemeShape(isPixelNature, 10.dp),
                         contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
                         border = androidx.compose.foundation.BorderStroke(1.dp, AccentCyan.copy(alpha = 0.6f)),
                         modifier = Modifier.weight(1f)
@@ -417,7 +421,7 @@ fun OnboardingGuideDialog(
                             containerColor = PrimaryIndigo,
                             contentColor = LocalAituColors.current.onPrimary
                         ),
-                        shape = RoundedCornerShape(10.dp),
+                        shape = aituThemeShape(isPixelNature, 10.dp),
                         contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
                         modifier = Modifier.weight(1f)
                     ) {
@@ -438,7 +442,7 @@ fun OnboardingGuideDialog(
                         containerColor = PrimaryIndigo,
                         contentColor = LocalAituColors.current.onPrimary
                     ),
-                    shape = RoundedCornerShape(10.dp),
+                    shape = aituThemeShape(isPixelNature, 10.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Text("Đã Hiểu & Đóng", fontWeight = FontWeight.Bold, color = LocalAituColors.current.onPrimary)
@@ -449,7 +453,7 @@ fun OnboardingGuideDialog(
 }
 
 /**
- * Expandable Settings-like list row: Icon in colored circle, title, subtitle, and rotating chevron.
+ * Expandable Settings-like list row: Icon in colored badge, title, subtitle, and rotating chevron.
  * Expands inline only when tapped.
  */
 @Composable
@@ -457,12 +461,16 @@ private fun ExpandableGuideSection(
     index: Int,
     isExpanded: Boolean,
     onToggle: () -> Unit,
-    icon: ImageVector,
+    icon: AituIconKind,
     iconBgColor: Color,
     title: String,
     subtitle: String,
     content: @Composable () -> Unit
 ) {
+    val palette = LocalAituColors.current
+    val isPixelNature = !palette.isCustomWallpaper && palette.preset == AppThemePreset.PIXEL_NATURE
+    val rowShape = aituThemeShape(isPixelNature, 12.dp)
+    val iconShape = if (isPixelNature) RoundedCornerShape(4.dp) else CircleShape
     val rotationAngle by animateFloatAsState(
         targetValue = if (isExpanded) 180f else 0f,
         label = "ChevronRotation"
@@ -471,11 +479,11 @@ private fun ExpandableGuideSection(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .background(SurfaceVariantDark.copy(alpha = 0.40f), RoundedCornerShape(12.dp))
+            .background(SurfaceVariantDark.copy(alpha = 0.40f), rowShape)
             .border(
                 1.dp,
                 if (isExpanded) iconBgColor.copy(alpha = 0.45f) else GlassBorderSubtle,
-                RoundedCornerShape(12.dp)
+                rowShape
             )
     ) {
         // Menu item row (clickable header)
@@ -486,18 +494,17 @@ private fun ExpandableGuideSection(
                 .padding(horizontal = 12.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            // Circular icon with colored background (exact match with Android Settings screenshot style)
             Box(
                 modifier = Modifier
                     .size(34.dp)
-                    .background(iconBgColor, CircleShape),
+                    .background(iconBgColor, iconShape),
                 contentAlignment = Alignment.Center
             ) {
-                Icon(
-                    imageVector = icon,
-                    contentDescription = null,
+                AituVectorIcon(
+                    kind = icon,
                     tint = Color.White,
-                    modifier = Modifier.size(18.dp)
+                    active = true,
+                    size = 18.dp
                 )
             }
 
@@ -520,13 +527,11 @@ private fun ExpandableGuideSection(
                 )
             }
 
-            Icon(
-                imageVector = Icons.Default.KeyboardArrowDown,
-                contentDescription = if (isExpanded) "Thu gọn" else "Mở rộng",
+            AituVectorIcon(
+                kind = AituIconKind.EXPAND_MORE,
                 tint = if (isExpanded) iconBgColor else TextMutedDark,
-                modifier = Modifier
-                    .size(20.dp)
-                    .rotate(rotationAngle)
+                size = 18.dp,
+                modifier = Modifier.rotate(rotationAngle)
             )
         }
 
@@ -553,11 +558,14 @@ private fun GuideStepCard(
     title: String,
     steps: List<String>
 ) {
+    val palette = LocalAituColors.current
+    val isPixelNature = !palette.isCustomWallpaper && palette.preset == AppThemePreset.PIXEL_NATURE
+    val stepShape = aituThemeShape(isPixelNature, 10.dp)
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .background(SurfaceDark.copy(alpha = 0.65f), RoundedCornerShape(10.dp))
-            .border(1.dp, GlassBorderSubtle, RoundedCornerShape(10.dp))
+            .background(SurfaceDark.copy(alpha = 0.65f), stepShape)
+            .border(1.dp, GlassBorderSubtle, stepShape)
             .padding(10.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {

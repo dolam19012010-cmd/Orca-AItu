@@ -19,21 +19,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.Send
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.ArrowDropDown
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.Info
-import androidx.compose.material.icons.filled.Key
-import androidx.compose.material.icons.filled.Language
-import androidx.compose.material.icons.filled.Psychology
 import com.csorca.orcaaitu.domain.prompt.AiLanguage
 import com.csorca.orcaaitu.ui.locale.AppLanguage
 import com.csorca.orcaaitu.ui.locale.LocalAppStrings
-import androidx.compose.material.icons.filled.Visibility
-import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.material3.RadioButton
@@ -288,10 +276,10 @@ private fun ManagedCodeKeyPanel(
             ),
             trailingIcon = {
                 IconButton(onClick = { isCodeVisible = !isCodeVisible }) {
-                    Icon(
-                        imageVector = if (isCodeVisible) Icons.Default.VisibilityOff else Icons.Default.Visibility,
-                        contentDescription = null,
-                        tint = TextSecondaryDark
+                    AituVectorIcon(
+                        kind = if (isCodeVisible) AituIconKind.VISIBILITY_OFF else AituIconKind.VISIBILITY,
+                        tint = TextSecondaryDark,
+                        size = 18.dp
                     )
                 }
             },
@@ -451,10 +439,10 @@ internal fun MultiKeyPoolSection(
                 keyboardActions = KeyboardActions(onDone = { focusManager.clearFocus() }),
                 trailingIcon = {
                     IconButton(onClick = { isKeyVisible = !isKeyVisible }) {
-                        Icon(
-                            imageVector = if (isKeyVisible) Icons.Default.VisibilityOff else Icons.Default.Visibility,
-                            contentDescription = null,
-                            tint = TextSecondaryDark
+                        AituVectorIcon(
+                            kind = if (isKeyVisible) AituIconKind.VISIBILITY_OFF else AituIconKind.VISIBILITY,
+                            tint = TextSecondaryDark,
+                            size = 18.dp
                         )
                     }
                 },
@@ -468,6 +456,8 @@ internal fun MultiKeyPoolSection(
 
             // Detected Provider & Model Selector
             if (detectedConfig != null) {
+                val aiPalette = LocalAituColors.current
+                val isPixelNatureAi = !aiPalette.isCustomWallpaper && aiPalette.preset == AppThemePreset.PIXEL_NATURE
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
@@ -477,7 +467,7 @@ internal fun MultiKeyPoolSection(
                         )
                         Box(
                             modifier = Modifier
-                                .background(PrimaryIndigo.copy(alpha = 0.25f), RoundedCornerShape(6.dp))
+                                .background(PrimaryIndigo.copy(alpha = 0.25f), aituThemeShape(isPixelNatureAi, 6.dp))
                                 .padding(horizontal = 8.dp, vertical = 2.dp)
                         ) {
                             Text(
@@ -491,11 +481,12 @@ internal fun MultiKeyPoolSection(
 
                     // Model Selector Dropdown
                     Box {
+                        val dropShape = aituThemeShape(isPixelNatureAi, 8.dp)
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .background(SurfaceVariantDark.copy(alpha = 0.6f), RoundedCornerShape(8.dp))
-                                .border(1.dp, CardBorder, RoundedCornerShape(8.dp))
+                                .background(SurfaceVariantDark.copy(alpha = 0.6f), dropShape)
+                                .border(1.dp, CardBorder, dropShape)
                                 .clickable { isModelMenuExpanded = true }
                                 .padding(horizontal = 12.dp, vertical = 8.dp),
                             horizontalArrangement = Arrangement.SpaceBetween,
@@ -515,10 +506,10 @@ internal fun MultiKeyPoolSection(
                                     fontWeight = FontWeight.SemiBold
                                 )
                             }
-                            Icon(
-                                imageVector = Icons.Default.ArrowDropDown,
-                                contentDescription = null,
-                                tint = TextSecondaryDark
+                            AituVectorIcon(
+                                kind = AituIconKind.EXPAND_MORE,
+                                tint = TextSecondaryDark,
+                                size = 18.dp
                             )
                         }
 
@@ -527,7 +518,7 @@ internal fun MultiKeyPoolSection(
                             onDismissRequest = { isModelMenuExpanded = false },
                             modifier = Modifier
                                 .background(SurfaceDark)
-                                .border(1.dp, CardBorder, RoundedCornerShape(8.dp))
+                                .border(1.dp, CardBorder, dropShape)
                         ) {
                             detectedConfig.provider.supportedModels.forEach { modelOption ->
                                 DropdownMenuItem(
@@ -697,17 +688,19 @@ internal fun PersonaStyleSection(
                                 }
                             }
                             if (isSelected) {
+                                val personaPalette = LocalAituColors.current
+                                val isPixelPersona = !personaPalette.isCustomWallpaper && personaPalette.preset == AppThemePreset.PIXEL_NATURE
                                 Box(
                                     modifier = Modifier
                                         .size(22.dp)
-                                        .background(PrimaryIndigo, CircleShape),
+                                        .background(PrimaryIndigo, if (isPixelPersona) RoundedCornerShape(4.dp) else CircleShape),
                                     contentAlignment = Alignment.Center
                                 ) {
-                                    Icon(
-                                        imageVector = Icons.Default.Check,
-                                        contentDescription = null,
-                                        tint = LocalAituColors.current.onPrimary,
-                                        modifier = Modifier.size(14.dp)
+                                    AituVectorIcon(
+                                        kind = AituIconKind.CHECK,
+                                        tint = personaPalette.onPrimary,
+                                        active = true,
+                                        size = 13.dp
                                     )
                                 }
                             }
@@ -1121,10 +1114,10 @@ private fun KeyItemRow(
                 )
             )
             IconButton(onClick = onDelete) {
-                Icon(
-                    imageVector = Icons.Default.Delete,
-                    contentDescription = "Xóa Key",
-                    tint = AccentRose.copy(alpha = 0.8f)
+                AituVectorIcon(
+                    kind = AituIconKind.TRASH,
+                    tint = AccentRose.copy(alpha = 0.8f),
+                    size = 18.dp
                 )
             }
         }

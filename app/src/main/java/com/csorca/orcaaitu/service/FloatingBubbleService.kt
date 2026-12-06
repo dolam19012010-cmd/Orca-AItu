@@ -115,6 +115,7 @@ import com.csorca.orcaaitu.domain.filter.SummaryParser
 import com.csorca.orcaaitu.domain.filter.TaskItem
 import com.csorca.orcaaitu.domain.filter.TaskStatus
 import com.csorca.orcaaitu.ui.MainActivity
+import com.csorca.orcaaitu.ui.components.AituIconKind
 import com.csorca.orcaaitu.ui.theme.BubblePixelStyleHelper
 import com.csorca.orcaaitu.ui.theme.BubbleThemeColors
 import com.csorca.orcaaitu.ui.theme.CollapsedOrbStyle
@@ -337,6 +338,69 @@ class FloatingBubbleService : Service() {
         sendBtnBgInactive = BubblePixelStyleHelper.createThemedBackground(
             this, theme, theme.sendIdleBg, theme.sendIdleStroke, cornerDp = 18, strokeDp = 1, subtle = true
         )
+    }
+
+    private fun applySendBtnAppearance(
+        btn: TextView,
+        targetState: SendBtnState,
+        theme: BubbleThemeColors,
+        isEn: Boolean
+    ) {
+        ensureSendBtnDrawables(theme)
+        currentSendBtnState = targetState
+        btn.setPadding(0, 0, 0, 0)
+        btn.setCompoundDrawables(null, null, null, null)
+        when (targetState) {
+            SendBtnState.CALLING_AI -> {
+                btn.text = if (theme.isPixelNature) {
+                    BubblePixelStyleHelper.makePixelIconLabel(
+                        this, AituIconKind.STOP_SQUARE, theme.stopBtnText, "", sizeDp = 12, active = true
+                    )
+                } else {
+                    "■"
+                }
+                btn.setTextColor(theme.stopBtnText)
+                btn.background = sendBtnBgCallingAi
+                btn.contentDescription = if (isEn) "Stop" else "Dừng"
+            }
+            SendBtnState.DEFER_HAS_TEXT -> {
+                btn.text = if (theme.isPixelNature) {
+                    BubblePixelStyleHelper.makePixelIconLabel(
+                        this, AituIconKind.HOURGLASS, theme.onPrimary, "", sizeDp = 13, active = true
+                    )
+                } else {
+                    "⏳"
+                }
+                btn.setTextColor(theme.onPrimary)
+                btn.background = sendBtnBgDeferActive
+                btn.contentDescription = if (isEn) "Queue for next shift" else "Gửi đợi ca sau"
+            }
+            SendBtnState.DEFER_EMPTY -> {
+                btn.text = if (theme.isPixelNature) {
+                    BubblePixelStyleHelper.makePixelIconLabel(
+                        this, AituIconKind.HOURGLASS, theme.deferActiveText, "", sizeDp = 13, active = false
+                    )
+                } else {
+                    "⏳"
+                }
+                btn.setTextColor(theme.deferActiveText)
+                btn.background = sendBtnBgDeferIdle
+                btn.contentDescription = if (isEn) "Queue for next shift" else "Gửi đợi ca sau"
+            }
+            SendBtnState.HAS_TEXT -> {
+                btn.text = if (isEn) "Send" else "Gửi"
+                btn.setTextColor(theme.onPrimary)
+                btn.background = sendBtnBgActive
+                btn.contentDescription = btn.text
+            }
+            SendBtnState.EMPTY -> {
+                btn.text = if (isEn) "Send" else "Gửi"
+                btn.setTextColor(theme.sendIdleText)
+                btn.background = sendBtnBgInactive
+                btn.contentDescription = btn.text
+            }
+        }
+        btn.isClickable = true
     }
 
     // 3-State Lifecycle for Floating Bubble (Chu trình 3 trạng thái duy nhất chuẩn mực)
@@ -1934,8 +1998,20 @@ class FloatingBubbleService : Service() {
         }
 
         notesContainer.removeAllViews()
+        val isEnRetry = UserPreferences.getInstance(this).getAppLanguage() == com.csorca.orcaaitu.ui.locale.AppLanguage.ENGLISH
         val retryBtn = TextView(this).apply {
-            text = "🔄 Thử lại"
+            text = if (theme.isPixelNature) {
+                BubblePixelStyleHelper.makePixelIconLabel(
+                    this@FloatingBubbleService,
+                    AituIconKind.RESTORE,
+                    theme.onPrimary,
+                    if (isEnRetry) "Retry" else "Thử lại",
+                    sizeDp = 12,
+                    active = true
+                )
+            } else {
+                if (isEnRetry) "🔄 Retry" else "🔄 Thử lại"
+            }
             setTextColor(theme.onPrimary)
             textSize = 12f
             typeface = Typeface.DEFAULT_BOLD
@@ -2274,7 +2350,18 @@ class FloatingBubbleService : Service() {
         }
 
         val addSessionBtn = TextView(this).apply {
-            text = "＋"
+            text = if (theme.isPixelNature) {
+                BubblePixelStyleHelper.makePixelIconLabel(
+                    this@FloatingBubbleService,
+                    AituIconKind.PLUS,
+                    theme.accent,
+                    "",
+                    sizeDp = 12,
+                    active = true
+                )
+            } else {
+                "＋"
+            }
             textSize = 13f
             typeface = Typeface.DEFAULT_BOLD
             setTextColor(theme.accent)
@@ -2458,9 +2545,29 @@ class FloatingBubbleService : Service() {
         var activeThinkingLevel = prefs.getAssistantThinkingLevel()
         val thinkingChipViews = mutableMapOf<AssistantThinkingLevel, TextView>()
 
-        fun updateThinkingChipStyle(chipView: TextView, isSelected: Boolean) {
+        val thinkingLevels = listOf(
+            Triple(AssistantThinkingLevel.FAST, AituIconKind.FAST, (if (isEn) "⚡" to "Fast" else "⚡" to "Nhanh")),
+            Triple(AssistantThinkingLevel.BALANCED, AituIconKind.BALANCED, (if (isEn) "⚖" to "Balanced" else "⚖" to "Cân bằng")),
+            Triple(AssistantThinkingLevel.DEEP, AituIconKind.DEEP, (if (isEn) "🧠" to "Deep" else "🧠" to "Sâu sắc"))
+        )
+        val thinkingSpecByLevel = thinkingLevels.associateBy { it.first }
+
+        fun updateThinkingChipStyle(chipView: TextView, level: AssistantThinkingLevel, isSelected: Boolean) {
+            val spec = thinkingSpecByLevel[level]
+            val textCol = if (isSelected) theme.thinkingSelectedText else theme.thinkingIdleText
             chipView.typeface = if (isSelected) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
-            chipView.setTextColor(if (isSelected) theme.thinkingSelectedText else theme.thinkingIdleText)
+            chipView.setTextColor(textCol)
+            if (spec != null) {
+                val (_, kind, emojiLabel) = spec
+                val (emoji, label) = emojiLabel
+                chipView.text = if (theme.isPixelNature) {
+                    BubblePixelStyleHelper.makePixelIconLabel(
+                        this@FloatingBubbleService, kind, textCol, label, sizeDp = 11, active = isSelected
+                    )
+                } else {
+                    "$emoji $label"
+                }
+            }
             chipView.background = if (isSelected) {
                 BubblePixelStyleHelper.createThemedBackground(
                     this@FloatingBubbleService, theme, theme.thinkingSelectedBg, theme.thinkingSelectedStroke, cornerDp = 12, strokeDp = 1, subtle = false
@@ -2483,16 +2590,9 @@ class FloatingBubbleService : Service() {
             }
         }
 
-        val thinkingLevels = listOf(
-            AssistantThinkingLevel.FAST to (if (isEn) "⚡ Fast" else "⚡ Nhanh"),
-            AssistantThinkingLevel.BALANCED to (if (isEn) "⚖ Balanced" else "⚖ Cân bằng"),
-            AssistantThinkingLevel.DEEP to (if (isEn) "🧠 Deep" else "🧠 Sâu sắc")
-        )
-
         for ((index, item) in thinkingLevels.withIndex()) {
-            val (level, label) = item
+            val (level, _, _) = item
             val chip = TextView(this).apply {
-                text = label
                 textSize = 11f
                 gravity = Gravity.CENTER
                 isSingleLine = true
@@ -2508,19 +2608,27 @@ class FloatingBubbleService : Service() {
                         activeThinkingLevel = level
                         prefs.setAssistantThinkingLevel(level)
                         thinkingChipViews.forEach { (lvl, view) ->
-                            updateThinkingChipStyle(view, isSelected = (lvl == level))
+                            updateThinkingChipStyle(view, lvl, isSelected = (lvl == level))
                         }
                     }
                 }
             }
-            updateThinkingChipStyle(chip, isSelected = (level == activeThinkingLevel))
+            updateThinkingChipStyle(chip, level, isSelected = (level == activeThinkingLevel))
             thinkingChipViews[level] = chip
             thinkingChipRow.addView(chip)
         }
 
         fun updateDeferChipStyle(chipView: TextView, active: Boolean) {
+            val iconCol = if (active) theme.deferActiveText else theme.thinkingIdleText
             chipView.typeface = if (active) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
-            chipView.setTextColor(if (active) theme.deferActiveText else theme.thinkingIdleText)
+            chipView.setTextColor(iconCol)
+            chipView.text = if (theme.isPixelNature) {
+                BubblePixelStyleHelper.makePixelIconLabel(
+                    this@FloatingBubbleService, AituIconKind.HOURGLASS, iconCol, "", sizeDp = 13, active = active
+                )
+            } else {
+                "⏳"
+            }
             chipView.background = if (active) {
                 BubblePixelStyleHelper.createThemedBackground(
                     this@FloatingBubbleService, theme, theme.deferActiveBg, theme.deferActiveStroke, cornerDp = 12, strokeDp = 1, subtle = false
@@ -2537,7 +2645,6 @@ class FloatingBubbleService : Service() {
         var onDeferModeToggled: (() -> Unit)? = null
 
         val deferToggleChip = TextView(this).apply {
-            text = "⏳"
             textSize = 12f
             gravity = Gravity.CENTER
             isSingleLine = true
@@ -2579,7 +2686,13 @@ class FloatingBubbleService : Service() {
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
         }
         val clearQueuedBtn = TextView(this).apply {
-            text = "✕"
+            text = if (theme.isPixelNature) {
+                BubblePixelStyleHelper.makePixelIconLabel(
+                    this@FloatingBubbleService, AituIconKind.CLOSE, theme.textMuted, "", sizeDp = 10, active = false
+                )
+            } else {
+                "✕"
+            }
             textSize = 12f
             gravity = Gravity.CENTER
             setTextColor(theme.textMuted)
@@ -2628,7 +2741,14 @@ class FloatingBubbleService : Service() {
                 } else {
                     if (isEn) "Queued" else "Đợi ca"
                 }
-                queuedHintTv.text = "⏳ $shiftTag (${list.size}): ${list.last()}"
+                val summaryLine = "$shiftTag (${list.size}): ${list.last()}"
+                queuedHintTv.text = if (theme.isPixelNature) {
+                    BubblePixelStyleHelper.makePixelIconLabel(
+                        this@FloatingBubbleService, AituIconKind.HOURGLASS, theme.deferActiveText, summaryLine, sizeDp = 11, active = true
+                    )
+                } else {
+                    "⏳ $summaryLine"
+                }
                 queuedHintRow.visibility = View.VISIBLE
             }
         }
@@ -2961,8 +3081,6 @@ class FloatingBubbleService : Service() {
         fun updateSendBtnState(hasText: Boolean) {
             val btn = sendBtnRef ?: return
             if (isRecordingVoice) return
-            ensureSendBtnDrawables(theme)
-            btn.isClickable = true
             val targetState = when {
                 isCallingAi -> SendBtnState.CALLING_AI
                 isDeferModeInBubble && hasText -> SendBtnState.DEFER_HAS_TEXT
@@ -2971,42 +3089,7 @@ class FloatingBubbleService : Service() {
                 else -> SendBtnState.EMPTY
             }
             if (targetState == currentSendBtnState) return
-            currentSendBtnState = targetState
-
-            btn.setPadding(0, 0, 0, 0)
-            btn.setCompoundDrawables(null, null, null, null)
-            when (targetState) {
-                SendBtnState.CALLING_AI -> {
-                    btn.text = "■"
-                    btn.setTextColor(theme.stopBtnText)
-                    btn.background = sendBtnBgCallingAi
-                    btn.contentDescription = if (isEn) "Stop" else "Dừng"
-                }
-                SendBtnState.DEFER_HAS_TEXT -> {
-                    btn.text = "⏳"
-                    btn.setTextColor(theme.onPrimary)
-                    btn.background = sendBtnBgDeferActive
-                    btn.contentDescription = if (isEn) "Queue for next shift" else "Gửi đợi ca sau"
-                }
-                SendBtnState.DEFER_EMPTY -> {
-                    btn.text = "⏳"
-                    btn.setTextColor(theme.deferActiveText)
-                    btn.background = sendBtnBgDeferIdle
-                    btn.contentDescription = if (isEn) "Queue for next shift" else "Gửi đợi ca sau"
-                }
-                SendBtnState.HAS_TEXT -> {
-                    btn.text = if (isEn) "Send" else "Gửi"
-                    btn.setTextColor(theme.onPrimary)
-                    btn.background = sendBtnBgActive
-                    btn.contentDescription = btn.text
-                }
-                SendBtnState.EMPTY -> {
-                    btn.text = if (isEn) "Send" else "Gửi"
-                    btn.setTextColor(theme.sendIdleText)
-                    btn.background = sendBtnBgInactive
-                    btn.contentDescription = btn.text
-                }
-            }
+            applySendBtnAppearance(btn, targetState, theme, isEn)
         }
         onDeferModeToggled = {
             updateSendBtnState(!queryEt.text.isNullOrBlank())
@@ -4130,13 +4213,7 @@ class FloatingBubbleService : Service() {
             shell.sec1Box.visibility = View.VISIBLE
             shell.queryEt.isEnabled = false
             shell.queryEt.hint = if (isEn) "AI is thinking..." else "AI đang xử lý..."
-            currentSendBtnState = SendBtnState.CALLING_AI
-            shell.sendBtn.setPadding(0, 0, 0, 0)
-            shell.sendBtn.setCompoundDrawables(null, null, null, null)
-            shell.sendBtn.text = "■"
-            shell.sendBtn.setTextColor(theme.stopBtnText)
-            shell.sendBtn.background = sendBtnBgCallingAi
-            shell.sendBtn.isClickable = true
+            applySendBtnAppearance(shell.sendBtn, SendBtnState.CALLING_AI, theme, isEn)
             val curAdvice = shell.adviceTv.text?.toString().orEmpty()
             if (curAdvice.startsWith("⏳") || curAdvice.startsWith("🤖") || curAdvice.startsWith("🔍") || curAdvice.startsWith("🧠") || curAdvice.startsWith("⚡")) {
                 startTextShimmer(shell.adviceTv)
@@ -4160,37 +4237,7 @@ class FloatingBubbleService : Service() {
                 hasText -> SendBtnState.HAS_TEXT
                 else -> SendBtnState.EMPTY
             }
-            currentSendBtnState = targetBtnState
-            shell.sendBtn.setPadding(0, 0, 0, 0)
-            shell.sendBtn.setCompoundDrawables(null, null, null, null)
-            when (targetBtnState) {
-                SendBtnState.DEFER_HAS_TEXT -> {
-                    shell.sendBtn.text = "⏳"
-                    shell.sendBtn.setTextColor(theme.onPrimary)
-                    shell.sendBtn.background = sendBtnBgDeferActive
-                    shell.sendBtn.contentDescription = if (isEn) "Queue for next shift" else "Gửi đợi ca sau"
-                }
-                SendBtnState.DEFER_EMPTY -> {
-                    shell.sendBtn.text = "⏳"
-                    shell.sendBtn.setTextColor(theme.deferActiveText)
-                    shell.sendBtn.background = sendBtnBgDeferIdle
-                    shell.sendBtn.contentDescription = if (isEn) "Queue for next shift" else "Gửi đợi ca sau"
-                }
-                SendBtnState.HAS_TEXT -> {
-                    shell.sendBtn.text = if (isEn) "Send" else "Gửi"
-                    shell.sendBtn.setTextColor(theme.onPrimary)
-                    shell.sendBtn.background = sendBtnBgActive
-                    shell.sendBtn.contentDescription = shell.sendBtn.text
-                }
-                SendBtnState.EMPTY,
-                SendBtnState.CALLING_AI -> {
-                    shell.sendBtn.text = if (isEn) "Send" else "Gửi"
-                    shell.sendBtn.setTextColor(theme.sendIdleText)
-                    shell.sendBtn.background = sendBtnBgInactive
-                    shell.sendBtn.contentDescription = shell.sendBtn.text
-                }
-            }
-            shell.sendBtn.isClickable = true
+            applySendBtnAppearance(shell.sendBtn, targetBtnState, theme, isEn)
 
             if (hasPendingAiErrorInShell) {
                 hasPendingAiErrorInShell = false
