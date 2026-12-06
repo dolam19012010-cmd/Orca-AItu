@@ -12,6 +12,8 @@
     <!-- Boot and Battery Optimization bypass -->
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
 
     <!-- Floating Chat Bubble (Bong bóng nổi như Messenger) -->
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
@@ -103,7 +105,12 @@
             android:name=".service.FloatingBubbleService"
             android:label="AItu Floating Bubble"
             android:enabled="true"
-            android:exported="false" />
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Floating chat bubble overlay and shake-to-wake assistant" />
+        </service>
 
         <!-- Auto-start on Device Boot -->
         <receiver

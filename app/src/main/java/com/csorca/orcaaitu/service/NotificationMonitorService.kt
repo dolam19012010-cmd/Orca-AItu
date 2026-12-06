@@ -247,8 +247,14 @@ class NotificationMonitorService : NotificationListenerService() {
                     isKeyguardLocked = isLocked,
                     isOverlayGranted = FloatingBubbleService.isOverlayPermissionGranted(appCtx)
                 )
-                if (shouldWake && !FloatingBubbleService.isOverlayAttached) {
-                    FloatingBubbleService.wakeToState1(appCtx)
+                if (!FloatingBubbleService.isOverlayAttached) {
+                    if (shouldWake) {
+                        FloatingBubbleService.wakeToState1(appCtx)
+                    } else if (!isLocked && preferences.isFloatingBubbleEnabled() &&
+                        FloatingBubbleService.isOverlayPermissionGranted(appCtx)
+                    ) {
+                        FloatingBubbleService.restoreIfEnabled(appCtx)
+                    }
                 }
             }
         }

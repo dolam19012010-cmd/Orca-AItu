@@ -75,7 +75,7 @@ class ShakeDetector(
             this,
             sensor,
             SensorManager.SENSOR_DELAY_UI,
-            150_000,
+            0,
             handler
         )
         if (registered) {
@@ -102,6 +102,12 @@ class ShakeDetector(
     }
 
     fun isStarted(): Boolean = isRunning
+
+    @Synchronized
+    fun restart(sensorManager: SensorManager, handler: Handler): Boolean {
+        stop(sensorManager)
+        return start(sensorManager, handler)
+    }
 
     override fun onSensorChanged(event: SensorEvent) {
         if (!isRunning) return

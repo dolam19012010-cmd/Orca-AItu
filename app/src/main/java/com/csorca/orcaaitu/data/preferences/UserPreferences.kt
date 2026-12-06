@@ -776,6 +776,14 @@ class UserPreferences private constructor(context: Context) {
         _hasUnreadSummaryFlow.value = hasUnread
     }
 
+    fun isFloatingBubbleEnabled(): Boolean {
+        return prefs.getBoolean(KEY_FLOATING_BUBBLE_ENABLED, false)
+    }
+
+    fun setFloatingBubbleEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_FLOATING_BUBBLE_ENABLED, enabled).apply()
+    }
+
     fun getAssistantThinkingLevel(): AssistantThinkingLevel {
         val id = try {
             prefs.getString(KEY_ASSISTANT_THINKING_LEVEL, AssistantThinkingLevel.BALANCED.id)
@@ -1431,6 +1439,7 @@ class UserPreferences private constructor(context: Context) {
         private const val KEY_BUBBLE_DISPLAY_MODE = "key_bubble_display_mode"
         private const val KEY_SHAKE_TO_WAKE = "key_shake_to_wake"
         private const val KEY_HAS_UNREAD_SUMMARY = "key_has_unread_summary"
+        private const val KEY_FLOATING_BUBBLE_ENABLED = "key_floating_bubble_enabled"
         private const val KEY_TASK_NOTES = "key_task_notes"
         private const val KEY_PINNED_TASKS = "key_pinned_tasks"
         private const val KEY_ASSISTANT_THINKING_LEVEL = "key_assistant_thinking_level"

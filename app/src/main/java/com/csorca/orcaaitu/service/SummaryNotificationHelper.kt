@@ -16,8 +16,10 @@ object SummaryNotificationHelper {
 
     private const val CHANNEL_ID = "aitu_report_channel"
     private const val CHANNEL_SYNC_ID = "aitu_sync_channel"
+    private const val CHANNEL_BUBBLE_FGS_ID = "aitu_bubble_fgs_channel"
     private const val NOTIFICATION_ID = 2002
     const val SHIFT_FOREGROUND_NOTIFICATION_ID = 2005
+    const val BUBBLE_FOREGROUND_NOTIFICATION_ID = 2006
 
     /**
      * Sends a reliable, clean notification report.
@@ -202,6 +204,49 @@ object SummaryNotificationHelper {
             .setPriority(NotificationCompat.PRIORITY_LOW)
             .setOnlyAlertOnce(true)
             .setOngoing(true)
+            .build()
+    }
+
+    fun buildBubbleForegroundNotification(context: Context): android.app.Notification {
+        val notificationManager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val channel = NotificationChannel(
+                CHANNEL_BUBBLE_FGS_ID,
+                "Bong bóng nổi AItu",
+                NotificationManager.IMPORTANCE_MIN
+            ).apply {
+                description = "Giữ bong bóng chat nổi và cảm biến lắc tay hoạt động ổn định"
+                setShowBadge(false)
+                enableLights(false)
+                enableVibration(false)
+                setSound(null, null)
+            }
+            notificationManager.createNotificationChannel(channel)
+        }
+
+        val isEn = com.csorca.orcaaitu.data.preferences.UserPreferences.getInstance(context).getAppLanguage() ==
+            com.csorca.orcaaitu.ui.locale.AppLanguage.ENGLISH
+
+        val openAppIntent = Intent(context, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            putExtra("navigate_to", "history")
+        }
+        val pendingIntent = PendingIntent.getActivity(
+            context,
+            BUBBLE_FOREGROUND_NOTIFICATION_ID,
+            openAppIntent,
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        )
+
+        return NotificationCompat.Builder(context, CHANNEL_BUBBLE_FGS_ID)
+            .setSmallIcon(R.drawable.ic_notification)
+            .setContentTitle(if (isEn) "AItu Chat Bubble Active" else "Bong bóng AItu đang chạy")
+            .setContentText(if (isEn) "Tap to open AItu or shake wrist to wake" else "Lắc cổ tay để gọi bóng hoặc chạm để mở app")
+            .setPriority(NotificationCompat.PRIORITY_MIN)
+            .setSilent(true)
+            .setOnlyAlertOnce(true)
+            .setOngoing(true)
+            .setContentIntent(pendingIntent)
             .build()
     }
 

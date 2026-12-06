@@ -226,6 +226,9 @@ fun MainAppNavHost(
                     if (notifGranted && !NotificationMonitorService.isListenerBound) {
                         NotificationMonitorService.requestRebindSafely(context)
                     }
+                    if (overlayGranted && preferences.isFloatingBubbleEnabled() && !FloatingBubbleService.isOverlayAttached) {
+                        FloatingBubbleService.restoreIfEnabled(context)
+                    }
                 } catch (e: Throwable) {
                     android.util.Log.w("MainActivity", "Lỗi kiểm tra quyền: ${e.message}")
                 }

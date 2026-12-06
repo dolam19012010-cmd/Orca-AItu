@@ -14,6 +14,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
+import android.content.pm.ServiceInfo
 import android.content.res.ColorStateList
 import android.content.res.Configuration
 import android.graphics.Bitmap
@@ -89,6 +90,7 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
+import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
@@ -361,6 +363,30 @@ class FloatingBubbleService : Service() {
             transitionToBubbleState(BubbleState.STATE_3_HIDDEN)
         }
     }
+    private val delayedShakeSyncRunnable = Runnable {
+        if (!isDestroyedService) {
+            updateShakeDetectorState()
+        }
+    }
+
+    private fun promoteToForegroundSafely() {
+        try {
+            val notification = SummaryNotificationHelper.buildBubbleForegroundNotification(this)
+            val fgsType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
+            } else {
+                0
+            }
+            ServiceCompat.startForeground(
+                this,
+                SummaryNotificationHelper.BUBBLE_FOREGROUND_NOTIFICATION_ID,
+                notification,
+                fgsType
+            )
+        } catch (t: Throwable) {
+            Log.w(TAG, "Không thể promote ForegroundService cho bong bóng: ${t.message}")
+        }
+    }
 
     // Messenger-Style Drag-to-Dismiss Bottom Target & Outside-Tap Collapse
     private var dismissTargetView: FrameLayout? = null
@@ -386,6 +412,7 @@ class FloatingBubbleService : Service() {
         super.onCreate()
         isDestroyedService = false
         activeInstance = WeakReference(this)
+        promoteToForegroundSafely()
         windowManager = getSystemService(Context.WINDOW_SERVICE) as WindowManager
 
         // Setup Shake to Wake Sensor (Chạy trên HandlerThread riêng để bảo vệ 120Hz Main UI)
@@ -432,9 +459,10 @@ class FloatingBubbleService : Service() {
                     }
                     Intent.ACTION_SCREEN_ON, Intent.ACTION_USER_PRESENT -> {
                         isScreenOn = true
+                        val isUserPresent = intent.action == Intent.ACTION_USER_PRESENT
                         val prefs = UserPreferences.getInstance(this@FloatingBubbleService)
                         val keyguardManager = getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager
-                        val isLocked = keyguardManager?.isKeyguardLocked ?: false
+                        val isLocked = if (isUserPresent) false else (keyguardManager?.isKeyguardLocked ?: false)
                         val shouldWake = shouldWakeBubbleOnUnlockEvent(
                             action = intent.action,
                             hasUnreadSummary = prefs.hasUnreadSummary(),
@@ -452,10 +480,14 @@ class FloatingBubbleService : Service() {
                             } else if (!isExpanded && currentBubbleState != BubbleState.STATE_1_ACTIVE) {
                                 transitionToBubbleState(BubbleState.STATE_1_ACTIVE, animate = true, activeDurationMs = 4500L)
                             } else {
-                                updateShakeDetectorState()
+                                updateShakeDetectorState(forceRestart = isUserPresent, forceUnlocked = isUserPresent)
                             }
                         } else {
-                            updateShakeDetectorState()
+                            updateShakeDetectorState(forceRestart = isUserPresent, forceUnlocked = isUserPresent)
+                        }
+                        if (isUserPresent) {
+                            bubbleLifecycleHandler.removeCallbacks(delayedShakeSyncRunnable)
+                            bubbleLifecycleHandler.postDelayed(delayedShakeSyncRunnable, 350L)
                         }
                     }
                 }
@@ -717,11 +749,7 @@ class FloatingBubbleService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        val summary = intent?.getStringExtra(EXTRA_SUMMARY_CONTENT).orEmpty()
-        val model = intent?.getStringExtra(EXTRA_MODEL_INFO).orEmpty()
-        val shouldWake = intent?.getBooleanExtra(EXTRA_WAKE_TO_STATE_1, false) == true ||
-                intent?.action == ACTION_WAKE_TO_STATE_1
-        val targetSessionId = intent?.getStringExtra(EXTRA_SESSION_ID)
+        promoteToForegroundSafely()
 
         if (!Settings.canDrawOverlays(this)) {
             Log.w(TAG, "Chưa cấp quyền SYSTEM_ALERT_WINDOW!")
@@ -729,13 +757,44 @@ class FloatingBubbleService : Service() {
             return START_NOT_STICKY
         }
 
+        val prefs = UserPreferences.getInstance(this)
+        if (intent == null) {
+            // Restarted by OS via START_STICKY after process kill
+            if (!prefs.isFloatingBubbleEnabled()) {
+                stopSelf()
+                return START_NOT_STICKY
+            }
+            applyStartCommandData(
+                summary = "",
+                model = "",
+                targetSessionId = null,
+                shouldWake = prefs.hasUnreadSummary()
+            )
+            return START_STICKY
+        }
+
+        val isRestore = intent.action == ACTION_RESTORE_BUBBLE
+        if (isRestore && !prefs.isFloatingBubbleEnabled()) {
+            stopSelf()
+            return START_NOT_STICKY
+        }
+        if (!isRestore) {
+            prefs.setFloatingBubbleEnabled(true)
+        }
+
+        val summary = intent.getStringExtra(EXTRA_SUMMARY_CONTENT).orEmpty()
+        val model = intent.getStringExtra(EXTRA_MODEL_INFO).orEmpty()
+        val shouldWake = intent.getBooleanExtra(EXTRA_WAKE_TO_STATE_1, false) ||
+                intent.action == ACTION_WAKE_TO_STATE_1
+        val targetSessionId = intent.getStringExtra(EXTRA_SESSION_ID)
+
         applyStartCommandData(
             summary = summary,
             model = model,
             targetSessionId = targetSessionId,
             shouldWake = shouldWake
         )
-        return START_NOT_STICKY
+        return START_STICKY
     }
 
     private fun applyStartCommandData(
@@ -823,6 +882,9 @@ class FloatingBubbleService : Service() {
         if (Settings.canDrawOverlays(this)) {
             if (bubbleRootView == null) {
                 createFloatingBubble()
+                if (!shouldWake && !isExpanded) {
+                    transitionToBubbleState(BubbleState.STATE_2_DIMMED, animate = false)
+                }
             } else {
                 updateBubbleContent()
                 if (shouldWake && !isExpanded) {
@@ -965,7 +1027,11 @@ class FloatingBubbleService : Service() {
         bubbleLifecycleHandler.postDelayed({ preWarmCardShell() }, 400L)
     }
 
-    private fun updateShakeDetectorState(forceScreenOff: Boolean = false) {
+    private fun updateShakeDetectorState(
+        forceScreenOff: Boolean = false,
+        forceRestart: Boolean = false,
+        forceUnlocked: Boolean = false
+    ) {
         val prefs = UserPreferences.getInstance(this)
         if (forceScreenOff) {
             isScreenOn = false
@@ -973,7 +1039,7 @@ class FloatingBubbleService : Service() {
             isScreenOn = (getSystemService(Context.POWER_SERVICE) as? PowerManager)?.isInteractive ?: true
         }
         val keyguardManager = getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager
-        val isLocked = keyguardManager?.isKeyguardLocked ?: false
+        val isLocked = if (forceUnlocked) false else (keyguardManager?.isKeyguardLocked ?: false)
         val shouldListen = !isExpanded &&
                 currentBubbleState == BubbleState.STATE_3_HIDDEN &&
                 isScreenOn &&
@@ -985,7 +1051,11 @@ class FloatingBubbleService : Service() {
         val sh = sensorHandler ?: return
 
         if (shouldListen) {
-            detector.start(sm, sh)
+            if (forceRestart && detector.isStarted()) {
+                detector.restart(sm, sh)
+            } else {
+                detector.start(sm, sh)
+            }
         } else {
             detector.stop(sm)
         }
@@ -1399,6 +1469,7 @@ class FloatingBubbleService : Service() {
 
                     if (isDragging && isOverDismissTarget) {
                         hideDismissTarget(immediate = true)
+                        UserPreferences.getInstance(this@FloatingBubbleService).setFloatingBubbleEnabled(false)
                         Toast.makeText(this@FloatingBubbleService, "Đã đóng bong bóng chat", Toast.LENGTH_SHORT).show()
                         stopSelf()
                         return@setOnTouchListener true
@@ -1512,6 +1583,7 @@ class FloatingBubbleService : Service() {
 
         bubbleLifecycleHandler.removeCallbacks(toState2Runnable)
         bubbleLifecycleHandler.removeCallbacks(toState3Runnable)
+        bubbleLifecycleHandler.removeCallbacks(delayedShakeSyncRunnable)
         currentAnimator?.cancel()
 
         val effectiveState = if (newState == BubbleState.STATE_3_HIDDEN && !shouldAutoHideToState3()) {
@@ -3677,6 +3749,7 @@ class FloatingBubbleService : Service() {
         UserPreferences.getInstance(this).setHasUnreadSummary(false)
         bubbleLifecycleHandler.removeCallbacks(toState2Runnable)
         bubbleLifecycleHandler.removeCallbacks(toState3Runnable)
+        bubbleLifecycleHandler.removeCallbacks(delayedShakeSyncRunnable)
         hideDismissTarget(immediate = true)
         currentAnimator?.cancel()
         isCollapsing = false
@@ -4221,6 +4294,7 @@ class FloatingBubbleService : Service() {
         serviceScope.cancel()
         bubbleLifecycleHandler.removeCallbacks(toState2Runnable)
         bubbleLifecycleHandler.removeCallbacks(toState3Runnable)
+        bubbleLifecycleHandler.removeCallbacks(delayedShakeSyncRunnable)
         currentAnimator?.cancel()
         currentAnimator = null
         sessionSummaryCache.clear()
@@ -4353,6 +4427,7 @@ class FloatingBubbleService : Service() {
         const val INITIAL_CONNECTION_TIMEOUT_MS = 95_000L
         const val TAG_UNREAD_RED_DOT = "tag_unread_red_dot"
         const val ACTION_WAKE_TO_STATE_1 = "com.csorca.orcaaitu.action.WAKE_TO_STATE_1"
+        const val ACTION_RESTORE_BUBBLE = "com.csorca.orcaaitu.action.RESTORE_BUBBLE"
         const val EXTRA_WAKE_TO_STATE_1 = "extra_wake_to_state_1"
         const val EXTRA_SUMMARY_CONTENT = "extra_summary_content"
         const val EXTRA_MODEL_INFO = "extra_model_info"
@@ -4595,8 +4670,38 @@ class FloatingBubbleService : Service() {
             )
         }
 
+        private fun startBubbleServiceSafely(context: Context, intent: Intent): Boolean {
+            return try {
+                ContextCompat.startForegroundService(context, intent)
+                true
+            } catch (e: Throwable) {
+                try {
+                    context.startService(intent)
+                    true
+                } catch (fallbackErr: Throwable) {
+                    Log.w("FloatingBubbleService", "Không thể khởi động FloatingBubbleService: ${fallbackErr.message}")
+                    false
+                }
+            }
+        }
+
+        fun restoreIfEnabled(context: Context): Boolean {
+            if (!isOverlayPermissionGranted(context)) return false
+            val prefs = UserPreferences.getInstance(context)
+            if (!prefs.isFloatingBubbleEnabled()) return false
+            val running = activeInstance?.get()
+            if (running != null && !running.isDestroyedService && isOverlayAttached) {
+                return true
+            }
+            val intent = Intent(context, FloatingBubbleService::class.java).apply {
+                action = ACTION_RESTORE_BUBBLE
+            }
+            return startBubbleServiceSafely(context, intent)
+        }
+
         fun wakeToState1(context: Context): Boolean {
             if (!isOverlayPermissionGranted(context)) return false
+            UserPreferences.getInstance(context).setFloatingBubbleEnabled(true)
             val running = activeInstance?.get()
             if (running != null && !running.isDestroyedService) {
                 Handler(Looper.getMainLooper()).post {
@@ -4611,21 +4716,16 @@ class FloatingBubbleService : Service() {
                 }
                 return true
             }
-            return try {
-                val intent = Intent(context, FloatingBubbleService::class.java).apply {
-                    action = ACTION_WAKE_TO_STATE_1
-                    putExtra(EXTRA_WAKE_TO_STATE_1, true)
-                }
-                context.startService(intent)
-                true
-            } catch (e: Throwable) {
-                Log.w("FloatingBubbleService", "Không thể gọi startService cho wakeToState1: ${e.message}")
-                false
+            val intent = Intent(context, FloatingBubbleService::class.java).apply {
+                action = ACTION_WAKE_TO_STATE_1
+                putExtra(EXTRA_WAKE_TO_STATE_1, true)
             }
+            return startBubbleServiceSafely(context, intent)
         }
 
         fun show(context: Context, summaryContent: String = "", modelInfo: String = "", sessionId: String = "", wakeToState1: Boolean = true): Boolean {
             if (!isOverlayPermissionGranted(context)) return false
+            UserPreferences.getInstance(context).setFloatingBubbleEnabled(true)
             val running = activeInstance?.get()
             if (running != null && !running.isDestroyedService) {
                 Handler(Looper.getMainLooper()).post {
@@ -4640,27 +4740,22 @@ class FloatingBubbleService : Service() {
                 }
                 return true
             }
-            return try {
-                val intent = Intent(context, FloatingBubbleService::class.java).apply {
-                    putExtra(EXTRA_SUMMARY_CONTENT, summaryContent)
-                    putExtra(EXTRA_MODEL_INFO, modelInfo)
-                    if (sessionId.isNotBlank()) {
-                        putExtra(EXTRA_SESSION_ID, sessionId)
-                    }
-                    if (wakeToState1) {
-                        action = ACTION_WAKE_TO_STATE_1
-                        putExtra(EXTRA_WAKE_TO_STATE_1, true)
-                    }
+            val intent = Intent(context, FloatingBubbleService::class.java).apply {
+                putExtra(EXTRA_SUMMARY_CONTENT, summaryContent)
+                putExtra(EXTRA_MODEL_INFO, modelInfo)
+                if (sessionId.isNotBlank()) {
+                    putExtra(EXTRA_SESSION_ID, sessionId)
                 }
-                context.startService(intent)
-                true
-            } catch (e: Throwable) {
-                Log.w("FloatingBubbleService", "Không thể gọi startService cho show: ${e.message}")
-                false
+                if (wakeToState1) {
+                    action = ACTION_WAKE_TO_STATE_1
+                    putExtra(EXTRA_WAKE_TO_STATE_1, true)
+                }
             }
+            return startBubbleServiceSafely(context, intent)
         }
 
         fun hide(context: Context) {
+            UserPreferences.getInstance(context).setFloatingBubbleEnabled(false)
             val intent = Intent(context, FloatingBubbleService::class.java)
             context.stopService(intent)
         }
