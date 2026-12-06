@@ -1035,7 +1035,7 @@ class FloatingBubbleService : Service() {
         val prefs = UserPreferences.getInstance(this)
         if (forceScreenOff) {
             isScreenOn = false
-        } else if (isScreenOn) {
+        } else {
             isScreenOn = (getSystemService(Context.POWER_SERVICE) as? PowerManager)?.isInteractive ?: true
         }
         val keyguardManager = getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager

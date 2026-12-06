@@ -240,7 +240,7 @@ class NotificationMonitorService : NotificationListenerService() {
                 val action = intent?.action ?: return
                 val appCtx = applicationContext ?: return
                 val keyguardManager = appCtx.getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager
-                val isLocked = keyguardManager?.isKeyguardLocked ?: false
+                val isLocked = if (action == Intent.ACTION_USER_PRESENT) false else (keyguardManager?.isKeyguardLocked ?: false)
                 val shouldWake = FloatingBubbleService.shouldWakeBubbleOnUnlockEvent(
                     action = action,
                     hasUnreadSummary = preferences.hasUnreadSummary(),
