@@ -28,7 +28,7 @@ AItu là ứng dụng Android viết bằng **Kotlin** và **Jetpack Compose** (
   - `FloatingBubbleTextSelectionHelper`: Hỗ trợ chọn/sao chép văn bản gốc mượt mà ngay trong overlay (`TYPE_APPLICATION_OVERLAY`).
   - `FloatingBubbleVoiceHelper` & `VoiceBriefingManager`: Nhập liệu giọng nói dạng nhấn-giữ (kèm `SoundWaveVisualizerView`) và đọc tóm tắt bằng giọng nói.
   - `BubbleWakeActivity`: Trampoline trong suốt giúp đánh thức bong bóng ổn định từ nền trên Android 8+.
-  - `ShakeDetector`: Cảm biến lắc tối ưu pin với **FIFO batching 100ms** và tự động tắt khi tắt màn hình hoặc ở màn hình khóa.
+  - `ShakeDetector`: Cảm biến lắc **50Hz (`SENSOR_DELAY_GAME`)** kết hợp **3D Dot Product** (bắt chính xác mọi góc nghiêng cổ tay) và tự động tắt khi tắt màn hình hoặc ở màn hình khóa.
 
 ### 4. Nhảy Hội Thoại 2 Tầng, Đa Phiên & Báo Thức Thông Minh
 - **Nhảy hội thoại 2 tầng (`ChatIntentManager`):** Gắn mã phòng chat 5 ký tự **`ChatRefId`** và mở đúng hội thoại bằng `PendingIntent` tương thích chính sách Background Activity Launch (**BAL**) trên **Android 14/15**.

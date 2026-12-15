@@ -1,5 +1,8 @@
 package com.csorca.orcaaitu.service
 
+import android.hardware.SensorManager
+import kotlin.math.PI
+import kotlin.math.sin
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -216,6 +219,59 @@ class ShakeDetectorTest {
         val triggered = detector.processAcceleration(14.0f, 0f, 0f, earlyTime + 200_000_000L)
 
         assertTrue("Should not be blocked by cooldown on initial gesture at early boot timestamps", triggered)
+        assertEquals(1, shakeCount)
+    }
+
+    @Test
+    fun testSamplingConfig_lockedToGame50HzWithZeroLatency() {
+        assertEquals(SensorManager.SENSOR_DELAY_GAME, ShakeDetector.SAMPLING_DELAY)
+        assertEquals(0, ShakeDetector.MAX_REPORT_LATENCY_US)
+    }
+
+    @Test
+    fun testContinuousBriskWristShakeAt50Hz_detectsAcrossPhases() {
+        val scenarios = listOf(
+            3.5 to 16.0f,
+            4.5 to 16.0f,
+            5.0 to 18.0f,
+            6.0 to 22.0f
+        )
+        val dtMs = 20L
+        val phaseCount = 16
+
+        for ((freqHz, amp) in scenarios) {
+            for (phaseIdx in 0 until phaseCount) {
+                var shakeCount = 0
+                val detector = ShakeDetector { shakeCount++ }
+                val phi = (phaseIdx.toDouble() / phaseCount) * 2.0 * PI
+                val durationMs = ((1.5 / freqHz) * 1000.0).toLong() + dtMs
+                var triggered = false
+                var elapsedMs = 0L
+                while (elapsedMs <= durationMs) {
+                    val x = (amp * sin(2.0 * PI * freqHz * (elapsedMs / 1000.0) + phi)).toFloat()
+                    if (detector.processAcceleration(x, 0f, 0f, 1_000_000_000L + elapsedMs * 1_000_000L)) {
+                        triggered = true
+                        break
+                    }
+                    elapsedMs += dtMs
+                }
+                assertTrue("Expected 50Hz detection for freq=$freqHz Hz phaseIdx=$phaseIdx", triggered)
+                assertEquals(1, shakeCount)
+            }
+        }
+    }
+
+    @Test
+    fun testDiagonal45DegreeOppositeSignShake_triggersVia3DDotProduct() {
+        var shakeCount = 0
+        val detector = ShakeDetector { shakeCount++ }
+        val t0 = 50_000_000_000L
+
+        assertFalse(detector.processAcceleration(11.0f, -10.0f, 0f, t0))
+        assertFalse(detector.processAcceleration(-10.0f, 11.0f, 0f, t0 + 110_000_000L))
+        val triggered = detector.processAcceleration(11.0f, -10.0f, 0f, t0 + 220_000_000L)
+
+        assertTrue("Diagonal 45-degree shake with swapped dominant axes must trigger via 3D dot product", triggered)
         assertEquals(1, shakeCount)
     }
 }

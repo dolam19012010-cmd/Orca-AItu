@@ -487,7 +487,8 @@ class FloatingBubbleService : Service() {
         sensorHandler = sh
 
         shakeDetector = ShakeDetector {
-            Handler(Looper.getMainLooper()).post {
+            bubbleLifecycleHandler.post {
+                if (isDestroyedService || !isScreenOn) return@post
                 if (currentBubbleState == BubbleState.STATE_3_HIDDEN) {
                     val prefs = UserPreferences.getInstance(this@FloatingBubbleService)
                     if (prefs.isShakeToWakeEnabled()) {
@@ -1551,7 +1552,9 @@ class FloatingBubbleService : Service() {
                                 val tapTimestampNs = SystemClock.elapsedRealtimeNanos()
                                 expandFloatingCard(root, tapTimestampNs = tapTimestampNs)
                             }
-                            BubbleState.STATE_3_HIDDEN -> {}
+                            BubbleState.STATE_3_HIDDEN -> {
+                                transitionToBubbleState(BubbleState.STATE_1_ACTIVE)
+                            }
                         }
                     } else if (isDragging) {
                         // Thả tay sau khi kéo -> Snap mượt mà với quán tính vuốt & đàn hồi vật lý
