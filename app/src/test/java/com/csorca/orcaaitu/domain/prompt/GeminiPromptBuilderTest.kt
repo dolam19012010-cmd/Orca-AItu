@@ -1,6 +1,9 @@
 package com.csorca.orcaaitu.domain.prompt
 
 import com.csorca.orcaaitu.data.local.NotificationEntity
+import com.csorca.orcaaitu.data.local.SmartAlarmEntity
+import com.csorca.orcaaitu.data.local.SmartAlarmStatus
+import com.csorca.orcaaitu.worker.DataLifecycleWorker
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -214,5 +217,81 @@ class GeminiPromptBuilderTest {
         assertTrue(enEmpty.contains("=== USER MESSAGE (IF ANY) ==="))
         assertTrue(enEmpty.contains("(None)"))
         assertTrue(enEmpty.contains("MUST retain in Part 2"))
+    }
+
+    @Test
+    fun testBuildSummaryPrompt_includesResolvedPrecedenceOverContextualMemory() {
+        val now = System.currentTimeMillis()
+        val cancelled = listOf(
+            SmartAlarmEntity("TASK_C", "Đặt vé tàu", now, "Đã hủy", status = SmartAlarmStatus.CANCELLED)
+        )
+        val completed = listOf(
+            SmartAlarmEntity("TASK_D", "Nộp hồ sơ", now, "Đã xong", status = SmartAlarmStatus.COMPLETED)
+        )
+
+        val viPrompt = GeminiPromptBuilder.buildSummaryPrompt(
+            notifications = emptyList(),
+            cancelledTasks = cancelled,
+            completedTasks = completed,
+            contextualMemorySnippet = "- Đặt vé tàu trước thứ 6",
+            language = com.csorca.orcaaitu.ui.locale.AppLanguage.VIETNAMESE
+        )
+        assertTrue(viPrompt.contains("Đặt vé tàu [ĐÃ HỦY]"))
+        assertTrue(viPrompt.contains("Nộp hồ sơ [ĐÃ HOÀN THÀNH]"))
+        assertTrue(viPrompt.contains("LUÔN có độ ưu tiên cao hơn [TRÍ NHỚ NGỮ CẢNH GẦN ĐÂY]"))
+
+        val enPrompt = GeminiPromptBuilder.buildSummaryPrompt(
+            notifications = emptyList(),
+            cancelledTasks = cancelled,
+            completedTasks = completed,
+            contextualMemorySnippet = "- Book train tickets",
+            language = com.csorca.orcaaitu.ui.locale.AppLanguage.ENGLISH
+        )
+        assertTrue(enPrompt.contains("Đặt vé tàu [CANCELLED]"))
+        assertTrue(enPrompt.contains("Nộp hồ sơ [COMPLETED]"))
+        assertTrue(enPrompt.contains("[CANCELLED] and [COMPLETED] statuses ALWAYS override [RECENT CONTEXTUAL MEMORY]"))
+    }
+
+    @Test
+    fun testDataLifecycleRollupPrompt_includesCancelledCompletedPruneSection() {
+        val now = System.currentTimeMillis()
+        val active = listOf(
+            SmartAlarmEntity("ALM_A", "Khám sức khỏe định kỳ", now + 86_400_000L, "09:00 Ngày mai", status = SmartAlarmStatus.ACTIVE)
+        )
+        val cancelled = listOf(
+            SmartAlarmEntity("TASK_C", "Mua bàn phím mới", now, "Đã hủy", status = SmartAlarmStatus.CANCELLED)
+        )
+        val completed = listOf(
+            SmartAlarmEntity("TASK_D", "Đóng tiền điện", now, "Đã xong", status = SmartAlarmStatus.COMPLETED)
+        )
+
+        val viPrompt = DataLifecycleWorker.buildContextualMemoryRollupPrompt(
+            todayStr = "15/12/2026",
+            previousMemory = "- Mua bàn phím mới\n- Đóng tiền điện",
+            fixedContext = "",
+            combinedText = "【Ca: 18:00】\n- Đóng tiền điện [ĐÃ HOÀN THÀNH]",
+            activeAlarms = active,
+            cancelledAlarms = cancelled,
+            completedAlarms = completed,
+            isEn = false
+        )
+        assertTrue(viPrompt.contains("[VIỆC ĐÃ HỦY / ĐÃ HOÀN THÀNH (7 NGÀY QUA) — BẮT BUỘC XÓA KHỎI TRÍ NHỚ]"))
+        assertTrue(viPrompt.contains("- Mua bàn phím mới [ĐÃ HỦY]"))
+        assertTrue(viPrompt.contains("- Đóng tiền điện [ĐÃ HOÀN THÀNH]"))
+        assertTrue(viPrompt.contains("Khám sức khỏe định kỳ"))
+
+        val enPrompt = DataLifecycleWorker.buildContextualMemoryRollupPrompt(
+            todayStr = "15/12/2026",
+            previousMemory = "- Buy new keyboard",
+            fixedContext = "",
+            combinedText = "【Ca: 18:00】",
+            activeAlarms = active,
+            cancelledAlarms = cancelled,
+            completedAlarms = completed,
+            isEn = true
+        )
+        assertTrue(enPrompt.contains("[CANCELLED / COMPLETED TASKS (LAST 7 DAYS) — MUST PRUNE FROM MEMORY]"))
+        assertTrue(enPrompt.contains("- Mua bàn phím mới [CANCELLED]"))
+        assertTrue(enPrompt.contains("- Đóng tiền điện [COMPLETED]"))
     }
 }

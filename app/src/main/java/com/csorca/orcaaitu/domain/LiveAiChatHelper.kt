@@ -531,8 +531,16 @@ object LiveAiChatHelper {
         } else {
             prefs.getPromptPersona()
         }
-        val cancelledTasks = SystemAlarmHelper.filterRecentCancelled(db.smartAlarmDao().getCancelledAlarms())
-        val completedTasks = if (prefs.isContextualMemoryRollupEnabled() || prefs.isLongTermTasksContextEnabled()) db.smartAlarmDao().getCompletedAlarms() else emptyList()
+        val cancelledTasks = SystemAlarmHelper.filterRecentByStatus(
+            db.smartAlarmDao().getCancelledAlarms(),
+            com.csorca.orcaaitu.data.local.SmartAlarmStatus.CANCELLED,
+            SystemAlarmHelper.AI_RESOLVED_RETENTION_MS
+        )
+        val completedTasks = SystemAlarmHelper.filterRecentByStatus(
+            db.smartAlarmDao().getCompletedAlarms(),
+            com.csorca.orcaaitu.data.local.SmartAlarmStatus.COMPLETED,
+            SystemAlarmHelper.AI_RESOLVED_RETENTION_MS
+        )
 
         val contextualMemorySnippet = if (prefs.isContextualMemoryRollupEnabled()) {
             try {
@@ -547,8 +555,8 @@ object LiveAiChatHelper {
             }
         } else ""
 
-        val previousSummary = if (cancelledTasks.isNotEmpty() && rawPreviousSummary.isNotBlank()) {
-            tagCancelledTasksInSummary(rawPreviousSummary, cancelledTasks)
+        val previousSummary = if ((cancelledTasks.isNotEmpty() || completedTasks.isNotEmpty()) && rawPreviousSummary.isNotBlank()) {
+            tagResolvedTasksInSummary(rawPreviousSummary, cancelledTasks, completedTasks)
         } else {
             rawPreviousSummary
         }
@@ -691,8 +699,18 @@ object LiveAiChatHelper {
     fun tagCancelledTasksInSummary(
         summaryContent: String,
         cancelledTasks: List<com.csorca.orcaaitu.data.local.SmartAlarmEntity>
+    ): String = tagResolvedTasksInSummary(summaryContent, cancelledTasks, emptyList())
+
+    /**
+     * Tags cancelled tasks with [ĐÃ HỦY] and completed tasks with [ĐÃ HOÀN THÀNH] inside Part 2 task sections
+     * so AI prompts and daily memory rollups never resurrect resolved items.
+     */
+    fun tagResolvedTasksInSummary(
+        summaryContent: String,
+        cancelledTasks: List<com.csorca.orcaaitu.data.local.SmartAlarmEntity>,
+        completedTasks: List<com.csorca.orcaaitu.data.local.SmartAlarmEntity> = emptyList()
     ): String {
-        if (cancelledTasks.isEmpty() || summaryContent.isBlank()) return summaryContent
+        if ((cancelledTasks.isEmpty() && completedTasks.isEmpty()) || summaryContent.isBlank()) return summaryContent
         var inTaskSection = false
         val taggedLines = summaryContent.lines().map { line ->
             val trimmed = line.trim()
@@ -710,7 +728,7 @@ object LiveAiChatHelper {
                 return@map line
             }
 
-            if (!inTaskSection || trimmed.contains("[ĐÃ HỦY]")) {
+            if (!inTaskSection || trimmed.contains("[ĐÃ HỦY]") || trimmed.contains("[ĐÃ HOÀN THÀNH]")) {
                 return@map line
             }
 
@@ -722,10 +740,13 @@ object LiveAiChatHelper {
                 .replace(TASK_TIME_SUFFIX_REGEX, "")
                 .trim()
 
-            val isCancelled = cleanLineTitle.isNotBlank() &&
-                cancelledTasks.any { SystemAlarmHelper.isTitleMatching(it.taskTitle, cleanLineTitle) }
+            if (cleanLineTitle.isBlank()) return@map line
 
-            if (isCancelled) "$line [ĐÃ HỦY]" else line
+            when {
+                cancelledTasks.any { SystemAlarmHelper.isTitleMatching(it.taskTitle, cleanLineTitle) } -> "$line [ĐÃ HỦY]"
+                completedTasks.any { SystemAlarmHelper.isTitleMatching(it.taskTitle, cleanLineTitle) } -> "$line [ĐÃ HOÀN THÀNH]"
+                else -> line
+            }
         }
         return taggedLines.joinToString("\n")
     }

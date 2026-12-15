@@ -272,6 +272,27 @@ class LocalRetrieverTest {
         assertFalse(snippet.contains("19036789123456"))
         assertFalse(snippet.contains("001099012345"))
     }
+
+    @Test
+    fun testRetrieve_includesResolvedTasksOverrideBlockWhenProvided() = runTest {
+        val now = System.currentTimeMillis()
+        val retrieved = localRetriever.retrieve(
+            userPrompt = "Hôm nay còn việc gì không?",
+            decision = Round1Decision(neededNoteIds = emptyList(), senderFilter = emptyList(), reasoning = "Check tasks"),
+            recentContextualMemory = "- Gửi báo giá khách A",
+            cancelledTasks = listOf(
+                SmartAlarmEntity("TASK_C", "Gửi báo giá khách A", now, "Đã hủy", status = SmartAlarmStatus.CANCELLED)
+            ),
+            completedTasks = listOf(
+                SmartAlarmEntity("TASK_D", "Thanh toán hóa đơn", now, "Đã xong", status = SmartAlarmStatus.COMPLETED)
+            )
+        )
+
+        assertTrue(retrieved.assembledRound2Prompt.contains("=== NHIỆM VỤ ĐÃ HỦY / ĐÃ HOÀN THÀNH GẦN ĐÂY ==="))
+        assertTrue(retrieved.assembledRound2Prompt.contains("- Gửi báo giá khách A [ĐÃ HỦY]"))
+        assertTrue(retrieved.assembledRound2Prompt.contains("- Thanh toán hóa đơn [ĐÃ HOÀN THÀNH]"))
+        assertTrue(retrieved.assembledRound2Prompt.contains("luôn ưu tiên cao hơn Trí nhớ ngữ cảnh gần đây"))
+    }
 }
 
 /**

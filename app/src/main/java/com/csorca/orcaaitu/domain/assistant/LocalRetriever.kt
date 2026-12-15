@@ -57,7 +57,9 @@ class LocalRetriever(
         timezoneId: String = "Asia/Ho_Chi_Minh",
         language: AppLanguage = AppLanguage.VIETNAMESE,
         customFixedContext: String = "",
-        recentContextualMemory: String = ""
+        recentContextualMemory: String = "",
+        cancelledTasks: List<SmartAlarmEntity> = emptyList(),
+        completedTasks: List<SmartAlarmEntity> = emptyList()
     ): RetrievedContext {
         // 1. Retrieve notes from Room DB
         val retrievedNotes = try {
@@ -102,7 +104,9 @@ class LocalRetriever(
             timezoneId = timezoneId,
             language = language,
             customFixedContext = customFixedContext,
-            recentContextualMemory = recentContextualMemory
+            recentContextualMemory = recentContextualMemory,
+            cancelledTasks = cancelledTasks,
+            completedTasks = completedTasks
         )
 
         return RetrievedContext(
@@ -311,7 +315,9 @@ class LocalRetriever(
         timezoneId: String = "Asia/Ho_Chi_Minh",
         language: AppLanguage = AppLanguage.VIETNAMESE,
         customFixedContext: String = "",
-        recentContextualMemory: String = ""
+        recentContextualMemory: String = "",
+        cancelledTasks: List<SmartAlarmEntity> = emptyList(),
+        completedTasks: List<SmartAlarmEntity> = emptyList()
     ): String {
         return buildString {
             appendLine(getRealTimeAnchorLine(System.currentTimeMillis(), timezoneId, language))
@@ -352,6 +358,18 @@ class LocalRetriever(
             }
             appendLine("LƯU Ý ĐẶC BIỆT: Đây là các NHIỆM VỤ / BÁO THỨC trên bảng công việc (TaskBoard). Khi người dùng hỏi, yêu cầu sửa, đổi giờ, dời lịch hoặc hủy các đầu việc này, hãy đối chiếu trực tiếp danh sách trên. TUYỆT ĐỐI KHÔNG coi đây là Ghi chú (Notes) và KHÔNG ĐƯỢC đòi Note ID!")
             appendLine()
+
+            if (cancelledTasks.isNotEmpty() || completedTasks.isNotEmpty()) {
+                appendLine("=== NHIỆM VỤ ĐÃ HỦY / ĐÃ HOÀN THÀNH GẦN ĐÂY ===")
+                cancelledTasks.map { it.taskTitle.trim() }.filter { it.isNotBlank() }.distinct().take(25).forEach { title ->
+                    appendLine("- $title [ĐÃ HỦY]")
+                }
+                completedTasks.map { it.taskTitle.trim() }.filter { it.isNotBlank() }.distinct().take(15).forEach { title ->
+                    appendLine("- $title [ĐÃ HOÀN THÀNH]")
+                }
+                appendLine("LƯU Ý: Trạng thái [ĐÃ HỦY] / [ĐÃ HOÀN THÀNH] luôn ưu tiên cao hơn Trí nhớ ngữ cảnh gần đây và Tóm tắt phiên trước — tuyệt đối không nhắc các việc này là còn tồn hay cần làm.")
+                appendLine()
+            }
 
             if (catalogSnippet.isNotBlank()) {
                 appendLine("=== MỤC LỤC KHO GHI CHÚ (SMART NOTES CATALOG) ===")

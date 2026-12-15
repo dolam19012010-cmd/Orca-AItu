@@ -6,12 +6,15 @@ import com.csorca.orcaaitu.data.local.AppDatabase
 import com.csorca.orcaaitu.data.local.NotificationDao
 import com.csorca.orcaaitu.data.local.SharedNoteEntity
 import com.csorca.orcaaitu.data.local.SmartAlarmDao
+import com.csorca.orcaaitu.data.local.SmartAlarmStatus
 import com.csorca.orcaaitu.data.local.SummaryDao
 import com.csorca.orcaaitu.data.local.SummaryHistoryEntity
 import com.csorca.orcaaitu.data.preferences.AssistantThinkingLevel
 import com.csorca.orcaaitu.data.preferences.SummarySessionConfig
 import com.csorca.orcaaitu.data.preferences.UserPreferences
+import com.csorca.orcaaitu.domain.LiveAiChatHelper
 import com.csorca.orcaaitu.domain.ai.SequentialAiQueue
+import com.csorca.orcaaitu.domain.alarm.SystemAlarmHelper
 import com.csorca.orcaaitu.domain.prompt.PromptPersona
 import com.csorca.orcaaitu.data.remote.ApiKeyConfig
 import com.csorca.orcaaitu.data.remote.ManagedProxyClient
@@ -312,17 +315,52 @@ class AssistantPipeline(
 
             val activeAlarms = try {
                 activeSmartAlarmDao?.getActiveAlarms() ?: emptyList()
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 Log.w(TAG, "Không thể lấy danh sách active alarms: ${e.message}")
                 emptyList()
             }
+            val cancelledTasks = try {
+                activeSmartAlarmDao?.let {
+                    SystemAlarmHelper.filterRecentByStatus(
+                        it.getCancelledAlarms(),
+                        SmartAlarmStatus.CANCELLED,
+                        SystemAlarmHelper.AI_RESOLVED_RETENTION_MS
+                    )
+                } ?: emptyList()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                emptyList()
+            }
+            val completedTasks = try {
+                activeSmartAlarmDao?.let {
+                    SystemAlarmHelper.filterRecentByStatus(
+                        it.getCompletedAlarms(),
+                        SmartAlarmStatus.COMPLETED,
+                        SystemAlarmHelper.AI_RESOLVED_RETENTION_MS
+                    )
+                } ?: emptyList()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                emptyList()
+            }
 
-            val previousSummary = try {
+            val rawPreviousSummary = try {
                 activeSummaryDao?.getLatestSummaryForSession(targetSessionId)?.summaryContent
                     ?: if (targetSessionId == SummarySessionConfig.MAIN_SESSION_ID) activeSummaryDao?.getLatestSummary()?.summaryContent else null
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 Log.w(TAG, "Không thể lấy tóm tắt phiên trước: ${e.message}")
                 null
+            }
+            val previousSummary = if (!rawPreviousSummary.isNullOrBlank() && (cancelledTasks.isNotEmpty() || completedTasks.isNotEmpty())) {
+                LiveAiChatHelper.tagResolvedTasksInSummary(rawPreviousSummary, cancelledTasks, completedTasks)
+            } else {
+                rawPreviousSummary
             }
 
             val retrievedContext = localRetriever.retrieve(
@@ -337,7 +375,9 @@ class AssistantPipeline(
                 timezoneId = timezoneId,
                 language = effectiveLanguage,
                 customFixedContext = customFixedContext,
-                recentContextualMemory = recentContextualMemory
+                recentContextualMemory = recentContextualMemory,
+                cancelledTasks = cancelledTasks,
+                completedTasks = completedTasks
             )
 
             // =========================================================================

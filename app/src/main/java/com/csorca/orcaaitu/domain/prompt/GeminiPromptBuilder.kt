@@ -138,7 +138,7 @@ object GeminiPromptBuilder {
                     contentBuilder.append("  - $title [ĐÃ HOÀN THÀNH]\n")
                 }
             }
-            contentBuilder.append("⚡ Bắt buộc tôn trọng các nhãn trên: Việc có nhãn [ĐÃ HỦY] hoặc [ĐÃ HOÀN THÀNH] thì tuyệt đối không xếp vào mục cần làm (To-Do/Planned).\n\n")
+            contentBuilder.append("⚡ Bắt buộc tôn trọng các nhãn trên: Việc có nhãn [ĐÃ HỦY] hoặc [ĐÃ HOÀN THÀNH] thì tuyệt đối không xếp vào mục cần làm (To-Do/Planned). Trạng thái [ĐÃ HỦY] và [ĐÃ HOÀN THÀNH] LUÔN có độ ưu tiên cao hơn [TRÍ NHỚ NGỮ CẢNH GẦN ĐÂY] và [BÁO CÁO CA TRƯỚC]: nếu một việc đã hủy hoặc hoàn thành vẫn xuất hiện ở đó (kể cả khác cách diễn đạt), tuyệt đối bỏ qua và không tạo lại sự kiện cũ đó (chỉ tạo mới nếu tin nhắn MỚI phát sinh mốc ngày/giờ mới).\n\n")
         }
 
         // 7. Custom User Context
@@ -308,7 +308,7 @@ object GeminiPromptBuilder {
                     contentBuilder.append("  - $title [COMPLETED]\n")
                 }
             }
-            contentBuilder.append("⚡ Strictly respect the above labels: Items with [CANCELLED] or [COMPLETED] MUST NOT be placed into To-Do or Planned tasks.\n\n")
+            contentBuilder.append("⚡ Strictly respect the above labels: Items with [CANCELLED] or [COMPLETED] MUST NOT be placed into To-Do or Planned tasks. [CANCELLED] and [COMPLETED] statuses ALWAYS override [RECENT CONTEXTUAL MEMORY] and [PREVIOUS SHIFT REPORT]: if a cancelled or completed task still appears there (even with different wording), ignore it and never recreate that old occurrence (only create a new task if NEW messages introduce a genuinely new date/time).\n\n")
         }
 
         // 7. Custom User Context

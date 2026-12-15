@@ -555,4 +555,59 @@ class SystemAlarmHelperTest {
         assertEquals("ALM_PREFIX_NEW", resForward?.alarmId)
         assertEquals("ALM_PREFIX_NEW", resReverse?.alarmId)
     }
+
+    @Test
+    fun testFilterRecentByStatus_enforcesWindowAndDeduplicatesByNormalizedTitle() {
+        val now = 1_700_000_000_000L
+        val newestCancelled = com.csorca.orcaaitu.data.local.SmartAlarmEntity(
+            alarmId = "TASK_1",
+            taskTitle = "Họp giao ban sáng",
+            targetTimeMillis = now,
+            targetDateLabel = "Đã hủy",
+            status = com.csorca.orcaaitu.data.local.SmartAlarmStatus.CANCELLED,
+            updatedAt = now - 3600_000L
+        )
+        val olderDuplicateCancelled = com.csorca.orcaaitu.data.local.SmartAlarmEntity(
+            alarmId = "ALM_OLD_1",
+            taskTitle = "  họp giao ban sáng! ",
+            targetTimeMillis = now,
+            targetDateLabel = "08:30",
+            status = com.csorca.orcaaitu.data.local.SmartAlarmStatus.CANCELLED,
+            updatedAt = now - 10 * 3600_000L
+        )
+        val expiredCancelled = com.csorca.orcaaitu.data.local.SmartAlarmEntity(
+            alarmId = "ALM_EXPIRED",
+            taskTitle = "Việc cũ tuần trước",
+            targetTimeMillis = now,
+            targetDateLabel = "Đã hủy",
+            status = com.csorca.orcaaitu.data.local.SmartAlarmStatus.CANCELLED,
+            updatedAt = now - SystemAlarmHelper.AI_RESOLVED_RETENTION_MS - 1000L
+        )
+        val completedTask = com.csorca.orcaaitu.data.local.SmartAlarmEntity(
+            alarmId = "TASK_2",
+            taskTitle = "Nộp báo cáo tuần",
+            targetTimeMillis = now,
+            targetDateLabel = "Đã xong",
+            status = com.csorca.orcaaitu.data.local.SmartAlarmStatus.COMPLETED,
+            updatedAt = now - 5 * 3600_000L
+        )
+
+        val cancelled = SystemAlarmHelper.filterRecentByStatus(
+            alarms = listOf(olderDuplicateCancelled, newestCancelled, expiredCancelled, completedTask),
+            status = com.csorca.orcaaitu.data.local.SmartAlarmStatus.CANCELLED,
+            retentionMs = SystemAlarmHelper.AI_RESOLVED_RETENTION_MS,
+            nowMillis = now
+        )
+        assertEquals(1, cancelled.size)
+        assertEquals("TASK_1", cancelled.first().alarmId)
+
+        val completed = SystemAlarmHelper.filterRecentByStatus(
+            alarms = listOf(olderDuplicateCancelled, newestCancelled, expiredCancelled, completedTask),
+            status = com.csorca.orcaaitu.data.local.SmartAlarmStatus.COMPLETED,
+            retentionMs = SystemAlarmHelper.AI_RESOLVED_RETENTION_MS,
+            nowMillis = now
+        )
+        assertEquals(1, completed.size)
+        assertEquals("TASK_2", completed.first().alarmId)
+    }
 }

@@ -68,6 +68,8 @@ object SystemAlarmHelper {
 
     private const val TAG = "SystemAlarmHelper"
     const val CANCELLED_RETENTION_MS = 48L * 3600L * 1000L
+    const val AI_RESOLVED_RETENTION_MS = 72L * 3600L * 1000L
+    const val MEMORY_ROLLUP_RETENTION_MS = 7L * 24L * 3600L * 1000L
     @OptIn(ExperimentalCoroutinesApi::class)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO.limitedParallelism(1))
 
@@ -251,6 +253,28 @@ object SystemAlarmHelper {
     ): List<SmartAlarmEntity> {
         val cutoff = nowMillis - CANCELLED_RETENTION_MS
         return alarms.filter { it.status == SmartAlarmStatus.CANCELLED && it.updatedAt >= cutoff }
+    }
+
+    /**
+     * Lọc các nhiệm vụ theo trạng thái trong cửa sổ [retentionMs] và khử trùng theo tiêu đề chuẩn hóa (giữ bản mới nhất).
+     */
+    fun filterRecentByStatus(
+        alarms: List<SmartAlarmEntity>,
+        status: SmartAlarmStatus,
+        retentionMs: Long,
+        nowMillis: Long = System.currentTimeMillis()
+    ): List<SmartAlarmEntity> {
+        val cutoff = nowMillis - retentionMs
+        val filtered = alarms.filter { it.status == status && it.updatedAt >= cutoff }
+        if (filtered.isEmpty()) return emptyList()
+        val byNormTitle = LinkedHashMap<String, SmartAlarmEntity>(filtered.size)
+        for (alarm in filtered.sortedByDescending { it.updatedAt }) {
+            val norm = normalizeTitle(alarm.taskTitle)
+            if (norm.isNotEmpty() && !byNormTitle.containsKey(norm)) {
+                byNormTitle[norm] = alarm
+            }
+        }
+        return byNormTitle.values.toList()
     }
 
     /**
@@ -935,118 +959,100 @@ object SystemAlarmHelper {
         }
     }
 
-    /**
-     * Marks a task as COMPLETED in DB and clears its active alarm hardware triggers.
-     */
-    fun markTaskCompleted(context: Context, taskTitle: String, alarmId: String? = null) {
+    private fun stableTaskId(cleanTitle: String): String =
+        "TASK_${(normalizeTitle(cleanTitle).hashCode() and 0x7FFFFFFF).toString(16)}"
+
+    private fun findMatchingAlarms(
+        allAlarms: List<SmartAlarmEntity>,
+        cleanTitle: String,
+        alarmId: String?
+    ): List<SmartAlarmEntity> {
+        val normTitle = normalizeTitle(cleanTitle)
+        return allAlarms.filter {
+            (alarmId != null && it.alarmId == alarmId) ||
+                isTitleMatching(it.taskTitle, cleanTitle) ||
+                (normTitle.isNotEmpty() && normalizeTitle(it.taskTitle) == normTitle)
+        }
+    }
+
+    private fun markTaskResolved(
+        context: Context,
+        taskTitle: String,
+        alarmId: String?,
+        status: SmartAlarmStatus,
+        label: String
+    ) {
         val cleanTitle = cleanTaskTitle(taskTitle)
         disarmAlarmHardwareOnly(context, cleanTitle, alarmId)
         try {
             com.csorca.orcaaitu.data.preferences.UserPreferences.getInstance(context).setTaskPinned(cleanTitle, false)
         } catch (e: Throwable) {
-            Log.e(TAG, "Lỗi unpin task completed: ${e.message}")
+            Log.e(TAG, "Lỗi unpin task $status: ${e.message}")
         }
         scope.launch {
             try {
                 val dao = AppDatabase.getDatabase(context).smartAlarmDao()
-                val allAlarms = dao.getAllAlarms()
-                val matching = allAlarms.filter {
-                    (alarmId != null && it.alarmId == alarmId) ||
-                    isTitleMatching(it.taskTitle, cleanTitle) ||
-                    normalizeTitle(it.taskTitle) == normalizeTitle(cleanTitle)
-                }
+                val matching = findMatchingAlarms(dao.getAllAlarms(), cleanTitle, alarmId)
+                val stableTitleId = stableTaskId(cleanTitle)
 
-                // Cập nhật tất cả các bản ghi liên quan thành COMPLETED và hủy intent AlarmManager
                 matching.forEach { entity ->
                     cancelAlarmManagerIntents(context, entity.alarmId, entity.intervalMinutes)
-                    dao.updateStatus(entity.alarmId, SmartAlarmStatus.COMPLETED)
+                    if (entity.alarmId != stableTitleId) {
+                        dao.deleteAlarmById(entity.alarmId)
+                    }
+                }
+                if (!alarmId.isNullOrBlank() && alarmId != stableTitleId) {
+                    dao.deleteAlarmById(alarmId)
                 }
 
-                dao.updateStatusByTitle(cleanTitle, SmartAlarmStatus.COMPLETED)
-
-                val stableTitleId = "TASK_${(normalizeTitle(cleanTitle).hashCode() and 0x7FFFFFFF).toString(16)}"
-                val id = alarmId ?: stableTitleId
                 dao.insertOrUpdate(
                     SmartAlarmEntity(
-                        alarmId = id,
+                        alarmId = stableTitleId,
                         taskTitle = cleanTitle,
                         targetTimeMillis = System.currentTimeMillis(),
-                        targetDateLabel = "Đã xong",
-                        status = SmartAlarmStatus.COMPLETED
+                        targetDateLabel = label,
+                        status = status
                     )
                 )
-                if (id != stableTitleId) {
-                    dao.insertOrUpdate(
-                        SmartAlarmEntity(
-                            alarmId = stableTitleId,
-                            taskTitle = cleanTitle,
-                            targetTimeMillis = System.currentTimeMillis(),
-                            targetDateLabel = "Đã xong",
-                            status = SmartAlarmStatus.COMPLETED
-                        )
-                    )
-                }
             } catch (e: Exception) {
-                Log.e(TAG, "Lỗi đánh dấu COMPLETED", e)
+                Log.e(TAG, "Lỗi đánh dấu $status", e)
             }
         }
+    }
+
+    private fun revertTaskToProposed(context: Context, taskTitle: String, alarmId: String?) {
+        val cleanTitle = cleanTaskTitle(taskTitle)
+        scope.launch {
+            try {
+                val dao = AppDatabase.getDatabase(context).smartAlarmDao()
+                dao.updateStatusByTitle(cleanTitle, SmartAlarmStatus.PROPOSED)
+                if (!alarmId.isNullOrBlank()) {
+                    dao.updateStatus(alarmId, SmartAlarmStatus.PROPOSED)
+                }
+                dao.updateStatus(stableTaskId(cleanTitle), SmartAlarmStatus.PROPOSED)
+                findMatchingAlarms(dao.getAllAlarms(), cleanTitle, alarmId).forEach { entity ->
+                    if (entity.status != SmartAlarmStatus.PROPOSED) {
+                        dao.updateStatus(entity.alarmId, SmartAlarmStatus.PROPOSED)
+                    }
+                }
+            } catch (e: Exception) {
+                Log.e(TAG, "Lỗi khôi phục nhiệm vụ về PROPOSED", e)
+            }
+        }
+    }
+
+    /**
+     * Marks a task as COMPLETED in DB and clears its active alarm hardware triggers.
+     */
+    fun markTaskCompleted(context: Context, taskTitle: String, alarmId: String? = null) {
+        markTaskResolved(context, taskTitle, alarmId, SmartAlarmStatus.COMPLETED, "Đã xong")
     }
 
     /**
      * Marks a task as CANCELLED in DB and ensures AI will never regenerate it.
      */
     fun markTaskCancelled(context: Context, taskTitle: String, alarmId: String? = null) {
-        val cleanTitle = cleanTaskTitle(taskTitle)
-        disarmAlarmHardwareOnly(context, cleanTitle, alarmId)
-        try {
-            com.csorca.orcaaitu.data.preferences.UserPreferences.getInstance(context).setTaskPinned(cleanTitle, false)
-        } catch (e: Throwable) {
-            Log.e(TAG, "Lỗi unpin task cancelled: ${e.message}")
-        }
-        scope.launch {
-            try {
-                val dao = AppDatabase.getDatabase(context).smartAlarmDao()
-                val allAlarms = dao.getAllAlarms()
-                val matching = allAlarms.filter {
-                    (alarmId != null && it.alarmId == alarmId) ||
-                    isTitleMatching(it.taskTitle, cleanTitle) ||
-                    normalizeTitle(it.taskTitle) == normalizeTitle(cleanTitle)
-                }
-
-                // Cập nhật tất cả các bản ghi liên quan thành CANCELLED và hủy intent AlarmManager
-                matching.forEach { entity ->
-                    cancelAlarmManagerIntents(context, entity.alarmId, entity.intervalMinutes)
-                    dao.updateStatus(entity.alarmId, SmartAlarmStatus.CANCELLED)
-                }
-
-                dao.updateStatusByTitle(cleanTitle, SmartAlarmStatus.CANCELLED)
-
-                val stableTitleId = "TASK_${(normalizeTitle(cleanTitle).hashCode() and 0x7FFFFFFF).toString(16)}"
-                val id = alarmId ?: stableTitleId
-                dao.insertOrUpdate(
-                    SmartAlarmEntity(
-                        alarmId = id,
-                        taskTitle = cleanTitle,
-                        targetTimeMillis = System.currentTimeMillis(),
-                        targetDateLabel = "Đã hủy",
-                        status = SmartAlarmStatus.CANCELLED
-                    )
-                )
-                if (id != stableTitleId) {
-                    dao.insertOrUpdate(
-                        SmartAlarmEntity(
-                            alarmId = stableTitleId,
-                            taskTitle = cleanTitle,
-                            targetTimeMillis = System.currentTimeMillis(),
-                            targetDateLabel = "Đã hủy",
-                            status = SmartAlarmStatus.CANCELLED
-                        )
-                    )
-                }
-            } catch (e: Exception) {
-                Log.e(TAG, "Lỗi đánh dấu CANCELLED", e)
-            }
-        }
+        markTaskResolved(context, taskTitle, alarmId, SmartAlarmStatus.CANCELLED, "Đã hủy")
     }
 
     /**
@@ -1054,20 +1060,7 @@ object SystemAlarmHelper {
      * Resets status to PROPOSED in DB so the task reappears in active tasks and floating chat bubble.
      */
     fun restoreCancelledTask(context: Context, taskTitle: String, alarmId: String? = null) {
-        val cleanTitle = cleanTaskTitle(taskTitle)
-        scope.launch {
-            try {
-                val dao = AppDatabase.getDatabase(context).smartAlarmDao()
-                dao.updateStatusByTitle(cleanTitle, SmartAlarmStatus.PROPOSED)
-                if (alarmId != null) {
-                    dao.updateStatus(alarmId, SmartAlarmStatus.PROPOSED)
-                }
-                val stableTitleId = "TASK_${(normalizeTitle(cleanTitle).hashCode() and 0x7FFFFFFF).toString(16)}"
-                dao.updateStatus(stableTitleId, SmartAlarmStatus.PROPOSED)
-            } catch (e: Exception) {
-                Log.e(TAG, "Lỗi khôi phục nhiệm vụ đã hủy", e)
-            }
-        }
+        revertTaskToProposed(context, taskTitle, alarmId)
     }
 
     /**
@@ -1075,21 +1068,7 @@ object SystemAlarmHelper {
      * Allows user to continue tracking tasks they accidentally marked complete.
      */
     fun uncompleteTask(context: Context, taskTitle: String, alarmId: String? = null) {
-        val cleanTitle = cleanTaskTitle(taskTitle)
-        scope.launch {
-            try {
-                val dao = AppDatabase.getDatabase(context).smartAlarmDao()
-                dao.updateStatusByTitle(cleanTitle, SmartAlarmStatus.PROPOSED)
-                if (alarmId != null) {
-                    dao.updateStatus(alarmId, SmartAlarmStatus.PROPOSED)
-                }
-                val stableTitleId = "TASK_${(normalizeTitle(cleanTitle).hashCode() and 0x7FFFFFFF).toString(16)}"
-                dao.updateStatus(stableTitleId, SmartAlarmStatus.PROPOSED)
-                Log.d(TAG, "Đã đưa nhiệm vụ đã hoàn thành về PROPOSED: $cleanTitle")
-            } catch (e: Exception) {
-                Log.e(TAG, "Lỗi đưa nhiệm vụ về chưa hoàn thành", e)
-            }
-        }
+        revertTaskToProposed(context, taskTitle, alarmId)
     }
 
     /**

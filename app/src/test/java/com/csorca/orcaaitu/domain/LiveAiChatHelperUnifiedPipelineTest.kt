@@ -190,4 +190,53 @@ class LiveAiChatHelperUnifiedPipelineTest {
         assertFalse(afterDismiss.isRunning)
         assertEquals(null, afterDismiss.errorMessage)
     }
+
+    @Test
+    fun testTagResolvedTasksInSummary_tagsBothCancelledAndCompletedWithoutTouchingAdvice() {
+        val summary = """
+            === PHẦN 1: LỜI NHẮN NHẸ NHÀNG ===
+            - Nộp báo cáo tuần và Mua văn phòng phẩm nhớ giữ hóa đơn nhé.
+
+            === PHẦN 2: BẢNG ĐIỀU PHỐI NHIỆM VỤ ===
+            ### 🔴 NHIỆM VỤ PHẢI LÀM (TO-DO)
+            - Nộp báo cáo tuần | Nguồn: Sếp | Hạn: 17:00
+            - Mua văn phòng phẩm | Nguồn: Kho | Hạn: 15:00
+            - Họp giao ban đầu ca | Nguồn: Đội trưởng | Hạn: 08:30
+            - Gửi hợp đồng mới | Nguồn: Kinh doanh | Hạn: 10:00 [ĐÃ HỦY]
+        """.trimIndent()
+
+        val cancelled = listOf(
+            SmartAlarmEntity(
+                alarmId = "TASK_1",
+                taskTitle = "Mua văn phòng phẩm",
+                targetTimeMillis = System.currentTimeMillis(),
+                targetDateLabel = "Đã hủy",
+                status = SmartAlarmStatus.CANCELLED
+            ),
+            SmartAlarmEntity(
+                alarmId = "TASK_4",
+                taskTitle = "Gửi hợp đồng mới",
+                targetTimeMillis = System.currentTimeMillis(),
+                targetDateLabel = "Đã hủy",
+                status = SmartAlarmStatus.CANCELLED
+            )
+        )
+        val completed = listOf(
+            SmartAlarmEntity(
+                alarmId = "TASK_2",
+                taskTitle = "Nộp báo cáo tuần",
+                targetTimeMillis = System.currentTimeMillis(),
+                targetDateLabel = "Đã xong",
+                status = SmartAlarmStatus.COMPLETED
+            )
+        )
+
+        val tagged = LiveAiChatHelper.tagResolvedTasksInSummary(summary, cancelled, completed)
+
+        assertTrue(tagged.contains("- Nộp báo cáo tuần và Mua văn phòng phẩm nhớ giữ hóa đơn nhé.\n"))
+        assertTrue(tagged.contains("- Nộp báo cáo tuần | Nguồn: Sếp | Hạn: 17:00 [ĐÃ HOÀN THÀNH]"))
+        assertTrue(tagged.contains("- Mua văn phòng phẩm | Nguồn: Kho | Hạn: 15:00 [ĐÃ HỦY]"))
+        assertFalse(tagged.contains("[ĐÃ HỦY] [ĐÃ HỦY]"))
+        assertFalse(tagged.contains("Họp giao ban đầu ca | Nguồn: Đội trưởng | Hạn: 08:30 [ĐÃ"))
+    }
 }
