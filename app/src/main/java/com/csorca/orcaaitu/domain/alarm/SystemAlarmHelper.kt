@@ -166,10 +166,11 @@ object SystemAlarmHelper {
      */
     fun buildNormalizedTitleMap(
         alarms: Collection<SmartAlarmEntity>,
-        now: Long = System.currentTimeMillis()
+        now: Long = System.currentTimeMillis(),
+        retentionMs: Long = MEMORY_ROLLUP_RETENTION_MS
     ): Map<String, SmartAlarmEntity> {
         if (alarms.isEmpty()) return emptyMap()
-        val cutoff = now - CANCELLED_RETENTION_MS
+        val cutoff = now - retentionMs
         val grouped = alarms.groupBy { normalizeTitle(it.taskTitle) }
         val result = HashMap<String, SmartAlarmEntity>(grouped.size)
         for ((normTitle, list) in grouped) {
@@ -225,6 +226,19 @@ object SystemAlarmHelper {
     fun isTaskCompletedFast(taskTitle: String, normalizedMap: Map<String, SmartAlarmEntity>): Boolean {
         val matching = findMatchingAlarmFast(taskTitle, normalizedMap)
         return matching?.status == SmartAlarmStatus.COMPLETED
+    }
+
+    /**
+     * Determines whether a parsed task should be rendered as completed.
+     * Explicit user DB status (PROPOSED / ACTIVE / CANCELLED / COMPLETED) always overrides AI's parsed TaskStatus.DONE.
+     */
+    fun isTaskEffectivelyCompleted(
+        taskStatus: com.csorca.orcaaitu.domain.filter.TaskStatus,
+        alarmStatus: SmartAlarmStatus?
+    ): Boolean = when (alarmStatus) {
+        SmartAlarmStatus.COMPLETED -> true
+        SmartAlarmStatus.PROPOSED, SmartAlarmStatus.ACTIVE, SmartAlarmStatus.CANCELLED -> false
+        SmartAlarmStatus.EXPIRED, null -> taskStatus == com.csorca.orcaaitu.domain.filter.TaskStatus.DONE
     }
 
     fun isTaskCancelledFast(taskTitle: String, normalizedMap: Map<String, SmartAlarmEntity>): Boolean {
@@ -1022,19 +1036,32 @@ object SystemAlarmHelper {
 
     private fun revertTaskToProposed(context: Context, taskTitle: String, alarmId: String?) {
         val cleanTitle = cleanTaskTitle(taskTitle)
+        disarmAlarmHardwareOnly(context, cleanTitle, alarmId)
         scope.launch {
             try {
                 val dao = AppDatabase.getDatabase(context).smartAlarmDao()
-                dao.updateStatusByTitle(cleanTitle, SmartAlarmStatus.PROPOSED)
-                if (!alarmId.isNullOrBlank()) {
-                    dao.updateStatus(alarmId, SmartAlarmStatus.PROPOSED)
-                }
-                dao.updateStatus(stableTaskId(cleanTitle), SmartAlarmStatus.PROPOSED)
-                findMatchingAlarms(dao.getAllAlarms(), cleanTitle, alarmId).forEach { entity ->
-                    if (entity.status != SmartAlarmStatus.PROPOSED) {
-                        dao.updateStatus(entity.alarmId, SmartAlarmStatus.PROPOSED)
+                val stableTitleId = stableTaskId(cleanTitle)
+                val matching = findMatchingAlarms(dao.getAllAlarms(), cleanTitle, alarmId)
+
+                matching.forEach { entity ->
+                    cancelAlarmManagerIntents(context, entity.alarmId, entity.intervalMinutes)
+                    if (entity.alarmId != stableTitleId) {
+                        dao.deleteAlarmById(entity.alarmId)
                     }
                 }
+                if (!alarmId.isNullOrBlank() && alarmId != stableTitleId) {
+                    dao.deleteAlarmById(alarmId)
+                }
+
+                dao.insertOrUpdate(
+                    SmartAlarmEntity(
+                        alarmId = stableTitleId,
+                        taskTitle = cleanTitle,
+                        targetTimeMillis = System.currentTimeMillis(),
+                        targetDateLabel = "",
+                        status = SmartAlarmStatus.PROPOSED
+                    )
+                )
             } catch (e: Exception) {
                 Log.e(TAG, "Lỗi khôi phục nhiệm vụ về PROPOSED", e)
             }

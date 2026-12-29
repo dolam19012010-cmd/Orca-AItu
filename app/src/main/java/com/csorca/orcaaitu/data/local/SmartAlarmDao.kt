@@ -52,13 +52,13 @@ interface SmartAlarmDao {
     @Query("SELECT * FROM smart_alarms WHERE status = 'ACTIVE' AND isClockAppStaged = 0 AND clockAppStageTimeMillis <= :nowMillis")
     suspend fun getUnstagedAlarmsReadyForClockApp(nowMillis: Long): List<SmartAlarmEntity>
 
-    @Query("UPDATE smart_alarms SET status = 'EXPIRED', updatedAt = :nowMillis WHERE status = 'PROPOSED' AND targetTimeMillis < :nowMillis")
+    @Query("UPDATE smart_alarms SET status = 'EXPIRED', updatedAt = :nowMillis WHERE status = 'PROPOSED' AND alarmId NOT LIKE 'TASK_%' AND targetTimeMillis < :nowMillis")
     suspend fun markExpiredAlarms(nowMillis: Long)
 
     @Query("UPDATE smart_alarms SET status = 'EXPIRED', updatedAt = :nowMillis WHERE status = 'ACTIVE' AND targetTimeMillis < :nowMillis - 3600000")
     suspend fun autoMarkPastActiveAlarms(nowMillis: Long)
 
-    @Query("DELETE FROM smart_alarms WHERE status IN ('COMPLETED', 'CANCELLED', 'EXPIRED') AND targetTimeMillis < :cutoffMillis")
+    @Query("DELETE FROM smart_alarms WHERE (status IN ('COMPLETED', 'CANCELLED', 'EXPIRED') OR (status = 'PROPOSED' AND alarmId LIKE 'TASK_%')) AND targetTimeMillis < :cutoffMillis")
     suspend fun deleteOldAlarms(cutoffMillis: Long)
 
     @Query("DELETE FROM smart_alarms WHERE alarmId = :alarmId")

@@ -175,10 +175,14 @@ class BubbleTaskBoardController(
             dismissedTaskTitles.any { SystemAlarmHelper.isTitleMatching(task.title, it) } ||
             SystemAlarmHelper.isTaskCompletedFast(task.title, alarmNormalizedTitleMap)
         }
+        val (revertedToDoFromDone, stillDoneTasks) = parsedTasksDone.partition { task ->
+            val matchingStatus = SystemAlarmHelper.findMatchingAlarmFast(task.title, alarmNormalizedTitleMap)?.status
+            !SystemAlarmHelper.isTaskEffectivelyCompleted(task.status, matchingStatus)
+        }
 
-        val allTasksToDo = parsedTasksToDo
+        val allTasksToDo = (parsedTasksToDo + revertedToDoFromDone).distinctBy { it.title }
         val allTasksPlanned = parsedTasksPlanned
-        val allTasksDone = parsedTasksDone
+        val allTasksDone = stillDoneTasks
 
         val prefs = UserPreferences.getInstance(context)
         val pinnedTitles = prefs.getPinnedTaskTitles()
@@ -371,7 +375,7 @@ class BubbleTaskBoardController(
         val alarmId = existingAlarm?.alarmId ?: generatedAlarmId
 
         val isCancelled = existingAlarm?.status == SmartAlarmStatus.CANCELLED
-        val isCompleted = existingAlarm?.status == SmartAlarmStatus.COMPLETED || task.status == TaskStatus.DONE
+        val isCompleted = SystemAlarmHelper.isTaskEffectivelyCompleted(task.status, existingAlarm?.status)
         val isAlarmActive = existingAlarm?.status == SmartAlarmStatus.ACTIVE
         val proposedTime = parsedDt?.timeLabel ?: "Hẹn giờ"
 
@@ -1224,18 +1228,19 @@ class BubbleTaskBoardController(
             val curAlarmId = holder.boundAlarmId ?: generatedAlarmId
             val curExisting = holder.boundAlarm ?: alarmDbMap[curAlarmId] ?: SystemAlarmHelper.findMatchingAlarmFast(cleanTitle, alarmNormalizedTitleMap)
             val isCancelled = curExisting?.status == SmartAlarmStatus.CANCELLED
-            val isCompleted = curExisting?.status == SmartAlarmStatus.COMPLETED || curTask.status == TaskStatus.DONE
+            val isCompleted = SystemAlarmHelper.isTaskEffectivelyCompleted(curTask.status, curExisting?.status)
             val proposedTime = parsedDt?.timeLabel ?: "Hẹn giờ"
 
             if (isCancelled) {
+                dismissedTaskTitles.remove(cleanTitle)
                 SystemAlarmHelper.restoreCancelledTask(context, cleanTitle, curAlarmId)
                 val restoredAlarm = (curExisting ?: SmartAlarmEntity(
                     alarmId = curAlarmId,
                     taskTitle = cleanTitle,
                     targetTimeMillis = System.currentTimeMillis(),
-                    targetDateLabel = proposedTime,
+                    targetDateLabel = "",
                     status = SmartAlarmStatus.PROPOSED
-                )).copy(status = SmartAlarmStatus.PROPOSED, updatedAt = System.currentTimeMillis())
+                )).copy(status = SmartAlarmStatus.PROPOSED, targetDateLabel = "", updatedAt = System.currentTimeMillis())
                 alarmDbMap = alarmDbMap + (curAlarmId to restoredAlarm) + (generatedAlarmId to restoredAlarm)
                 alarmNormalizedTitleMap = alarmNormalizedTitleMap + (SystemAlarmHelper.normalizeTitle(cleanTitle) to restoredAlarm)
                 Toast.makeText(context, "✓ Đã khôi phục: ${cleanTitle.take(24)}...", Toast.LENGTH_SHORT).show()
@@ -1247,14 +1252,15 @@ class BubbleTaskBoardController(
                     confirmText = "Xác nhận",
                     confirmColor = resolveBubbleThemeColors(context).primary
                 ) {
+                    dismissedTaskTitles.remove(cleanTitle)
                     SystemAlarmHelper.uncompleteTask(context, cleanTitle, curAlarmId)
                     val uncompletedAlarm = (curExisting ?: SmartAlarmEntity(
                         alarmId = curAlarmId,
                         taskTitle = cleanTitle,
                         targetTimeMillis = System.currentTimeMillis(),
-                        targetDateLabel = proposedTime,
+                        targetDateLabel = "",
                         status = SmartAlarmStatus.PROPOSED
-                    )).copy(status = SmartAlarmStatus.PROPOSED, updatedAt = System.currentTimeMillis())
+                    )).copy(status = SmartAlarmStatus.PROPOSED, targetDateLabel = "", updatedAt = System.currentTimeMillis())
                     alarmDbMap = alarmDbMap + (curAlarmId to uncompletedAlarm) + (generatedAlarmId to uncompletedAlarm)
                     alarmNormalizedTitleMap = alarmNormalizedTitleMap + (SystemAlarmHelper.normalizeTitle(cleanTitle) to uncompletedAlarm)
                     Toast.makeText(context, "Đã đưa về trạng thái chưa hoàn thành!", Toast.LENGTH_SHORT).show()
@@ -1429,7 +1435,7 @@ class BubbleTaskBoardController(
             val curAlarmId = holder.boundAlarmId ?: generatedAlarmId
             val curExisting = holder.boundAlarm ?: alarmDbMap[curAlarmId] ?: SystemAlarmHelper.findMatchingAlarmFast(cleanTitle, alarmNormalizedTitleMap)
             val isCancelled = curExisting?.status == SmartAlarmStatus.CANCELLED
-            val isCompleted = curExisting?.status == SmartAlarmStatus.COMPLETED || curTask.status == TaskStatus.DONE
+            val isCompleted = SystemAlarmHelper.isTaskEffectivelyCompleted(curTask.status, curExisting?.status)
             val proposedTime = parsedDt?.timeLabel ?: "Hẹn giờ"
 
             when (event.actionMasked) {
@@ -1539,14 +1545,15 @@ class BubbleTaskBoardController(
                                     confirmText = "Khôi phục",
                                     confirmColor = resolveBubbleThemeColors(context).emerald
                                 ) {
+                                    dismissedTaskTitles.remove(cleanTitle)
                                     SystemAlarmHelper.restoreCancelledTask(context, cleanTitle, curAlarmId)
                                     val restoredAlarm = (curExisting ?: SmartAlarmEntity(
                                         alarmId = curAlarmId,
                                         taskTitle = cleanTitle,
                                         targetTimeMillis = System.currentTimeMillis(),
-                                        targetDateLabel = proposedTime,
+                                        targetDateLabel = "",
                                         status = SmartAlarmStatus.PROPOSED
-                                    )).copy(status = SmartAlarmStatus.PROPOSED, updatedAt = System.currentTimeMillis())
+                                    )).copy(status = SmartAlarmStatus.PROPOSED, targetDateLabel = "", updatedAt = System.currentTimeMillis())
                                     alarmDbMap = alarmDbMap + (curAlarmId to restoredAlarm) + (generatedAlarmId to restoredAlarm)
                                     alarmNormalizedTitleMap = alarmNormalizedTitleMap + (SystemAlarmHelper.normalizeTitle(cleanTitle) to restoredAlarm)
                                     Toast.makeText(context, "Đã khôi phục nhiệm vụ thành công!", Toast.LENGTH_SHORT).show()
@@ -1559,14 +1566,15 @@ class BubbleTaskBoardController(
                                     confirmText = "Xác nhận",
                                     confirmColor = resolveBubbleThemeColors(context).primary
                                 ) {
+                                    dismissedTaskTitles.remove(cleanTitle)
                                     SystemAlarmHelper.uncompleteTask(context, cleanTitle, curAlarmId)
                                     val uncompletedAlarm = (curExisting ?: SmartAlarmEntity(
                                         alarmId = curAlarmId,
                                         taskTitle = cleanTitle,
                                         targetTimeMillis = System.currentTimeMillis(),
-                                        targetDateLabel = proposedTime,
+                                        targetDateLabel = "",
                                         status = SmartAlarmStatus.PROPOSED
-                                    )).copy(status = SmartAlarmStatus.PROPOSED, updatedAt = System.currentTimeMillis())
+                                    )).copy(status = SmartAlarmStatus.PROPOSED, targetDateLabel = "", updatedAt = System.currentTimeMillis())
                                     alarmDbMap = alarmDbMap + (curAlarmId to uncompletedAlarm) + (generatedAlarmId to uncompletedAlarm)
                                     alarmNormalizedTitleMap = alarmNormalizedTitleMap + (SystemAlarmHelper.normalizeTitle(cleanTitle) to uncompletedAlarm)
                                     Toast.makeText(context, "Đã đưa về trạng thái chưa hoàn thành!", Toast.LENGTH_SHORT).show()
@@ -1609,26 +1617,55 @@ class BubbleTaskBoardController(
                             }
                             playDustDissolveAndRemove(completeKind, cleanTitle)
                         } else if (dx < -swipeThreshold && !isCompleted && !isCancelled) {
-                            isSwipeAnimating = true
-                            dismissedTaskTitles.add(cleanTitle)
-                            UserPreferences.getInstance(context).setTaskPinned(cleanTitle, false)
-                            SystemAlarmHelper.markTaskCancelled(context, cleanTitle, curAlarmId)
-                            val cancelledAlarm = (curExisting ?: SmartAlarmEntity(
-                                alarmId = curAlarmId,
-                                taskTitle = cleanTitle,
-                                targetTimeMillis = System.currentTimeMillis(),
-                                targetDateLabel = "Đã hủy",
-                                status = SmartAlarmStatus.CANCELLED
-                            )).copy(status = SmartAlarmStatus.CANCELLED, updatedAt = System.currentTimeMillis())
-                            alarmDbMap = alarmDbMap + (curAlarmId to cancelledAlarm) + (generatedAlarmId to cancelledAlarm)
-                            alarmNormalizedTitleMap = alarmNormalizedTitleMap + (SystemAlarmHelper.normalizeTitle(cleanTitle) to cancelledAlarm)
-                            Toast.makeText(context, "✕ Đã hủy: ${cleanTitle.take(24)}...", Toast.LENGTH_SHORT).show()
-                            val cancelKind = if (resolveBubbleThemeColors(context).isPixelNature) {
-                                TaskDissolveKind.PIXEL_BURN
-                            } else {
-                                TaskDissolveKind.DUST_CANCEL
+                            wasSwipeArmed = false
+                            val executeCancel = {
+                                dismissedTaskTitles.add(cleanTitle)
+                                UserPreferences.getInstance(context).setTaskPinned(cleanTitle, false)
+                                SystemAlarmHelper.markTaskCancelled(context, cleanTitle, curAlarmId)
+                                val cancelledAlarm = (curExisting ?: SmartAlarmEntity(
+                                    alarmId = curAlarmId,
+                                    taskTitle = cleanTitle,
+                                    targetTimeMillis = System.currentTimeMillis(),
+                                    targetDateLabel = "Đã hủy",
+                                    status = SmartAlarmStatus.CANCELLED
+                                )).copy(status = SmartAlarmStatus.CANCELLED, targetDateLabel = "Đã hủy", updatedAt = System.currentTimeMillis())
+                                alarmDbMap = alarmDbMap + (curAlarmId to cancelledAlarm) + (generatedAlarmId to cancelledAlarm)
+                                alarmNormalizedTitleMap = alarmNormalizedTitleMap + (SystemAlarmHelper.normalizeTitle(cleanTitle) to cancelledAlarm)
+                                Toast.makeText(context, "✕ Đã hủy: ${cleanTitle.take(24)}...", Toast.LENGTH_SHORT).show()
+                                val cancelKind = if (resolveBubbleThemeColors(context).isPixelNature) {
+                                    TaskDissolveKind.PIXEL_BURN
+                                } else {
+                                    TaskDissolveKind.DUST_CANCEL
+                                }
+                                if (!isSwipeAnimating && container.isAttachedToWindow && container.visibility == View.VISIBLE && holder.boundTask?.title == curTask.title) {
+                                    isSwipeAnimating = true
+                                    playDustDissolveAndRemove(cancelKind, cleanTitle)
+                                } else {
+                                    currentTasksBoardLayout?.post { refreshTasksBoardOnly() }
+                                }
                             }
-                            playDustDissolveAndRemove(cancelKind, cleanTitle)
+                            v.animate().translationX(0f).setDuration(180).withEndAction {
+                                leftSwipeAction.visibility = View.GONE
+                                rightSwipeAction.visibility = View.GONE
+                                isUserInteractingWithTask = false
+                                if (!isSwipeAnimating && hasPendingTaskBoardUpdate) {
+                                    hasPendingTaskBoardUpdate = false
+                                    refreshTasksBoardOnly()
+                                }
+                            }.start()
+                            val renderer = dialogRenderer
+                            if (renderer != null) {
+                                renderer.showFloatingConfirmationDialog(
+                                    title = "Hủy nhiệm vụ này?",
+                                    message = "Nhiệm vụ \"$cleanTitle\" sẽ được hủy và AI sẽ ghi nhớ để không đưa lại vào các ca sau.",
+                                    confirmText = "Xác nhận hủy",
+                                    confirmColor = resolveBubbleThemeColors(context).rose
+                                ) {
+                                    executeCancel()
+                                }
+                            } else {
+                                executeCancel()
+                            }
                         } else {
                             wasSwipeArmed = false
                             v.animate().translationX(0f).setDuration(180).withEndAction {

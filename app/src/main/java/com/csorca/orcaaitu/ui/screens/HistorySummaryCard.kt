@@ -184,11 +184,16 @@ fun TwoPartSummaryCard(
             val finalAlarmId = matchingAlarm?.alarmId ?: generatedAlarmId
             val overrideStatus = overridesSnapshot[task.title]
             val effectiveAlarm = if (overrideStatus != null) {
-                matchingAlarm?.copy(status = overrideStatus, updatedAt = System.currentTimeMillis()) ?: SmartAlarmEntity(
+                val overrideLabel = when (overrideStatus) {
+                    SmartAlarmStatus.COMPLETED -> "Đã xong"
+                    SmartAlarmStatus.CANCELLED -> "Đã hủy"
+                    else -> ""
+                }
+                matchingAlarm?.copy(status = overrideStatus, targetDateLabel = overrideLabel, updatedAt = System.currentTimeMillis()) ?: SmartAlarmEntity(
                     alarmId = finalAlarmId,
                     taskTitle = task.title,
                     targetTimeMillis = System.currentTimeMillis(),
-                    targetDateLabel = if (overrideStatus == SmartAlarmStatus.COMPLETED) "Đã xong" else "Đã hủy",
+                    targetDateLabel = overrideLabel,
                     status = overrideStatus,
                     updatedAt = System.currentTimeMillis()
                 )
@@ -503,18 +508,19 @@ fun TwoPartSummaryCard(
                     dissolvingSnapshot
                 ) {
                     fun isCompleted(t: TaskItem): Boolean {
-                        val info = getResolvedInfo(t)
-                        return info.alarmEntity?.status == SmartAlarmStatus.COMPLETED || t.status == TaskStatus.DONE
+                        return SystemAlarmHelper.isTaskEffectivelyCompleted(t.status, getResolvedInfo(t).alarmEntity?.status)
                     }
                     fun isCancelled(t: TaskItem): Boolean {
                         return getResolvedInfo(t).alarmEntity?.status == SmartAlarmStatus.CANCELLED
                     }
 
-                    val todo = parsed.tasksToDo
-                        .filterNot {
+                    val uncompletedFromDone = parsed.tasksDone.filter { !isCompleted(it) && !isCancelled(it) }
+                    val todo = (
+                        parsed.tasksToDo.filterNot {
                             val d = dissolvingSnapshot[it.title]
                             (isCompleted(it) || isCancelled(it)) && (d == null || d.fromDoneList)
-                        }
+                        } + uncompletedFromDone
+                    ).distinctBy { it.title }
                         .sortedByDescending { isTaskPinnedFast(it.title) }
                     val planned = parsed.tasksPlanned
                         .filterNot {
@@ -523,9 +529,9 @@ fun TwoPartSummaryCard(
                         }
                         .sortedByDescending { isTaskPinnedFast(it.title) }
                     val done = (
-                        parsed.tasksDone.filterNot {
+                        parsed.tasksDone.filter {
                             val d = dissolvingSnapshot[it.title]
-                            isCancelled(it) && d?.fromDoneList != true
+                            isCompleted(it) && !(isCancelled(it) && d?.fromDoneList != true)
                         } +
                         parsed.tasksToDo.filter {
                             val d = dissolvingSnapshot[it.title]
@@ -842,7 +848,7 @@ fun TwoPartSummaryCard(
             confirmButton = {
                 Button(
                     onClick = {
-                        localStatusOverrides.remove(restoringTask.title)
+                        localStatusOverrides[restoringTask.title] = SmartAlarmStatus.PROPOSED
                         SystemAlarmHelper.restoreCancelledTask(context, restoringTask.title, restoringAlarmId)
                         Toast.makeText(context, "Đã khôi phục nhiệm vụ thành công!", Toast.LENGTH_SHORT).show()
                         taskToConfirmRestore = null
@@ -878,7 +884,7 @@ fun TwoPartSummaryCard(
             confirmButton = {
                 Button(
                     onClick = {
-                        localStatusOverrides.remove(uncompletingTask.title)
+                        localStatusOverrides[uncompletingTask.title] = SmartAlarmStatus.PROPOSED
                         SystemAlarmHelper.uncompleteTask(context, uncompletingTask.title, uncompletingAlarmId)
                         Toast.makeText(context, "Đã đưa về trạng thái chưa hoàn thành!", Toast.LENGTH_SHORT).show()
                         taskToConfirmUncomplete = null
@@ -923,7 +929,7 @@ private fun SwipeableTaskItemRow(
     val palette = LocalAituColors.current
     val isPixelNature = !palette.isCustomWallpaper && palette.preset == AppThemePreset.PIXEL_NATURE
     val pixelVfxController = LocalPixelVfxController.current
-    val isCompleted = alarmEntity?.status == SmartAlarmStatus.COMPLETED || task.status == TaskStatus.DONE
+    val isCompleted = SystemAlarmHelper.isTaskEffectivelyCompleted(task.status, alarmEntity?.status)
     val isCancelled = alarmEntity?.status == SmartAlarmStatus.CANCELLED
     val isAlarmActive = alarmEntity?.status == SmartAlarmStatus.ACTIVE
     val context = LocalContext.current

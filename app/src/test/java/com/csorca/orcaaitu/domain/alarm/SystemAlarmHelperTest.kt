@@ -610,4 +610,62 @@ class SystemAlarmHelperTest {
         assertEquals(1, completed.size)
         assertEquals("TASK_2", completed.first().alarmId)
     }
+
+    @Test
+    fun testIsTaskEffectivelyCompleted_respectsUserProposedOverrideOverAiDone() {
+        val done = com.csorca.orcaaitu.domain.filter.TaskStatus.DONE
+        val todo = com.csorca.orcaaitu.domain.filter.TaskStatus.TODO
+
+        assertTrue(SystemAlarmHelper.isTaskEffectivelyCompleted(done, null))
+        assertTrue(SystemAlarmHelper.isTaskEffectivelyCompleted(done, com.csorca.orcaaitu.data.local.SmartAlarmStatus.EXPIRED))
+        assertTrue(SystemAlarmHelper.isTaskEffectivelyCompleted(done, com.csorca.orcaaitu.data.local.SmartAlarmStatus.COMPLETED))
+        org.junit.Assert.assertFalse(SystemAlarmHelper.isTaskEffectivelyCompleted(done, com.csorca.orcaaitu.data.local.SmartAlarmStatus.PROPOSED))
+        org.junit.Assert.assertFalse(SystemAlarmHelper.isTaskEffectivelyCompleted(done, com.csorca.orcaaitu.data.local.SmartAlarmStatus.ACTIVE))
+        org.junit.Assert.assertFalse(SystemAlarmHelper.isTaskEffectivelyCompleted(done, com.csorca.orcaaitu.data.local.SmartAlarmStatus.CANCELLED))
+
+        assertTrue(SystemAlarmHelper.isTaskEffectivelyCompleted(todo, com.csorca.orcaaitu.data.local.SmartAlarmStatus.COMPLETED))
+        org.junit.Assert.assertFalse(SystemAlarmHelper.isTaskEffectivelyCompleted(todo, com.csorca.orcaaitu.data.local.SmartAlarmStatus.PROPOSED))
+        org.junit.Assert.assertFalse(SystemAlarmHelper.isTaskEffectivelyCompleted(todo, com.csorca.orcaaitu.data.local.SmartAlarmStatus.EXPIRED))
+        org.junit.Assert.assertFalse(SystemAlarmHelper.isTaskEffectivelyCompleted(todo, null))
+    }
+
+    @Test
+    fun testBuildNormalizedTitleMap_retainsCancelledAndCompletedFor7Days() {
+        val now = 1_700_000_000_000L
+        val fiveDaysAgo = now - 5L * 24L * 3600L * 1000L
+        val eightDaysAgo = now - 8L * 24L * 3600L * 1000L
+
+        val cancelled5d = com.csorca.orcaaitu.data.local.SmartAlarmEntity(
+            alarmId = "TASK_C5",
+            taskTitle = "Hủy từ 5 ngày trước",
+            targetTimeMillis = fiveDaysAgo,
+            targetDateLabel = "Đã hủy",
+            status = com.csorca.orcaaitu.data.local.SmartAlarmStatus.CANCELLED,
+            updatedAt = fiveDaysAgo
+        )
+        val completed5d = com.csorca.orcaaitu.data.local.SmartAlarmEntity(
+            alarmId = "TASK_D5",
+            taskTitle = "Xong từ 5 ngày trước",
+            targetTimeMillis = fiveDaysAgo,
+            targetDateLabel = "Đã xong",
+            status = com.csorca.orcaaitu.data.local.SmartAlarmStatus.COMPLETED,
+            updatedAt = fiveDaysAgo
+        )
+        val cancelled8d = com.csorca.orcaaitu.data.local.SmartAlarmEntity(
+            alarmId = "TASK_C8",
+            taskTitle = "Hủy từ 8 ngày trước",
+            targetTimeMillis = eightDaysAgo,
+            targetDateLabel = "Đã hủy",
+            status = com.csorca.orcaaitu.data.local.SmartAlarmStatus.CANCELLED,
+            updatedAt = eightDaysAgo
+        )
+
+        val map = SystemAlarmHelper.buildNormalizedTitleMap(
+            listOf(cancelled5d, completed5d, cancelled8d),
+            now = now
+        )
+        assertEquals("TASK_C5", SystemAlarmHelper.findMatchingAlarmFast("Hủy từ 5 ngày trước", map)?.alarmId)
+        assertEquals("TASK_D5", SystemAlarmHelper.findMatchingAlarmFast("Xong từ 5 ngày trước", map)?.alarmId)
+        assertNull(SystemAlarmHelper.findMatchingAlarmFast("Hủy từ 8 ngày trước", map))
+    }
 }
