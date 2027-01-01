@@ -84,4 +84,36 @@ class WakeWordMatcherTest {
         val miss = WakeWordMatcher.match("Orca mở Chrome", customWakeWord = "Jarvis")
         assertFalse(miss.matched)
     }
+
+    @Test
+    fun matchesExpandedVietnameseSttSpellingsAndPrefixes() {
+        val bareHits = listOf("oka", "oca", "oóc ca", "oscar", "osca", "ố ca", "oắc ca", "ót ca", "o cờ")
+        for (input in bareHits) {
+            val res = WakeWordMatcher.match(input)
+            assertTrue("Expected match for '$input'", res.matched)
+            assertEquals("Expected empty command for '$input'", "", res.inlineCommand)
+        }
+
+        val c1 = WakeWordMatcher.match("gọi Orca mở Zalo")
+        assertTrue(c1.matched)
+        assertEquals("mở zalo", c1.inlineCommand)
+
+        val c2 = WakeWordMatcher.match("trợ lý Orca đặt báo thức 7 giờ")
+        assertTrue(c2.matched)
+        assertEquals("đặt báo thức 7 giờ", c2.inlineCommand)
+    }
+
+    @Test
+    fun matchCandidatesPicksSecondHypothesisAndPrefersInlineCommand() {
+        val hitSecond = WakeWordMatcher.matchCandidates(listOf("ok", "Orca mở Zalo"))
+        assertTrue(hitSecond.matched)
+        assertEquals("mở zalo", hitSecond.inlineCommand)
+
+        val preferCmd = WakeWordMatcher.matchCandidates(listOf("Orca", "Orca bật Wi-Fi"))
+        assertTrue(preferCmd.matched)
+        assertEquals("bật wi fi", preferCmd.inlineCommand)
+
+        val miss = WakeWordMatcher.matchCandidates(listOf(" ", "ở ca sáng nay mệt quá", "ồ ca sĩ đó hát hay"))
+        assertFalse(miss.matched)
+    }
 }

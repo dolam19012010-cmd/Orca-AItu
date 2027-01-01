@@ -248,6 +248,9 @@ class FloatingBubbleService : Service() {
     private val skydiveSessionGen = AtomicLong(0L)
     private val skydiveSessionMemory = SkydiveSessionMemory()
     private var wakeSpeechRecognizer: SpeechRecognizer? = null
+    private var skydiveAuraView: View? = null
+    private var skydiveAuraAnimator: ValueAnimator? = null
+    private var micTrampolineFallbackRunnable: Runnable? = null
     @Volatile private var isSkydiveSessionActive: Boolean = false
     private var consecutiveSilenceCount: Int = 0
     private var resumeListenRunnable: Runnable? = null
@@ -274,15 +277,12 @@ class FloatingBubbleService : Service() {
             if (sessionActive) {
                 handleContinuousSilence()
             } else {
+                micTrampolineFallbackRunnable?.let { bubbleLifecycleHandler.removeCallbacks(it) }
+                micTrampolineFallbackRunnable = null
+                skydiveSessionGen.incrementAndGet()
                 demoteFromMicrophoneToSpecialUse()
-                skydiveOverlay.showResult(
-                    message = "Chưa nghe thấy lệnh nào. Lắc lại hoặc bấm Nói tiếp.",
-                    isError = false,
-                    primaryActionLabel = "Nói tiếp",
-                    onPrimaryAction = { startSkydiveCommandListening() },
-                    onDismiss = { updateShakeDetectorState() },
-                    autoDismissMs = 5000L
-                )
+                updateSkydiveBubbleAura(false)
+                updateShakeDetectorState()
             }
         }
     }
@@ -295,6 +295,122 @@ class FloatingBubbleService : Service() {
         resumeListenRunnable = null
         ttsResumeWatchdogRunnable?.let { bubbleLifecycleHandler.removeCallbacks(it) }
         ttsResumeWatchdogRunnable = null
+        micTrampolineFallbackRunnable?.let { bubbleLifecycleHandler.removeCallbacks(it) }
+        micTrampolineFallbackRunnable = null
+    }
+
+    private fun updateSkydiveBubbleAura(active: Boolean) {
+        skydiveAuraAnimator?.cancel()
+        skydiveAuraAnimator = null
+        val aura = skydiveAuraView ?: return
+        if (!active || isDestroyedService || isExpanded) {
+            aura.alpha = 0f
+            aura.visibility = View.GONE
+            return
+        }
+        aura.visibility = View.VISIBLE
+        aura.alpha = 0.85f
+        val animator = ValueAnimator.ofFloat(0.45f, 1.0f).apply {
+            duration = 750L
+            repeatCount = ValueAnimator.INFINITE
+            repeatMode = ValueAnimator.REVERSE
+            addUpdateListener { va ->
+                if (isDestroyedService || !isSkydiveSessionActive || isExpanded || skydiveAuraView !== aura) {
+                    va.cancel()
+                    aura.alpha = 0f
+                    aura.visibility = View.GONE
+                    return@addUpdateListener
+                }
+                aura.alpha = va.animatedValue as Float
+            }
+        }
+        skydiveAuraAnimator = animator
+        animator.start()
+    }
+
+    private fun ensureMicPromotionThenRun(expectedGen: Long, forCommand: Boolean) {
+        if (expectedGen != skydiveSessionGen.get()) return
+        if (isDestroyedService || !isScreenOn || isExpanded) {
+            cleanupSkydiveAndWakeWord(dismissOverlay = false)
+            return
+        }
+        val promoted = promoteForMicrophoneIfEligible()
+        if (promoted || Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            if (forCommand) {
+                startSkydiveCommandRecognizerInternal(expectedGen)
+            } else {
+                startWakeWordRecognizerInternal(expectedGen)
+            }
+            return
+        }
+
+        // Android 14/15: launch invisible non-touchable BubbleWakeActivity trampoline to gain PROCESS_STATE_TOP
+        micTrampolineFallbackRunnable?.let { bubbleLifecycleHandler.removeCallbacks(it) }
+        val fallback = Runnable {
+            micTrampolineFallbackRunnable = null
+            if (expectedGen != skydiveSessionGen.get() || wakeSpeechRecognizer != null) {
+                return@Runnable
+            }
+            if (isDestroyedService || !isScreenOn || isExpanded) {
+                cleanupSkydiveAndWakeWord(dismissOverlay = false)
+                return@Runnable
+            }
+            Log.w(TAG, "Trampoline mic không phản hồi sau 450ms — thử khởi động STT trực tiếp.")
+            if (forCommand) {
+                startSkydiveCommandRecognizerInternal(expectedGen)
+            } else {
+                startWakeWordRecognizerInternal(expectedGen)
+            }
+        }
+        micTrampolineFallbackRunnable = fallback
+        bubbleLifecycleHandler.postDelayed(fallback, 450L)
+
+        try {
+            val trampolineIntent = Intent(this, BubbleWakeActivity::class.java).apply {
+                action = BubbleWakeActivity.ACTION_PROMOTE_MIC_FOR_ORCA
+                putExtra(BubbleWakeActivity.EXTRA_SKYDIVE_SESSION_GEN, expectedGen)
+                putExtra(BubbleWakeActivity.EXTRA_FOR_COMMAND_MODE, forCommand)
+                addFlags(
+                    Intent.FLAG_ACTIVITY_NEW_TASK or
+                        Intent.FLAG_ACTIVITY_NO_ANIMATION or
+                        Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS
+                )
+            }
+            startActivity(trampolineIntent)
+        } catch (e: Exception) {
+            Log.w(TAG, "Không mở được BubbleWakeActivity trampoline: ${e.message}")
+            micTrampolineFallbackRunnable?.let { bubbleLifecycleHandler.removeCallbacks(it) }
+            micTrampolineFallbackRunnable = null
+            if (forCommand) {
+                startSkydiveCommandRecognizerInternal(expectedGen)
+            } else {
+                startWakeWordRecognizerInternal(expectedGen)
+            }
+        }
+    }
+
+    private fun handleMicTrampolineResumed(expectedGen: Long, forCommand: Boolean) {
+        if (isDestroyedService || !isScreenOn || isExpanded || expectedGen != skydiveSessionGen.get()) return
+        val listeningFlagActive = if (forCommand) isSkydiveListeningActive else isWakeWordActive
+        if (!listeningFlagActive) return
+        micTrampolineFallbackRunnable?.let { bubbleLifecycleHandler.removeCallbacks(it) }
+        micTrampolineFallbackRunnable = null
+        // Attempt FGS mic promotion synchronously while BubbleWakeActivity is RESUMED (PROCESS_STATE_TOP)
+        promoteForMicrophoneIfEligible()
+        if (forCommand) {
+            startSkydiveCommandRecognizerInternal(expectedGen)
+        } else {
+            startWakeWordRecognizerInternal(expectedGen)
+        }
+    }
+
+    private fun formatSpeechErrorMessage(error: Int): String = when (error) {
+        SpeechRecognizer.ERROR_AUDIO -> "Lỗi micro khi ghi âm."
+        SpeechRecognizer.ERROR_RECOGNIZER_BUSY -> "Micro đang bận, thử lại sau nhé."
+        SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "Chưa đủ quyền Micro."
+        SpeechRecognizer.ERROR_NETWORK, SpeechRecognizer.ERROR_NETWORK_TIMEOUT -> "Lỗi mạng khi nhận diện giọng nói."
+        SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED, SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE -> "Thiết bị chưa hỗ trợ nhận diện tiếng Việt."
+        else -> "Không nhận diện được giọng nói (mã $error)."
     }
 
     private fun scheduleContinuousRelisten(expectedGen: Long, delayMs: Long = 320L) {
@@ -419,6 +535,7 @@ class FloatingBubbleService : Service() {
         didAutoRetrySkydiveCmd = false
         consecutiveSilenceCount = 0
         isSkydiveSessionActive = false
+        updateSkydiveBubbleAura(false)
         skydiveSessionMemory.clear()
         try {
             com.csorca.orcaaitu.domain.voice.VoiceBriefingManager.getInstance(this).stop()
@@ -465,30 +582,22 @@ class FloatingBubbleService : Service() {
             com.csorca.orcaaitu.domain.voice.VoiceBriefingManager.getInstance(this).stop()
         } catch (_: Exception) {}
 
-        val wakeWord = prefs.getScreenAgentWakeWord()
+        val expectedGen = skydiveSessionGen.incrementAndGet()
         didAutoRetrySkydiveCmd = false
-
-        // Show visible overlay pill FIRST so Android 14 recognizes an active overlay before FGS mic promotion
-        skydiveOverlay.showWakeListening(wakeWord) {
-            cleanupSkydiveAndWakeWord(dismissOverlay = true)
-            updateShakeDetectorState()
-        }
-
-        val micPromoted = promoteForMicrophoneIfEligible()
-        if (!micPromoted && Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-            skydiveOverlay.showResult(
-                message = "Android 14 tạm chặn mở Micro từ nền. Hãy chạm trực tiếp vào bóng nổi để dùng giọng nói.",
-                isError = true,
-                onDismiss = { updateShakeDetectorState() },
-                autoDismissMs = 5000L
-            )
-            updateShakeDetectorState()
-            return
-        }
-
         isWakeWordActive = true
         wakeWordMatchedInPartial = false
         updateShakeDetectorState()
+
+        // Silent background listening: NO voice-recording popup overlay.
+        ensureMicPromotionThenRun(expectedGen, forCommand = false)
+    }
+
+    private fun startWakeWordRecognizerInternal(expectedGen: Long) {
+        if (isDestroyedService || !isScreenOn || isExpanded || expectedGen != skydiveSessionGen.get() || !isWakeWordActive || wakeSpeechRecognizer != null) {
+            return
+        }
+        val prefs = UserPreferences.getInstance(this)
+        val wakeWord = prefs.getScreenAgentWakeWord()
 
         try {
             val recognizer = SpeechRecognizer.createSpeechRecognizer(this)
@@ -496,92 +605,98 @@ class FloatingBubbleService : Service() {
             var capturedPartialCommand = ""
 
             recognizer.setRecognitionListener(object : RecognitionListener {
-                override fun onReadyForSpeech(params: Bundle?) {}
-                override fun onBeginningOfSpeech() {}
-                override fun onRmsChanged(rmsdB: Float) {
-                    if (wakeSpeechRecognizer !== recognizer) return
-                    skydiveOverlay.updateRmsDb(rmsdB)
+                override fun onReadyForSpeech(params: Bundle?) {
+                    if (wakeSpeechRecognizer !== recognizer || expectedGen != skydiveSessionGen.get()) return
+                    if (!wakeWordMatchedInPartial) {
+                        bubbleLifecycleHandler.removeCallbacks(wakeTimeoutRunnable)
+                        bubbleLifecycleHandler.postDelayed(wakeTimeoutRunnable, 6500L)
+                    }
                 }
+                override fun onBeginningOfSpeech() {
+                    if (wakeSpeechRecognizer !== recognizer || expectedGen != skydiveSessionGen.get()) return
+                    if (!wakeWordMatchedInPartial) {
+                        bubbleLifecycleHandler.removeCallbacks(wakeTimeoutRunnable)
+                        bubbleLifecycleHandler.postDelayed(wakeTimeoutRunnable, 9500L)
+                    }
+                }
+                override fun onRmsChanged(rmsdB: Float) {}
                 override fun onBufferReceived(buffer: ByteArray?) {}
                 override fun onEndOfSpeech() {}
 
                 override fun onError(error: Int) {
-                    if (wakeSpeechRecognizer !== recognizer) return
+                    if (wakeSpeechRecognizer !== recognizer || expectedGen != skydiveSessionGen.get()) return
                     val wasTriggered = wakeWordMatchedInPartial
                     val recoverable = error == SpeechRecognizer.ERROR_NO_MATCH ||
                         error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT
+                    Log.w(TAG, "Wake STT error=$error (wasTriggered=$wasTriggered)")
                     stopWakeAndCommandRecognizerOnly()
                     if (wasTriggered && capturedPartialCommand.isNotBlank()) {
                         isSkydiveSessionActive = true
                         consecutiveSilenceCount = 0
+                        updateSkydiveBubbleAura(true)
                         launchSkydiveAgentCommand(capturedPartialCommand)
                     } else if (wasTriggered && recoverable && !didAutoRetrySkydiveCmd) {
                         isSkydiveSessionActive = true
                         consecutiveSilenceCount = 0
                         didAutoRetrySkydiveCmd = true
-                        startSkydiveCommandListening(keepMicFgs = true)
+                        updateSkydiveBubbleAura(true)
+                        scheduleContinuousRelisten(expectedGen, delayMs = 220L)
                     } else if (wasTriggered && !recoverable) {
-                        endSkydiveSession()
-                        val msg = when (error) {
-                            SpeechRecognizer.ERROR_AUDIO -> "Lỗi micro khi ghi âm."
-                            SpeechRecognizer.ERROR_RECOGNIZER_BUSY -> "Micro đang bận, thử lại sau nhé."
-                            SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "Chưa đủ quyền Micro."
-                            SpeechRecognizer.ERROR_NETWORK, SpeechRecognizer.ERROR_NETWORK_TIMEOUT -> "Lỗi mạng khi nhận diện giọng nói."
-                            else -> "Không nhận diện được lệnh (mã $error)."
-                        }
-                        skydiveOverlay.showResult(
-                            message = msg,
-                            isError = true,
-                            onDismiss = { updateShakeDetectorState() },
-                            autoDismissMs = 4500L
-                        )
+                        endSkydiveSession(toastMessage = formatSpeechErrorMessage(error))
                     } else {
+                        micTrampolineFallbackRunnable?.let { bubbleLifecycleHandler.removeCallbacks(it) }
+                        micTrampolineFallbackRunnable = null
+                        skydiveSessionGen.incrementAndGet()
                         demoteFromMicrophoneToSpecialUse()
-                        skydiveOverlay.dismissWithFade()
                         updateShakeDetectorState()
+                        if (!recoverable) {
+                            Toast.makeText(
+                                this@FloatingBubbleService,
+                                formatSpeechErrorMessage(error),
+                                Toast.LENGTH_SHORT
+                            ).show()
+                        }
                     }
                 }
 
                 override fun onPartialResults(partialResults: Bundle?) {
-                    if (wakeSpeechRecognizer !== recognizer) return
-                    val text = partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
-                        ?.firstOrNull()?.trim().orEmpty()
-                    if (text.isEmpty()) return
+                    if (wakeSpeechRecognizer !== recognizer || expectedGen != skydiveSessionGen.get()) return
+                    val candidates = partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
+                        ?.map { it.trim() }?.filter { it.isNotEmpty() }.orEmpty()
+                    if (candidates.isEmpty()) return
 
-                    val match = WakeWordMatcher.match(text, wakeWord)
+                    val match = WakeWordMatcher.matchCandidates(candidates, wakeWord)
                     if (!wakeWordMatchedInPartial && match.matched) {
                         wakeWordMatchedInPartial = true
                         isSkydiveSessionActive = true
                         consecutiveSilenceCount = 0
                         bubbleLifecycleHandler.removeCallbacks(wakeTimeoutRunnable)
                         bubbleLifecycleHandler.removeCallbacks(skydiveCmdTimeoutRunnable)
-                        bubbleLifecycleHandler.postDelayed(skydiveCmdTimeoutRunnable, 8000L)
-                        triggerHapticFeedback()
+                        bubbleLifecycleHandler.postDelayed(skydiveCmdTimeoutRunnable, 9000L)
+                        triggerDoubleHapticFeedback()
+                        updateSkydiveBubbleAura(true)
                         capturedPartialCommand = match.inlineCommand
-                        skydiveOverlay.showSkydiveListening(match.inlineCommand) {
-                            endSkydiveSession(toastMessage = "Đã tắt chế độ Orca")
-                        }
                     } else if (wakeWordMatchedInPartial && match.matched) {
-                        // Only update when wake-word prefix still matches so transient STT revisions don't leak misheard wake word
                         capturedPartialCommand = match.inlineCommand
-                        skydiveOverlay.showSkydiveListening(match.inlineCommand) {
-                            endSkydiveSession(toastMessage = "Đã tắt chế độ Orca")
-                        }
                     }
                 }
 
                 override fun onResults(results: Bundle?) {
-                    if (wakeSpeechRecognizer !== recognizer) return
-                    val finalText = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
-                        ?.firstOrNull()?.trim().orEmpty()
+                    if (wakeSpeechRecognizer !== recognizer || expectedGen != skydiveSessionGen.get()) return
+                    val candidates = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
+                        ?.map { it.trim() }?.filter { it.isNotEmpty() }.orEmpty()
                     val wasTriggered = wakeWordMatchedInPartial
-                    val match = WakeWordMatcher.match(finalText, wakeWord)
+                    val match = WakeWordMatcher.matchCandidates(candidates, wakeWord)
 
                     stopWakeAndCommandRecognizerOnly()
 
                     if (match.matched || wasTriggered) {
+                        if (!wasTriggered) {
+                            triggerDoubleHapticFeedback()
+                        }
                         isSkydiveSessionActive = true
                         consecutiveSilenceCount = 0
+                        updateSkydiveBubbleAura(true)
                         val cmd = when {
                             match.matched -> match.inlineCommand
                             capturedPartialCommand.isNotBlank() -> capturedPartialCommand
@@ -591,13 +706,15 @@ class FloatingBubbleService : Service() {
                             launchSkydiveAgentCommand(cmd)
                         } else if (!didAutoRetrySkydiveCmd) {
                             didAutoRetrySkydiveCmd = true
-                            startSkydiveCommandListening(keepMicFgs = true)
+                            scheduleContinuousRelisten(expectedGen, delayMs = 220L)
                         } else {
                             handleContinuousSilence()
                         }
                     } else {
+                        micTrampolineFallbackRunnable?.let { bubbleLifecycleHandler.removeCallbacks(it) }
+                        micTrampolineFallbackRunnable = null
+                        skydiveSessionGen.incrementAndGet()
                         demoteFromMicrophoneToSpecialUse()
-                        skydiveOverlay.dismissWithFade()
                         updateShakeDetectorState()
                     }
                 }
@@ -610,15 +727,14 @@ class FloatingBubbleService : Service() {
                 putExtra(RecognizerIntent.EXTRA_LANGUAGE, "vi-VN")
                 putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, "vi-VN")
                 putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
-                putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
+                putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 5)
                 putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, packageName)
-                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 1200L)
-                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 1000L)
             }
             recognizer.startListening(speechIntent)
-            bubbleLifecycleHandler.postDelayed(wakeTimeoutRunnable, 4800L)
+            bubbleLifecycleHandler.postDelayed(wakeTimeoutRunnable, 9000L)
         } catch (e: Exception) {
             Log.e(TAG, "Lỗi khởi động nghe wake-word Orca: ${e.message}")
+            Toast.makeText(this, "Không thể mở micro: ${e.message ?: "lỗi không xác định"}", Toast.LENGTH_SHORT).show()
             cleanupSkydiveAndWakeWord(dismissOverlay = true)
             updateShakeDetectorState()
         }
@@ -636,36 +752,29 @@ class FloatingBubbleService : Service() {
             Manifest.permission.RECORD_AUDIO
         ) == PackageManager.PERMISSION_GRANTED
         if (!hasMicPerm || !SpeechRecognizer.isRecognitionAvailable(this)) {
-            endSkydiveSession()
-            skydiveOverlay.showResult(
-                message = "Không thể mở micro để nghe lệnh.",
-                isError = true,
-                onDismiss = { updateShakeDetectorState() },
-                autoDismissMs = 4500L
-            )
+            endSkydiveSession(toastMessage = "Không thể mở micro để nghe lệnh.")
             return
         }
 
-        skydiveOverlay.showSkydiveListening("") {
-            endSkydiveSession(toastMessage = "Đã tắt chế độ Orca")
-        }
+        // Silent background listening: fade out any prior reply pill, keep cyan bubble aura pulsing
+        skydiveOverlay.dismissWithFade()
+        updateSkydiveBubbleAura(true)
 
-        if (!keepMicFgs || !isMicFgsPromoted) {
-            val promoted = promoteForMicrophoneIfEligible()
-            if (!promoted && Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-                endSkydiveSession()
-                skydiveOverlay.showResult(
-                    message = "Android 14 tạm chặn mở Micro từ nền. Hãy chạm trực tiếp vào bóng nổi.",
-                    isError = true,
-                    onDismiss = { updateShakeDetectorState() },
-                    autoDismissMs = 5000L
-                )
-                return
-            }
-        }
-
+        val expectedGen = skydiveSessionGen.incrementAndGet()
         isSkydiveListeningActive = true
         updateShakeDetectorState()
+
+        if (!keepMicFgs || !isMicFgsPromoted) {
+            ensureMicPromotionThenRun(expectedGen, forCommand = true)
+        } else {
+            startSkydiveCommandRecognizerInternal(expectedGen)
+        }
+    }
+
+    private fun startSkydiveCommandRecognizerInternal(expectedGen: Long) {
+        if (isDestroyedService || !isScreenOn || isExpanded || expectedGen != skydiveSessionGen.get() || !isSkydiveListeningActive || wakeSpeechRecognizer != null) {
+            return
+        }
 
         try {
             val recognizer = SpeechRecognizer.createSpeechRecognizer(this)
@@ -675,16 +784,14 @@ class FloatingBubbleService : Service() {
             recognizer.setRecognitionListener(object : RecognitionListener {
                 override fun onReadyForSpeech(params: Bundle?) {}
                 override fun onBeginningOfSpeech() {}
-                override fun onRmsChanged(rmsdB: Float) {
-                    if (wakeSpeechRecognizer !== recognizer) return
-                    skydiveOverlay.updateRmsDb(rmsdB)
-                }
+                override fun onRmsChanged(rmsdB: Float) {}
                 override fun onBufferReceived(buffer: ByteArray?) {}
                 override fun onEndOfSpeech() {}
                 override fun onError(error: Int) {
-                    if (wakeSpeechRecognizer !== recognizer) return
+                    if (wakeSpeechRecognizer !== recognizer || expectedGen != skydiveSessionGen.get()) return
                     val recoverable = error == SpeechRecognizer.ERROR_NO_MATCH ||
                         error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT
+                    Log.w(TAG, "Skydive command STT error=$error")
                     stopWakeAndCommandRecognizerOnly()
                     if (lastPartial.isNotBlank()) {
                         consecutiveSilenceCount = 0
@@ -692,30 +799,21 @@ class FloatingBubbleService : Service() {
                     } else if (isSkydiveSessionActive && recoverable) {
                         handleContinuousSilence()
                     } else {
-                        endSkydiveSession()
-                        if (!recoverable) {
-                            skydiveOverlay.showResult(
-                                message = "Lỗi nghe giọng nói (mã $error). Đã tắt Orca.",
-                                isError = true,
-                                onDismiss = { updateShakeDetectorState() },
-                                autoDismissMs = 4500L
-                            )
-                        }
+                        endSkydiveSession(
+                            toastMessage = if (!recoverable) formatSpeechErrorMessage(error) else null
+                        )
                     }
                 }
                 override fun onPartialResults(partialResults: Bundle?) {
-                    if (wakeSpeechRecognizer !== recognizer) return
+                    if (wakeSpeechRecognizer !== recognizer || expectedGen != skydiveSessionGen.get()) return
                     val text = partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
                         ?.firstOrNull()?.trim().orEmpty()
                     if (text.isNotEmpty()) {
                         lastPartial = text
-                        skydiveOverlay.showSkydiveListening(text) {
-                            endSkydiveSession(toastMessage = "Đã tắt chế độ Orca")
-                        }
                     }
                 }
                 override fun onResults(results: Bundle?) {
-                    if (wakeSpeechRecognizer !== recognizer) return
+                    if (wakeSpeechRecognizer !== recognizer || expectedGen != skydiveSessionGen.get()) return
                     val finalText = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
                         ?.firstOrNull()?.trim().orEmpty().ifBlank { lastPartial }
                     stopWakeAndCommandRecognizerOnly()
@@ -725,15 +823,12 @@ class FloatingBubbleService : Service() {
                     } else if (isSkydiveSessionActive) {
                         handleContinuousSilence()
                     } else {
+                        micTrampolineFallbackRunnable?.let { bubbleLifecycleHandler.removeCallbacks(it) }
+                        micTrampolineFallbackRunnable = null
+                        skydiveSessionGen.incrementAndGet()
                         demoteFromMicrophoneToSpecialUse()
-                        skydiveOverlay.showResult(
-                            message = "Chưa nghe thấy lệnh nào.",
-                            isError = false,
-                            primaryActionLabel = "Nói tiếp",
-                            onPrimaryAction = { startSkydiveCommandListening() },
-                            onDismiss = { updateShakeDetectorState() },
-                            autoDismissMs = 5000L
-                        )
+                        updateSkydiveBubbleAura(false)
+                        updateShakeDetectorState()
                     }
                 }
                 override fun onEvent(eventType: Int, params: Bundle?) {}
@@ -744,15 +839,14 @@ class FloatingBubbleService : Service() {
                 putExtra(RecognizerIntent.EXTRA_LANGUAGE, "vi-VN")
                 putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, "vi-VN")
                 putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
-                putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
+                putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 5)
                 putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, packageName)
-                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 1500L)
-                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 1200L)
             }
             recognizer.startListening(speechIntent)
-            bubbleLifecycleHandler.postDelayed(skydiveCmdTimeoutRunnable, 8500L)
+            bubbleLifecycleHandler.postDelayed(skydiveCmdTimeoutRunnable, 9500L)
         } catch (e: Exception) {
             Log.e(TAG, "Lỗi khởi động nghe lệnh Skydive: ${e.message}")
+            Toast.makeText(this, "Không thể mở micro nghe lệnh: ${e.message ?: "lỗi không xác định"}", Toast.LENGTH_SHORT).show()
             cleanupSkydiveAndWakeWord(dismissOverlay = true)
             updateShakeDetectorState()
         }
@@ -953,14 +1047,14 @@ class FloatingBubbleService : Service() {
                                                     update.message,
                                                     isEnglish = false,
                                                     onComplete = {
-                                                        scheduleContinuousRelisten(sessionGen, delayMs = 280L)
+                                                        scheduleContinuousRelisten(sessionGen, delayMs = 600L)
                                                     }
                                                 )
                                         } catch (_: Exception) {
                                             scheduleContinuousRelisten(sessionGen, delayMs = 600L)
                                         }
                                     } else {
-                                        scheduleContinuousRelisten(sessionGen, delayMs = 900L)
+                                        scheduleContinuousRelisten(sessionGen, delayMs = 3200L)
                                     }
                                 } else {
                                     if (ttsEnabled) {
@@ -1271,12 +1365,12 @@ class FloatingBubbleService : Service() {
     }
 
     private val toState2Runnable = Runnable {
-        if (!isSkydiveSessionActive) {
+        if (!isSkydiveSessionActive && !isWakeWordActive) {
             transitionToBubbleState(BubbleState.STATE_2_DIMMED)
         }
     }
     private val toState3Runnable = Runnable {
-        if (!isSkydiveSessionActive && shouldAutoHideToState3()) {
+        if (!isSkydiveSessionActive && !isWakeWordActive && shouldAutoHideToState3()) {
             transitionToBubbleState(BubbleState.STATE_3_HIDDEN)
         }
     }
@@ -1357,7 +1451,7 @@ class FloatingBubbleService : Service() {
                     Log.i(TAG, "⚡ Lắc 1 lần thành công! Đánh thức bóng nổi & kích hoạt nghe Orca.")
                     triggerHapticFeedback()
                     if (prefs.isScreenAgentEnabled()) {
-                        transitionToBubbleState(BubbleState.STATE_1_ACTIVE, animate = true, activeDurationMs = 5500L)
+                        transitionToBubbleState(BubbleState.STATE_1_ACTIVE, animate = true, activeDurationMs = 7500L)
                         startOneShakeWakeWordListening()
                     } else {
                         transitionToBubbleState(BubbleState.STATE_2_DIMMED, animate = true)
@@ -2016,6 +2110,26 @@ class FloatingBubbleService : Service() {
         } catch (_: Throwable) {}
     }
 
+    private fun triggerDoubleHapticFeedback() {
+        try {
+            val pattern = longArrayOf(0L, 35L, 55L, 45L)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                val vibratorManager = getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as? VibratorManager
+                vibratorManager?.defaultVibrator?.vibrate(
+                    VibrationEffect.createWaveform(pattern, -1)
+                )
+            } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                @Suppress("DEPRECATION")
+                val vibrator = getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
+                vibrator?.vibrate(VibrationEffect.createWaveform(pattern, -1))
+            } else {
+                triggerHapticFeedback()
+            }
+        } catch (_: Throwable) {
+            triggerHapticFeedback()
+        }
+    }
+
     private fun createDismissTargetView() {
         if (dismissTargetView != null) return
         val layoutFlag = WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
@@ -2249,6 +2363,31 @@ class FloatingBubbleService : Service() {
             bubble.addView(specularHighlight)
         }
 
+        // Pulsing cyan aura sits BEHIND the crisp logo so it never washes out the Orca mark
+        val auraView = View(this).apply {
+            layoutParams = FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT
+            )
+            isClickable = false
+            isFocusable = false
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(Color.parseColor("#2838BDF8"))
+                setStroke(dpToPx(3), Color.parseColor("#FF38BDF8"))
+            }
+            alpha = 0f
+            visibility = View.GONE
+        }
+        skydiveAuraAnimator?.cancel()
+        skydiveAuraAnimator = null
+        skydiveAuraView = auraView
+        bubble.addView(auraView)
+        if (isSkydiveSessionActive) {
+            updateSkydiveBubbleAura(true)
+        }
+
         // Inner Icon - Sleek AItu Logo (pixel-meadow uses crisp white-rimmed dark ink)
         val iconSize = dpToPx(orbStyle.logoSizeDp)
         val icon = ImageView(this).apply {
@@ -2414,10 +2553,13 @@ class FloatingBubbleService : Service() {
                     hideDismissTarget(immediate = false)
 
                     if (isClick) {
-                        if (isSkydiveSessionActive || isSkydiveOrWakeBusy()) {
+                        if (isSkydiveSessionActive || isSkydiveRunningAgent) {
                             triggerHapticFeedback()
                             endSkydiveSession(toastMessage = "Đã tắt chế độ Orca")
                             return@setOnTouchListener true
+                        }
+                        if (isWakeWordActive || isSkydiveListeningActive) {
+                            cleanupSkydiveAndWakeWord(dismissOverlay = true)
                         }
                         when (downBubbleState) {
                             BubbleState.STATE_2_DIMMED -> {
@@ -5217,6 +5359,7 @@ class FloatingBubbleService : Service() {
         stopTextShimmer(null)
         cleanupVoiceRecording()
         cleanupSkydiveAndWakeWord(dismissOverlay = true)
+        skydiveAuraView = null
         cancelActiveVoiceSession = null
         try {
             com.csorca.orcaaitu.domain.voice.VoiceBriefingManager.getInstance(this).stop()
@@ -5369,6 +5512,17 @@ class FloatingBubbleService : Service() {
             svc.bubbleLifecycleHandler.post {
                 if (!svc.isDestroyedService) {
                     svc.updateShakeDetectorState()
+                }
+            }
+        }
+
+        fun onMicTrampolineResumed(expectedGen: Long, forCommand: Boolean) {
+            val svc = activeInstance?.get() ?: return
+            if (Looper.myLooper() == Looper.getMainLooper()) {
+                svc.handleMicTrampolineResumed(expectedGen, forCommand)
+            } else {
+                svc.bubbleLifecycleHandler.post {
+                    svc.handleMicTrampolineResumed(expectedGen, forCommand)
                 }
             }
         }

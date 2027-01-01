@@ -26,24 +26,54 @@ object WakeWordMatcher {
 
     // Exact lowercased Vietnamese forms for default "Orca" (safe against "ở ca" / "ồ ca" / "o c" collisions)
     private val ORCA_ACCENTED_PHRASES = listOf(
-        "orca", "orka", "ork",
+        "orca", "orka", "ork", "oka", "oca", "ocar", "orcar", "oscar", "osca",
         "o ca", "ó ca", "ò ca", "ỏ ca", "ọ ca",
-        "ô ca", "ổ ca", "ộ ca",
+        "ô ca", "ổ ca", "ộ ca", "ố ca",
         "ơ ca", "ớ ca",
-        "o ka", "ó ka", "ô ka", "ơ ka",
+        "o ka", "ó ka", "ò ka", "ỏ ka", "ọ ka", "ô ka", "ố ka", "ơ ka",
         "óc ca", "ốc ca", "ọc ca",
-        "au ca", "âu ca", "or ca", "ô rca", "o r ca"
+        "oóc ca", "ooc ca", "oắc ca", "oac ca", "ót ca", "ọt ca",
+        "au ca", "âu ca", "or ca", "ô rca", "o r ca",
+        "o cờ", "óc cờ"
     )
 
     // Safe normalized fallback phrases (ASCII-ish STT outputs without Vietnamese diacritic collisions)
-    private val ORCA_NORM_FALLBACK = listOf("orca", "orka", "o ka", "or ca")
+    private val ORCA_NORM_FALLBACK = listOf(
+        "orca", "orka", "oka", "oca", "oscar", "osca", "o ka", "or ca", "ooc ca", "oac ca"
+    )
 
     // Single-word and 2-word optional greetings allowed before the wake word
-    private val LEADING_GREETINGS_1 = setOf("hey", "hi", "alo", "alô", "nay", "này", "oi", "ơi", "ê", "e", "cho")
-    private val LEADING_GREETINGS_2 = setOf(listOf("a", "lo"), listOf("a", "lô"))
+    private val LEADING_GREETINGS_1 = setOf(
+        "hey", "hi", "alo", "alô", "nay", "này", "oi", "ơi", "ê", "e", "cho",
+        "gọi", "goi", "mở", "mo", "bật", "bat", "em", "nào", "nao", "cô", "anh", "bạn", "ban"
+    )
+    private val LEADING_GREETINGS_2 = setOf(
+        listOf("a", "lo"),
+        listOf("a", "lô"),
+        listOf("trợ", "lý"),
+        listOf("tro", "ly"),
+        listOf("em", "ơi"),
+        listOf("em", "oi")
+    )
 
     // Safe trailing vocatives right after wake word (intentionally excludes verbs/place words like "đi", "nha")
     private val TRAILING_VOCATIVES = setOf("oi", "ơi", "nay", "này", "a", "ạ", "nhe", "nhé")
+
+    fun matchCandidates(
+        candidates: List<String>,
+        customWakeWord: String = DEFAULT_WAKE_WORD
+    ): WakeWordMatchResult {
+        var firstMatch: WakeWordMatchResult? = null
+        for (raw in candidates) {
+            if (raw.isBlank()) continue
+            val res = match(raw, customWakeWord)
+            if (res.matched) {
+                if (res.inlineCommand.isNotBlank()) return res
+                if (firstMatch == null) firstMatch = res
+            }
+        }
+        return firstMatch ?: WakeWordMatchResult(matched = false)
+    }
 
     fun match(transcript: String, customWakeWord: String = DEFAULT_WAKE_WORD): WakeWordMatchResult {
         val rawClean = transcript
