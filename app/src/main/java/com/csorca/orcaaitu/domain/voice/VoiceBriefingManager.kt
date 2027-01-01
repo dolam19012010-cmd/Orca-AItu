@@ -25,6 +25,8 @@ class VoiceBriefingManager private constructor(context: Context) : TextToSpeech.
     private var pendingSpeech: Triple<Long, String, Boolean>? = null
     @Volatile
     private var activeUtteranceId: String? = null
+    @Volatile
+    private var activeCompletionCallback: (() -> Unit)? = null
     private val audioManager = appContext.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
     private var audioFocusRequest: AudioFocusRequest? = null
 
@@ -57,25 +59,35 @@ class VoiceBriefingManager private constructor(context: Context) : TextToSpeech.
                 }
 
                 override fun onDone(utteranceId: String?) {
-                    if (utteranceId != activeUtteranceId) return
-                    activeUtteranceId = null
+                    val cb = synchronized(pendingLock) {
+                        if (utteranceId != activeUtteranceId) return
+                        activeUtteranceId = null
+                        activeCompletionCallback.also { activeCompletionCallback = null }
+                    }
                     _isSpeakingFlow.value = false
                     _currentSummaryIdFlow.value = null
                     abandonAudioFocus()
+                    cb?.invoke()
                 }
 
                 @Deprecated("Deprecated in Java")
                 override fun onError(utteranceId: String?) {
-                    if (utteranceId != activeUtteranceId) return
-                    activeUtteranceId = null
+                    val cb = synchronized(pendingLock) {
+                        if (utteranceId != activeUtteranceId) return
+                        activeUtteranceId = null
+                        activeCompletionCallback.also { activeCompletionCallback = null }
+                    }
                     _isSpeakingFlow.value = false
                     _currentSummaryIdFlow.value = null
                     abandonAudioFocus()
+                    cb?.invoke()
                 }
             })
-            val pending = synchronized(pendingLock) {
+            val (pending, pendingCb) = synchronized(pendingLock) {
                 isInitialized = true
-                pendingSpeech.also { pendingSpeech = null }
+                val p = pendingSpeech.also { pendingSpeech = null }
+                val c = if (p?.first == SHORT_RESPONSE_UTTERANCE_KEY) activeCompletionCallback else null
+                p to c
             }
             pending?.let { (pendingId, pendingScript, pendingIsEnglish) ->
                 if (pendingIsEnglish) {
@@ -84,16 +96,23 @@ class VoiceBriefingManager private constructor(context: Context) : TextToSpeech.
                     tts?.setLanguage(Locale("vi", "VN"))
                 }
                 if (pendingId == SHORT_RESPONSE_UTTERANCE_KEY) {
-                    speakUtteranceInternal(summaryId = null, script = pendingScript, utteranceId = "SHORT_VOICE_${System.currentTimeMillis()}")
+                    speakUtteranceInternal(
+                        summaryId = null,
+                        script = pendingScript,
+                        utteranceId = "SHORT_VOICE_${System.currentTimeMillis()}",
+                        onComplete = pendingCb
+                    )
                 } else {
                     startSpeaking(pendingId, pendingScript)
                 }
             }
         } else {
-            synchronized(pendingLock) {
+            val cb = synchronized(pendingLock) {
                 pendingSpeech = null
+                activeCompletionCallback.also { activeCompletionCallback = null }
             }
             Log.e(TAG, "Khởi tạo TextToSpeech thất bại: status=$status")
+            cb?.invoke()
         }
     }
 
@@ -103,23 +122,26 @@ class VoiceBriefingManager private constructor(context: Context) : TextToSpeech.
             return
         }
 
-        // Nếu đang đọc chính thẻ này hoặc đang chờ đọc chính thẻ này thì dừng lại (Toggle Stop)
-        if ((_isSpeakingFlow.value && _currentSummaryIdFlow.value == summaryId) ||
-            pendingSpeech?.first == summaryId
-        ) {
+        val isPendingSame = synchronized(pendingLock) { pendingSpeech?.first == summaryId }
+        if ((_isSpeakingFlow.value && _currentSummaryIdFlow.value == summaryId) || isPendingSame) {
             stop()
             return
         }
 
-        stop() // Dừng câu đọc cũ nếu có
+        stop()
 
         val script = buildSpokenScript(parsed, isEnglish)
         if (script.isBlank()) return
 
-        if (!isInitialized) {
-            pendingSpeech = Triple(summaryId, script, isEnglish)
-            return
+        val ready = synchronized(pendingLock) {
+            if (!isInitialized) {
+                pendingSpeech = Triple(summaryId, script, isEnglish)
+                false
+            } else {
+                true
+            }
         }
+        if (!ready) return
 
         if (isEnglish) {
             tts?.setLanguage(Locale.US)
@@ -134,13 +156,20 @@ class VoiceBriefingManager private constructor(context: Context) : TextToSpeech.
      * Speaks a concise one-shot response (used by Orca Skydive mode) without mutating
      * summary-card playback identity.
      */
-    fun speakShortResponse(text: String, isEnglish: Boolean = false) {
-        if (tts == null) return
+    fun speakShortResponse(text: String, isEnglish: Boolean = false, onComplete: (() -> Unit)? = null) {
+        if (tts == null) {
+            onComplete?.invoke()
+            return
+        }
         val cleaned = cleanMarkdown(text).take(320)
-        if (cleaned.isBlank()) return
+        if (cleaned.isBlank()) {
+            onComplete?.invoke()
+            return
+        }
         stop()
         val ready = synchronized(pendingLock) {
             if (!isInitialized) {
+                activeCompletionCallback = onComplete
                 pendingSpeech = Triple(SHORT_RESPONSE_UTTERANCE_KEY, cleaned, isEnglish)
                 false
             } else {
@@ -153,35 +182,54 @@ class VoiceBriefingManager private constructor(context: Context) : TextToSpeech.
         } else {
             tts?.setLanguage(Locale("vi", "VN"))
         }
-        speakUtteranceInternal(summaryId = null, script = cleaned, utteranceId = "SHORT_VOICE_${System.currentTimeMillis()}")
+        speakUtteranceInternal(
+            summaryId = null,
+            script = cleaned,
+            utteranceId = "SHORT_VOICE_${System.currentTimeMillis()}",
+            onComplete = onComplete
+        )
     }
 
     private fun startSpeaking(summaryId: Long, script: String) {
-        speakUtteranceInternal(summaryId = summaryId, script = script, utteranceId = "SUMMARY_VOICE_$summaryId")
+        speakUtteranceInternal(summaryId = summaryId, script = script, utteranceId = "SUMMARY_VOICE_$summaryId", onComplete = null)
     }
 
-    private fun speakUtteranceInternal(summaryId: Long?, script: String, utteranceId: String) {
+    private fun speakUtteranceInternal(
+        summaryId: Long?,
+        script: String,
+        utteranceId: String,
+        onComplete: (() -> Unit)?
+    ) {
         requestAudioFocus()
-        activeUtteranceId = utteranceId
+        synchronized(pendingLock) {
+            activeUtteranceId = utteranceId
+            activeCompletionCallback = onComplete
+        }
         _currentSummaryIdFlow.value = summaryId
         _isSpeakingFlow.value = true
 
         val res = tts?.speak(script, TextToSpeech.QUEUE_FLUSH, null, utteranceId) ?: TextToSpeech.ERROR
         if (res == TextToSpeech.ERROR) {
-            if (activeUtteranceId == utteranceId) {
-                activeUtteranceId = null
-                _isSpeakingFlow.value = false
-                _currentSummaryIdFlow.value = null
-                abandonAudioFocus()
+            val cb = synchronized(pendingLock) {
+                if (activeUtteranceId == utteranceId) {
+                    activeUtteranceId = null
+                    activeCompletionCallback.also { activeCompletionCallback = null }
+                } else null
             }
+            _isSpeakingFlow.value = false
+            _currentSummaryIdFlow.value = null
+            abandonAudioFocus()
+            cb?.invoke()
         }
     }
 
     fun stop() {
         synchronized(pendingLock) {
             pendingSpeech = null
+            activeUtteranceId = null
+            // Intentionally drop callback without invoking so cancel never triggers auto-relisten
+            activeCompletionCallback = null
         }
-        activeUtteranceId = null
         tts?.stop()
         _isSpeakingFlow.value = false
         _currentSummaryIdFlow.value = null

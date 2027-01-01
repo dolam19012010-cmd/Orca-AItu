@@ -285,4 +285,62 @@ class AgenticToolLoopTest {
         }
         assertEquals(listOf("click:5:allow=true"), controller.actions)
     }
+
+    @Test
+    fun forwardsSessionMemoryContextAndReturnsExecutedActions() = runBlocking {
+        var seenPrompt = ""
+        var step = 0
+        val controller = FakeScreenController(
+            ScreenSnapshot("com.zing.zalo", nodes = listOf(ScreenUiNode(4, "Button", text = "Mẹ", bounds = ScreenBounds(0, 0, 100, 50), isClickable = true)))
+        )
+        val gateway = object : AgenticLlmGateway {
+            override suspend fun generateTurn(contents: JsonArray, systemInstruction: String, tools: JsonArray): AgentTurnResult {
+                if (step == 0) seenPrompt = contents.toString()
+                step++
+                return if (step == 1) {
+                    AgentTurnResult("", toolCalls = listOf(AgentToolCall("click_node", mapOf("id" to 4))))
+                } else {
+                    AgentTurnResult("", toolCalls = listOf(AgentToolCall("done", mapOf("message" to "Đã mở chat Mẹ"))))
+                }
+            }
+        }
+        val mem = SkydiveSessionMemory().apply {
+            recordTurn("Mở Zalo", listOf("open_app(Zalo):ok"), "Đã mở Zalo.")
+        }
+        val loop = AgenticToolLoop(gateway, controller, uiSettleDelayMs = 0L)
+        val res = loop.run("Nhắn Mẹ", sessionMemoryContext = mem.formatForPrompt()) {}
+
+        assertTrue("Prompt must contain prior Skydive turn memory", seenPrompt.contains("Mở Zalo"))
+        assertTrue(res is AgentStepUpdate.Completed)
+        val done = res as AgentStepUpdate.Completed
+        assertEquals(listOf("click_node(#4):ok"), done.executedActions)
+    }
+
+    @Test
+    fun redactsPasswordTextInExecutedActionsMemory() = runBlocking {
+        var step = 0
+        val controller = FakeScreenController(
+            ScreenSnapshot(
+                "com.example.login",
+                nodes = listOf(ScreenUiNode(3, "EditText", text = "", bounds = ScreenBounds(0, 0, 100, 50), isEditable = true, isPassword = true))
+            )
+        )
+        val gateway = object : AgenticLlmGateway {
+            override suspend fun generateTurn(contents: JsonArray, systemInstruction: String, tools: JsonArray): AgentTurnResult {
+                step++
+                return if (step == 1) {
+                    AgentTurnResult("", toolCalls = listOf(AgentToolCall("type_text", mapOf("id" to 3, "text" to "MySecretPass99"))))
+                } else {
+                    AgentTurnResult("", toolCalls = listOf(AgentToolCall("done", mapOf("message" to "Đã nhập"))))
+                }
+            }
+        }
+        val loop = AgenticToolLoop(gateway, controller, uiSettleDelayMs = 0L)
+        val res = loop.run("Nhập mật khẩu") { upd ->
+            if (upd is AgentStepUpdate.AwaitingSafetyConfirm) upd.onDecision(true)
+        }
+        val done = res as AgentStepUpdate.Completed
+        assertTrue("Password must be redacted in executedActions", done.executedActions.none { it.contains("MySecretPass99") })
+        assertTrue(done.executedActions.any { it.contains("[ĐÃ ẨN]") })
+    }
 }

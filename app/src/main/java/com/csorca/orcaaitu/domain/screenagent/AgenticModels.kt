@@ -79,7 +79,11 @@ sealed interface AgentStepUpdate {
         val reason: String,
         val onDecision: (Boolean) -> Unit
     ) : AgentStepUpdate
-    data class Completed(val message: String, val modelUsed: String) : AgentStepUpdate
+    data class Completed(
+        val message: String,
+        val modelUsed: String,
+        val executedActions: List<String> = emptyList()
+    ) : AgentStepUpdate
     data class Error(val message: String) : AgentStepUpdate
     data object Cancelled : AgentStepUpdate
 }

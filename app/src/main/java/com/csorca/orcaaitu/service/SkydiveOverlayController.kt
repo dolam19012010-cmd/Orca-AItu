@@ -250,10 +250,12 @@ class SkydiveOverlayController(
         }
         waveRow.addView(wave)
         waveRow.addView(TextView(context).apply {
-            text = "Orca Skydive đang nghe"
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+            text = "Orca đang nghe · Nói 'Tắt đi' / chạm bóng để tắt"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
             typeface = Typeface.DEFAULT_BOLD
             setTextColor(Color.parseColor("#38BDF8"))
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
         })
         textCol.addView(waveRow)
 
