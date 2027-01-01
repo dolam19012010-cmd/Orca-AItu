@@ -6,4 +6,5 @@
     <string name="notification_channel_desc">Duy trì dịch vụ quét thông báo và bảo vệ tiến trình ngầm</string>
     <string name="notification_running_title">AItu đang hoạt động</string>
     <string name="notification_running_desc">Đang bảo vệ tiến trình ngầm và theo dõi thông báo công việc</string>
+    <string name="accessibility_service_description">Cho phép trợ lý Orca đọc cấu trúc màn hình (bỏ qua nội dung ô mật khẩu) và tự động bấm/cuộn/nhập khi bạn chủ động gọi chế độ Skydive.</string>
 </resources>

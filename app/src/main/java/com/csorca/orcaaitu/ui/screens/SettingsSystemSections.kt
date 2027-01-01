@@ -1,10 +1,19 @@
 package com.csorca.orcaaitu.ui.screens
 
+import android.Manifest
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
+import android.speech.SpeechRecognizer
 import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -59,6 +68,7 @@ import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -1511,6 +1521,39 @@ internal fun BubbleConfigSection(
         val context = LocalContext.current
         val prefs = remember { UserPreferences.getInstance(context) }
         var isShakeEnabled by remember { mutableStateOf(prefs.isShakeToWakeEnabled()) }
+        var isScreenAgentEnabled by remember { mutableStateOf(prefs.isScreenAgentEnabled()) }
+        var isScreenAgentTtsEnabled by remember { mutableStateOf(prefs.isScreenAgentTtsEnabled()) }
+        var wakeWordDraft by remember { mutableStateOf(prefs.getScreenAgentWakeWord()) }
+        var isAccessibilityOn by remember {
+            mutableStateOf(com.csorca.orcaaitu.service.AituScreenAccessibilityService.isConnected(context))
+        }
+        var isMicGranted by remember {
+            mutableStateOf(
+                ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+            )
+        }
+        val isSttAvailable = remember { SpeechRecognizer.isRecognitionAvailable(context) }
+
+        val lifecycleOwner = LocalLifecycleOwner.current
+        DisposableEffect(lifecycleOwner) {
+            val observer = LifecycleEventObserver { _, event ->
+                if (event == Lifecycle.Event.ON_RESUME) {
+                    isAccessibilityOn = com.csorca.orcaaitu.service.AituScreenAccessibilityService.isConnected(context)
+                    isMicGranted = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+                }
+            }
+            lifecycleOwner.lifecycle.addObserver(observer)
+            onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+        }
+
+        val micPermissionLauncher = rememberLauncherForActivityResult(
+            contract = ActivityResultContracts.RequestPermission()
+        ) { granted ->
+            isMicGranted = granted
+            if (!granted) {
+                Toast.makeText(context, "Cần quyền Micro để lắc nghe \"$wakeWordDraft\".", Toast.LENGTH_SHORT).show()
+            }
+        }
 
         Row(
             modifier = Modifier
@@ -1539,6 +1582,7 @@ internal fun BubbleConfigSection(
                 onCheckedChange = {
                     isShakeEnabled = it
                     prefs.setShakeToWakeEnabled(it)
+                    FloatingBubbleService.refreshShakeState()
                 },
                 colors = SwitchDefaults.colors(
                     checkedThumbColor = LocalAituColors.current.onPrimary,
@@ -1571,6 +1615,180 @@ internal fun BubbleConfigSection(
                 border = if (isPixelNature) null else BorderStroke(1.dp, AccentCyan.copy(alpha = 0.6f))
             ) {
                 Text("Mở bong bóng nổi", fontSize = 12.5.sp, color = AccentCyan, fontWeight = FontWeight.SemiBold)
+            }
+        }
+
+        // Trợ lý màn hình ("Orca" / Skydive Mode)
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .aituThemedPanel(
+                    isPixelNature = isPixelNature,
+                    fillColor = SurfaceVariantDark.copy(alpha = 0.4f),
+                    borderColor = CardBorder,
+                    accentColor = AccentCyan,
+                    cornerRadiusDp = 10.dp,
+                    subtle = true
+                )
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Text(
+                text = "Trợ lý màn hình (\"Orca\" · Skydive)",
+                style = MaterialTheme.typography.bodySmall,
+                fontWeight = FontWeight.Bold,
+                color = TextPrimaryDark
+            )
+            Text(
+                text = "Lắc 1 lần để mở mic nghe tên \"Orca\". Có thể nói liền lệnh (vd: \"Orca mở Zalo\"). Chỉ hỏi xác nhận khi đụng mật khẩu, ngân hàng hoặc ví điện tử.",
+                style = MaterialTheme.typography.labelSmall,
+                color = TextSecondaryDark
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "Lắc 1 lần nghe \"Orca\"",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = TextPrimaryDark,
+                    modifier = Modifier.weight(1f)
+                )
+                Switch(
+                    checked = isScreenAgentEnabled,
+                    onCheckedChange = {
+                        isScreenAgentEnabled = it
+                        prefs.setScreenAgentEnabled(it)
+                        FloatingBubbleService.refreshShakeState()
+                    },
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = LocalAituColors.current.onPrimary,
+                        checkedTrackColor = AccentCyan,
+                        uncheckedTrackColor = SurfaceDark,
+                        uncheckedBorderColor = CardBorder
+                    )
+                )
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "Đọc phản hồi bằng giọng nói (TTS)",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = TextPrimaryDark,
+                    modifier = Modifier.weight(1f)
+                )
+                Switch(
+                    checked = isScreenAgentTtsEnabled,
+                    onCheckedChange = {
+                        isScreenAgentTtsEnabled = it
+                        prefs.setScreenAgentTtsEnabled(it)
+                    },
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = LocalAituColors.current.onPrimary,
+                        checkedTrackColor = AccentCyan,
+                        uncheckedTrackColor = SurfaceDark,
+                        uncheckedBorderColor = CardBorder
+                    )
+                )
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = if (isAccessibilityOn) "Quyền Trợ năng: Đã bật" else "Quyền Trợ năng: Chưa bật",
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = if (isAccessibilityOn) AccentEmerald else AccentRose
+                )
+                OutlinedButton(
+                    onClick = {
+                        try {
+                            context.startActivity(
+                                Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)
+                                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            )
+                        } catch (_: Exception) {
+                            Toast.makeText(context, "Không mở được Cài đặt Trợ năng.", Toast.LENGTH_SHORT).show()
+                        }
+                    },
+                    shape = aituThemeShape(isPixelNature, 8.dp),
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                    border = if (isPixelNature) null else BorderStroke(1.dp, (if (isAccessibilityOn) AccentEmerald else AccentRose).copy(alpha = 0.6f))
+                ) {
+                    Text(
+                        text = if (isAccessibilityOn) "Mở cài đặt" else "Bật Trợ năng",
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = if (isAccessibilityOn) AccentEmerald else AccentRose
+                    )
+                }
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = if (isMicGranted) "Quyền Micro: Đã cấp" else "Quyền Micro: Chưa cấp",
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = if (isMicGranted) AccentEmerald else AccentRose
+                )
+                if (!isMicGranted) {
+                    OutlinedButton(
+                        onClick = { micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO) },
+                        shape = aituThemeShape(isPixelNature, 8.dp),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                        border = if (isPixelNature) null else BorderStroke(1.dp, AccentRose.copy(alpha = 0.6f))
+                    ) {
+                        Text("Cấp Micro", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = AccentRose)
+                    }
+                }
+            }
+            if (!isSttAvailable) {
+                Text(
+                    text = "Thiết bị chưa có dịch vụ nhận diện giọng nói (Google Speech).",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = AccentRose
+                )
+            }
+            OutlinedTextField(
+                value = wakeWordDraft,
+                onValueChange = { raw ->
+                    wakeWordDraft = raw
+                    val clean = raw.trim()
+                    if (clean.isNotEmpty()) {
+                        prefs.setScreenAgentWakeWord(clean)
+                    }
+                },
+                label = { Text("Tên gọi kích hoạt", fontSize = 11.sp) },
+                placeholder = { Text("Orca", fontSize = 12.sp) },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+                shape = aituThemeShape(isPixelNature, 8.dp),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedBorderColor = AccentCyan,
+                    unfocusedBorderColor = CardBorder,
+                    focusedTextColor = TextPrimaryDark,
+                    unfocusedTextColor = TextPrimaryDark
+                )
+            )
+            if (!isAccessibilityOn && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                Android13RestrictedSettingsHint(
+                    onOpenAppInfo = {
+                        try {
+                            context.startActivity(OemSurvivalHelper.getAppDetailsSettingsIntent(context))
+                        } catch (_: Exception) {
+                            Toast.makeText(context, "Không thể mở Thông tin ứng dụng", Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                )
             }
         }
     }

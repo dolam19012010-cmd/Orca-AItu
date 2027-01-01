@@ -178,6 +178,15 @@ class UserPreferences private constructor(context: Context) {
     private val _shakeToWakeEnabledFlow = MutableStateFlow(isShakeToWakeEnabled())
     val shakeToWakeEnabledFlow: StateFlow<Boolean> = _shakeToWakeEnabledFlow.asStateFlow()
 
+    private val _screenAgentEnabledFlow = MutableStateFlow(isScreenAgentEnabled())
+    val screenAgentEnabledFlow: StateFlow<Boolean> = _screenAgentEnabledFlow.asStateFlow()
+
+    private val _screenAgentTtsEnabledFlow = MutableStateFlow(isScreenAgentTtsEnabled())
+    val screenAgentTtsEnabledFlow: StateFlow<Boolean> = _screenAgentTtsEnabledFlow.asStateFlow()
+
+    private val _screenAgentWakeWordFlow = MutableStateFlow(getScreenAgentWakeWord())
+    val screenAgentWakeWordFlow: StateFlow<String> = _screenAgentWakeWordFlow.asStateFlow()
+
     private val taskPrefsLock = Any()
     @Volatile private var cachedTaskNotes: Map<String, String>? = null
     @Volatile private var cachedPinnedTasks: Set<String>? = null
@@ -764,6 +773,38 @@ class UserPreferences private constructor(context: Context) {
     fun setShakeToWakeEnabled(enabled: Boolean) {
         prefs.edit().putBoolean(KEY_SHAKE_TO_WAKE, enabled).apply()
         _shakeToWakeEnabledFlow.value = enabled
+        scheduleAutoSnapshot()
+    }
+
+    fun isScreenAgentEnabled(): Boolean {
+        return prefs.getBoolean(KEY_SCREEN_AGENT_ENABLED, true)
+    }
+
+    fun setScreenAgentEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_SCREEN_AGENT_ENABLED, enabled).apply()
+        _screenAgentEnabledFlow.value = enabled
+        scheduleAutoSnapshot()
+    }
+
+    fun isScreenAgentTtsEnabled(): Boolean {
+        return prefs.getBoolean(KEY_SCREEN_AGENT_TTS_ENABLED, true)
+    }
+
+    fun setScreenAgentTtsEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_SCREEN_AGENT_TTS_ENABLED, enabled).apply()
+        _screenAgentTtsEnabledFlow.value = enabled
+        scheduleAutoSnapshot()
+    }
+
+    fun getScreenAgentWakeWord(): String {
+        val raw = prefs.getString(KEY_SCREEN_AGENT_WAKE_WORD, "Orca")?.trim().orEmpty()
+        return raw.ifBlank { "Orca" }
+    }
+
+    fun setScreenAgentWakeWord(word: String) {
+        val clean = word.trim().ifBlank { "Orca" }
+        prefs.edit().putString(KEY_SCREEN_AGENT_WAKE_WORD, clean).apply()
+        _screenAgentWakeWordFlow.value = clean
         scheduleAutoSnapshot()
     }
 
@@ -1355,6 +1396,9 @@ class UserPreferences private constructor(context: Context) {
         _summaryStatusBarNotifFlow.value = isSummaryStatusBarNotificationEnabled()
         _contextualMemoryEnabledFlow.value = isContextualMemoryRollupEnabled()
         _shakeToWakeEnabledFlow.value = isShakeToWakeEnabled()
+        _screenAgentEnabledFlow.value = isScreenAgentEnabled()
+        _screenAgentTtsEnabledFlow.value = isScreenAgentTtsEnabled()
+        _screenAgentWakeWordFlow.value = getScreenAgentWakeWord()
         _pinnedTaskTitlesFlow.value = emptySet()
     }
 
@@ -1438,6 +1482,9 @@ class UserPreferences private constructor(context: Context) {
         private const val KEY_SUMMARY_STATUS_BAR_NOTIF = "key_summary_status_bar_notif"
         private const val KEY_BUBBLE_DISPLAY_MODE = "key_bubble_display_mode"
         private const val KEY_SHAKE_TO_WAKE = "key_shake_to_wake"
+        private const val KEY_SCREEN_AGENT_ENABLED = "key_screen_agent_enabled"
+        private const val KEY_SCREEN_AGENT_TTS_ENABLED = "key_screen_agent_tts_enabled"
+        private const val KEY_SCREEN_AGENT_WAKE_WORD = "key_screen_agent_wake_word"
         private const val KEY_HAS_UNREAD_SUMMARY = "key_has_unread_summary"
         private const val KEY_FLOATING_BUBBLE_ENABLED = "key_floating_bubble_enabled"
         private const val KEY_TASK_NOTES = "key_task_notes"

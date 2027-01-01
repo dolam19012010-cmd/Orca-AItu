@@ -1,0 +1,137 @@
+package com.csorca.orcaaitu.domain.screenagent
+
+import com.google.gson.JsonArray
+import com.google.gson.JsonObject
+
+/**
+ * Standardized Gemini-schema tool declarations shared identically across
+ * BYOK Gemini (`gemini-3.5-flash-lite`) and Cloud Proxy (`deepseek-v4.1-flash-1214`).
+ */
+object AituToolRegistry {
+
+    fun buildToolsJsonArray(): JsonArray {
+        val decls = JsonArray().apply {
+            add(
+                func(
+                    name = "click_node",
+                    description = "Click a clickable UI node on the Android screen by its numeric ID from the Accessibility tree.",
+                    props = mapOf("id" to prop("INTEGER", "Node ID from the Accessibility tree")),
+                    required = listOf("id")
+                )
+            )
+            add(
+                func(
+                    name = "type_text",
+                    description = "Type text into an editable UI node (EditText/input) by its numeric ID. Set submit=true to press IME Search/Send/Enter after typing.",
+                    props = mapOf(
+                        "id" to prop("INTEGER", "Editable node ID"),
+                        "text" to prop("STRING", "Text to enter"),
+                        "submit" to prop("BOOLEAN", "Optional: press Search/Send/Enter right after typing")
+                    ),
+                    required = listOf("id", "text")
+                )
+            )
+            add(
+                func(
+                    name = "scroll",
+                    description = "Scroll the current screen vertically.",
+                    props = mapOf("direction" to prop("STRING", "UP or DOWN")),
+                    required = listOf("direction")
+                )
+            )
+            add(
+                func(
+                    name = "press_back",
+                    description = "Press the Android Back navigation button.",
+                    props = emptyMap(),
+                    required = emptyList()
+                )
+            )
+            add(
+                func(
+                    name = "press_home",
+                    description = "Go to the Android Home screen.",
+                    props = emptyMap(),
+                    required = emptyList()
+                )
+            )
+            add(
+                func(
+                    name = "open_app",
+                    description = "Open an installed Android app by display name (e.g. 'Zalo', 'Cài đặt', 'Chrome', 'YouTube') or package name.",
+                    props = mapOf("app_name" to prop("STRING", "App name or package name")),
+                    required = listOf("app_name")
+                )
+            )
+            add(
+                func(
+                    name = "wait_ms",
+                    description = "Wait briefly (300..3000 ms) for a screen transition or loading spinner to finish.",
+                    props = mapOf("ms" to prop("INTEGER", "Milliseconds to wait (300 to 3000)")),
+                    required = listOf("ms")
+                )
+            )
+            add(
+                func(
+                    name = "create_note",
+                    description = "Create a new note in the user's AItu note vault.",
+                    props = mapOf(
+                        "title" to prop("STRING", "Short note title"),
+                        "content" to prop("STRING", "Note body content")
+                    ),
+                    required = listOf("title", "content")
+                )
+            )
+            add(
+                func(
+                    name = "set_alarm",
+                    description = "Set a smart alarm/reminder inside AItu.",
+                    props = mapOf(
+                        "label" to prop("STRING", "Reminder label"),
+                        "time_hhmm" to prop("STRING", "24h time like 07:30"),
+                        "date_ddmmyyyy" to prop("STRING", "Date like 02/01/2027")
+                    ),
+                    required = listOf("label", "time_hhmm", "date_ddmmyyyy")
+                )
+            )
+            add(
+                func(
+                    name = "done",
+                    description = "Finish the task and report a concise spoken-friendly Vietnamese answer back to the user.",
+                    props = mapOf("message" to prop("STRING", "Short completion message in Vietnamese")),
+                    required = listOf("message")
+                )
+            )
+        }
+
+        return JsonArray().apply {
+            add(JsonObject().apply { add("functionDeclarations", decls) })
+        }
+    }
+
+    private fun func(
+        name: String,
+        description: String,
+        props: Map<String, JsonObject>,
+        required: List<String>
+    ): JsonObject = JsonObject().apply {
+        addProperty("name", name)
+        addProperty("description", description)
+        add("parameters", JsonObject().apply {
+            addProperty("type", "OBJECT")
+            add("properties", JsonObject().apply {
+                for ((k, v) in props) {
+                    add(k, v)
+                }
+            })
+            if (required.isNotEmpty()) {
+                add("required", JsonArray().apply { required.forEach { add(it) } })
+            }
+        })
+    }
+
+    private fun prop(type: String, description: String): JsonObject = JsonObject().apply {
+        addProperty("type", type)
+        addProperty("description", description)
+    }
+}

@@ -18,9 +18,13 @@ class VoiceBriefingManager private constructor(context: Context) : TextToSpeech.
 
     private val appContext = context.applicationContext
     private var tts: TextToSpeech? = null
+    @Volatile
     private var isInitialized = false
+    private val pendingLock = Any()
     @Volatile
     private var pendingSpeech: Triple<Long, String, Boolean>? = null
+    @Volatile
+    private var activeUtteranceId: String? = null
     private val audioManager = appContext.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
     private var audioFocusRequest: AudioFocusRequest? = null
 
@@ -48,10 +52,13 @@ class VoiceBriefingManager private constructor(context: Context) : TextToSpeech.
 
             tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
                 override fun onStart(utteranceId: String?) {
+                    if (utteranceId == null || utteranceId != activeUtteranceId) return
                     _isSpeakingFlow.value = true
                 }
 
                 override fun onDone(utteranceId: String?) {
+                    if (utteranceId != activeUtteranceId) return
+                    activeUtteranceId = null
                     _isSpeakingFlow.value = false
                     _currentSummaryIdFlow.value = null
                     abandonAudioFocus()
@@ -59,23 +66,33 @@ class VoiceBriefingManager private constructor(context: Context) : TextToSpeech.
 
                 @Deprecated("Deprecated in Java")
                 override fun onError(utteranceId: String?) {
+                    if (utteranceId != activeUtteranceId) return
+                    activeUtteranceId = null
                     _isSpeakingFlow.value = false
                     _currentSummaryIdFlow.value = null
                     abandonAudioFocus()
                 }
             })
-            isInitialized = true
-            pendingSpeech?.let { (pendingId, pendingScript, pendingIsEnglish) ->
-                pendingSpeech = null
+            val pending = synchronized(pendingLock) {
+                isInitialized = true
+                pendingSpeech.also { pendingSpeech = null }
+            }
+            pending?.let { (pendingId, pendingScript, pendingIsEnglish) ->
                 if (pendingIsEnglish) {
                     tts?.setLanguage(Locale.US)
                 } else {
                     tts?.setLanguage(Locale("vi", "VN"))
                 }
-                startSpeaking(pendingId, pendingScript)
+                if (pendingId == SHORT_RESPONSE_UTTERANCE_KEY) {
+                    speakUtteranceInternal(summaryId = null, script = pendingScript, utteranceId = "SHORT_VOICE_${System.currentTimeMillis()}")
+                } else {
+                    startSpeaking(pendingId, pendingScript)
+                }
             }
         } else {
-            pendingSpeech = null
+            synchronized(pendingLock) {
+                pendingSpeech = null
+            }
             Log.e(TAG, "Khởi tạo TextToSpeech thất bại: status=$status")
         }
     }
@@ -113,17 +130,58 @@ class VoiceBriefingManager private constructor(context: Context) : TextToSpeech.
         startSpeaking(summaryId, script)
     }
 
+    /**
+     * Speaks a concise one-shot response (used by Orca Skydive mode) without mutating
+     * summary-card playback identity.
+     */
+    fun speakShortResponse(text: String, isEnglish: Boolean = false) {
+        if (tts == null) return
+        val cleaned = cleanMarkdown(text).take(320)
+        if (cleaned.isBlank()) return
+        stop()
+        val ready = synchronized(pendingLock) {
+            if (!isInitialized) {
+                pendingSpeech = Triple(SHORT_RESPONSE_UTTERANCE_KEY, cleaned, isEnglish)
+                false
+            } else {
+                true
+            }
+        }
+        if (!ready) return
+        if (isEnglish) {
+            tts?.setLanguage(Locale.US)
+        } else {
+            tts?.setLanguage(Locale("vi", "VN"))
+        }
+        speakUtteranceInternal(summaryId = null, script = cleaned, utteranceId = "SHORT_VOICE_${System.currentTimeMillis()}")
+    }
+
     private fun startSpeaking(summaryId: Long, script: String) {
+        speakUtteranceInternal(summaryId = summaryId, script = script, utteranceId = "SUMMARY_VOICE_$summaryId")
+    }
+
+    private fun speakUtteranceInternal(summaryId: Long?, script: String, utteranceId: String) {
         requestAudioFocus()
+        activeUtteranceId = utteranceId
         _currentSummaryIdFlow.value = summaryId
         _isSpeakingFlow.value = true
 
-        val utteranceId = "SUMMARY_VOICE_$summaryId"
-        tts?.speak(script, TextToSpeech.QUEUE_FLUSH, null, utteranceId)
+        val res = tts?.speak(script, TextToSpeech.QUEUE_FLUSH, null, utteranceId) ?: TextToSpeech.ERROR
+        if (res == TextToSpeech.ERROR) {
+            if (activeUtteranceId == utteranceId) {
+                activeUtteranceId = null
+                _isSpeakingFlow.value = false
+                _currentSummaryIdFlow.value = null
+                abandonAudioFocus()
+            }
+        }
     }
 
     fun stop() {
-        pendingSpeech = null
+        synchronized(pendingLock) {
+            pendingSpeech = null
+        }
+        activeUtteranceId = null
         tts?.stop()
         _isSpeakingFlow.value = false
         _currentSummaryIdFlow.value = null
@@ -171,6 +229,7 @@ class VoiceBriefingManager private constructor(context: Context) : TextToSpeech.
 
     companion object {
         private const val TAG = "VoiceBriefingManager"
+        private const val SHORT_RESPONSE_UTTERANCE_KEY = -9001L
         private val MD_SYMBOL_REGEX = Regex("""[*#_~`>]""")
         private val MD_CHECKBOX_REGEX = Regex("""-?\s*\[[ xX]?\]""")
         private val MD_BRACKETS_REGEX = Regex("""[\[\]]""")
