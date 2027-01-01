@@ -13,6 +13,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import java.util.Locale
+import java.util.concurrent.atomic.AtomicLong
 
 class VoiceBriefingManager private constructor(context: Context) : TextToSpeech.OnInitListener {
 
@@ -28,6 +29,8 @@ class VoiceBriefingManager private constructor(context: Context) : TextToSpeech.
     @Volatile
     private var activeCompletionCallback: (() -> Unit)? = null
     private val audioManager = appContext.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+    private val audioFocusLock = Any()
+    private val utteranceSeq = AtomicLong(0L)
     private var audioFocusRequest: AudioFocusRequest? = null
 
     private val _isSpeakingFlow = MutableStateFlow(false)
@@ -51,6 +54,14 @@ class VoiceBriefingManager private constructor(context: Context) : TextToSpeech.
             }
             tts?.setSpeechRate(1.05f) // Tốc độ tự nhiên, hơi nhanh nhẹ để nghe sảng khoái
             tts?.setPitch(1.0f)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+                tts?.setAudioAttributes(
+                    AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_ASSISTANCE_NAVIGATION_GUIDANCE)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                        .build()
+                )
+            }
 
             tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
                 override fun onStart(utteranceId: String?) {
@@ -60,7 +71,7 @@ class VoiceBriefingManager private constructor(context: Context) : TextToSpeech.
 
                 override fun onDone(utteranceId: String?) {
                     val cb = synchronized(pendingLock) {
-                        if (utteranceId != activeUtteranceId) return
+                        if (utteranceId == null || utteranceId != activeUtteranceId) return
                         activeUtteranceId = null
                         activeCompletionCallback.also { activeCompletionCallback = null }
                     }
@@ -73,7 +84,19 @@ class VoiceBriefingManager private constructor(context: Context) : TextToSpeech.
                 @Deprecated("Deprecated in Java")
                 override fun onError(utteranceId: String?) {
                     val cb = synchronized(pendingLock) {
-                        if (utteranceId != activeUtteranceId) return
+                        if (utteranceId == null || utteranceId != activeUtteranceId) return
+                        activeUtteranceId = null
+                        activeCompletionCallback.also { activeCompletionCallback = null }
+                    }
+                    _isSpeakingFlow.value = false
+                    _currentSummaryIdFlow.value = null
+                    abandonAudioFocus()
+                    cb?.invoke()
+                }
+
+                override fun onStop(utteranceId: String?, interrupted: Boolean) {
+                    val cb = synchronized(pendingLock) {
+                        if (utteranceId == null || utteranceId != activeUtteranceId) return
                         activeUtteranceId = null
                         activeCompletionCallback.also { activeCompletionCallback = null }
                     }
@@ -99,7 +122,7 @@ class VoiceBriefingManager private constructor(context: Context) : TextToSpeech.
                     speakUtteranceInternal(
                         summaryId = null,
                         script = pendingScript,
-                        utteranceId = "SHORT_VOICE_${System.currentTimeMillis()}",
+                        utteranceId = "SHORT_VOICE_${utteranceSeq.incrementAndGet()}",
                         onComplete = pendingCb
                     )
                 } else {
@@ -185,7 +208,7 @@ class VoiceBriefingManager private constructor(context: Context) : TextToSpeech.
         speakUtteranceInternal(
             summaryId = null,
             script = cleaned,
-            utteranceId = "SHORT_VOICE_${System.currentTimeMillis()}",
+            utteranceId = "SHORT_VOICE_${utteranceSeq.incrementAndGet()}",
             onComplete = onComplete
         )
     }
@@ -240,31 +263,40 @@ class VoiceBriefingManager private constructor(context: Context) : TextToSpeech.
 
     private fun requestAudioFocus() {
         val am = audioManager ?: return
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val playbackAttributes = AudioAttributes.Builder()
-                .setUsage(AudioAttributes.USAGE_ASSISTANCE_NAVIGATION_GUIDANCE)
-                .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
-                .build()
-            val focusRequest = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
-                .setAudioAttributes(playbackAttributes)
-                .setAcceptsDelayedFocusGain(false)
-                .build()
-            audioFocusRequest = focusRequest
-            am.requestAudioFocus(focusRequest)
-        } else {
-            @Suppress("DEPRECATION")
-            am.requestAudioFocus(null, AudioManager.STREAM_MUSIC, AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
+        synchronized(audioFocusLock) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                audioFocusRequest?.let {
+                    try { am.abandonAudioFocusRequest(it) } catch (_: Exception) {}
+                }
+                val playbackAttributes = AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_ASSISTANCE_NAVIGATION_GUIDANCE)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                    .build()
+                val focusRequest = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
+                    .setAudioAttributes(playbackAttributes)
+                    .setAcceptsDelayedFocusGain(false)
+                    .build()
+                audioFocusRequest = focusRequest
+                try { am.requestAudioFocus(focusRequest) } catch (_: Exception) {}
+            } else {
+                @Suppress("DEPRECATION")
+                try { am.requestAudioFocus(null, AudioManager.STREAM_MUSIC, AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK) } catch (_: Exception) {}
+            }
         }
     }
 
     private fun abandonAudioFocus() {
         val am = audioManager ?: return
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            audioFocusRequest?.let { am.abandonAudioFocusRequest(it) }
-            audioFocusRequest = null
-        } else {
-            @Suppress("DEPRECATION")
-            am.abandonAudioFocus(null)
+        synchronized(audioFocusLock) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                audioFocusRequest?.let {
+                    try { am.abandonAudioFocusRequest(it) } catch (_: Exception) {}
+                }
+                audioFocusRequest = null
+            } else {
+                @Suppress("DEPRECATION")
+                try { am.abandonAudioFocus(null) } catch (_: Exception) {}
+            }
         }
     }
 

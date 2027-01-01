@@ -116,4 +116,68 @@ class WakeWordMatcherTest {
         val miss = WakeWordMatcher.matchCandidates(listOf(" ", "ở ca sáng nay mệt quá", "ồ ca sĩ đó hát hay"))
         assertFalse(miss.matched)
     }
+
+    @Test
+    fun matchesTonalVariantsLeadingFillersAndSlidingWindow() {
+        val tonalHits = listOf("o cá", "ô cà", "ốc cá", "óc cà", "or ka", "orcas", "auca", "o c a")
+        for (input in tonalHits) {
+            val res = WakeWordMatcher.match(input)
+            assertTrue("Expected tonal/variant match for '$input'", res.matched)
+            assertEquals("Expected empty command for '$input'", "", res.inlineCommand)
+        }
+
+        val f1 = WakeWordMatcher.match("ờ orca mở facebook")
+        assertTrue(f1.matched)
+        assertEquals("mở facebook", f1.inlineCommand)
+
+        val f2 = WakeWordMatcher.match("nè o cá mở youtube")
+        assertTrue(f2.matched)
+        assertEquals("mở youtube", f2.inlineCommand)
+
+        val f3 = WakeWordMatcher.match("xin chào ô cà đặt báo thức 7 giờ")
+        assertTrue(f3.matched)
+        assertEquals("đặt báo thức 7 giờ", f3.inlineCommand)
+
+        val f4 = WakeWordMatcher.match("tiếng ồn orca quay lại")
+        assertTrue(f4.matched)
+        assertEquals("quay lại", f4.inlineCommand)
+    }
+
+    @Test
+    fun extractsCommandFallbackAfterTriggerRescore() {
+        assertEquals(
+            "mở facebook",
+            WakeWordMatcher.extractCommandFallbackAfterTrigger(listOf("ok mở facebook"))
+        )
+        assertEquals(
+            "mở zalo",
+            WakeWordMatcher.extractCommandFallbackAfterTrigger(listOf("ở ca mở zalo"))
+        )
+        assertEquals(
+            "tìm quán phở",
+            WakeWordMatcher.extractCommandFallbackAfterTrigger(listOf("ô kê tìm quán phở"))
+        )
+        assertEquals(
+            "",
+            WakeWordMatcher.extractCommandFallbackAfterTrigger(listOf("ok"))
+        )
+    }
+
+    @Test
+    fun rejectsAmbiguousTwoWordVietnamesePhrasesAfterArbitraryWords() {
+        val falsePositives = listOf(
+            "chơi ô cờ đi",
+            "bàn ô cờ",
+            "một ô cờ",
+            "ăn ốc cả con",
+            "nấu óc cá",
+            "mua ốc cá",
+            "anh ơi ăn ốc cả buổi",
+            "hey bạn ơi chơi ô cờ đi"
+        )
+        for (phrase in falsePositives) {
+            val res = WakeWordMatcher.match(phrase)
+            assertFalse("Expected NO false positive for '$phrase' (matchedAlias=${res.matchedAlias})", res.matched)
+        }
+    }
 }
