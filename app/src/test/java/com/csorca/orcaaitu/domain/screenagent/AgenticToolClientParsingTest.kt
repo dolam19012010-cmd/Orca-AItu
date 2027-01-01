@@ -96,4 +96,11 @@ class AgenticToolClientParsingTest {
         )
         OkHttpAgenticToolClient.parseSseLines(lines, "gemini-3.5-flash-lite")
     }
+
+    @Test
+    fun toolRegistryDeclaresStopSkydiveTool() {
+        val toolsJson = AituToolRegistry.buildToolsJsonArray().toString()
+        assertTrue(toolsJson.contains("\"name\":\"stop_skydive\""))
+        assertTrue(toolsJson.contains("\"name\":\"done\""))
+    }
 }

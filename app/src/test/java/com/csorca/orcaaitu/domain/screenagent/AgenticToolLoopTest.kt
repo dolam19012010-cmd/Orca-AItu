@@ -343,4 +343,57 @@ class AgenticToolLoopTest {
         assertTrue("Password must be redacted in executedActions", done.executedActions.none { it.contains("MySecretPass99") })
         assertTrue(done.executedActions.any { it.contains("[ĐÃ ẨN]") })
     }
+
+    @Test
+    fun stopSkydiveToolEndsSessionWithGoodbye() = runBlocking {
+        val controller = FakeScreenController(ScreenSnapshot("com.zing.zalo", nodes = emptyList()))
+        val gateway = object : AgenticLlmGateway {
+            override suspend fun generateTurn(contents: JsonArray, systemInstruction: String, tools: JsonArray): AgentTurnResult {
+                return AgentTurnResult("", toolCalls = listOf(AgentToolCall("stop_skydive", mapOf("message" to "Tạm biệt bạn nhé"))))
+            }
+        }
+        val loop = AgenticToolLoop(gateway, controller, uiSettleDelayMs = 0L)
+        val res = loop.run("Xong hết việc rồi nghỉ đi nhé") {}
+        assertTrue(res is AgentStepUpdate.Completed)
+        val done = res as AgentStepUpdate.Completed
+        assertTrue(done.shouldEndSession)
+        assertEquals("Tạm biệt bạn nhé", done.message)
+    }
+
+    @Test
+    fun executesPriorToolBeforeStopSkydiveInSameTurn() = runBlocking {
+        val controller = FakeScreenController(
+            ScreenSnapshot("com.zing.zalo", nodes = listOf(ScreenUiNode(7, "Button", text = "Lưu", bounds = ScreenBounds(0, 0, 100, 50), isClickable = true)))
+        )
+        val gateway = object : AgenticLlmGateway {
+            override suspend fun generateTurn(contents: JsonArray, systemInstruction: String, tools: JsonArray): AgentTurnResult {
+                return AgentTurnResult(
+                    "",
+                    toolCalls = listOf(
+                        AgentToolCall("click_node", mapOf("id" to 7)),
+                        AgentToolCall("stop_skydive", mapOf("message" to "Đã lưu xong, mình tắt đây"))
+                    )
+                )
+            }
+        }
+        val loop = AgenticToolLoop(gateway, controller, uiSettleDelayMs = 0L)
+        val res = loop.run("Bấm lưu xong nghỉ luôn nhé") {}
+        val done = res as AgentStepUpdate.Completed
+        assertEquals(listOf("click_node(#7):ok"), done.executedActions)
+        assertTrue(done.shouldEndSession)
+    }
+
+    @Test
+    fun normalDoneKeepsSessionOpen() = runBlocking {
+        val controller = FakeScreenController(ScreenSnapshot("com.zing.zalo", nodes = emptyList()))
+        val gateway = object : AgenticLlmGateway {
+            override suspend fun generateTurn(contents: JsonArray, systemInstruction: String, tools: JsonArray): AgentTurnResult {
+                return AgentTurnResult("", toolCalls = listOf(AgentToolCall("done", mapOf("message" to "Xong rồi"))))
+            }
+        }
+        val loop = AgenticToolLoop(gateway, controller, uiSettleDelayMs = 0L)
+        val res = loop.run("Kiểm tra màn hình") {}
+        val done = res as AgentStepUpdate.Completed
+        assertTrue(!done.shouldEndSession)
+    }
 }

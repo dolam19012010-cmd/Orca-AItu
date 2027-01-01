@@ -5,7 +5,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-class SkydiveSessionMemoryAndStopTest {
+class SkydiveSessionMemoryTest {
 
     @Test
     fun sessionMemoryKeepsBoundedRecentTurnsAndClearsCleanly() {
@@ -37,54 +37,5 @@ class SkydiveSessionMemoryAndStopTest {
         assertEquals(1, mem.size())
         mem.clear()
         assertEquals(0, mem.size())
-    }
-
-    @Test
-    fun stopDetectorRecognizesVietnameseAndCustomWakeWordStopPhrases() {
-        val stops = listOf(
-            "tắt",
-            "Tắt đi",
-            "tắt đi nhé",
-            "tắt Orca",
-            "tắt o ca",
-            "dừng lại",
-            "dừng orca lại",
-            "dừng lại nha",
-            "dừng trợ lý",
-            "dừng",
-            "ngừng nghe",
-            "thôi đủ rồi",
-            "thôi nhé ạ",
-            "xong rồi cảm ơn",
-            "cảm ơn nhé",
-            "tạm biệt",
-            "bye bye",
-            "stop",
-            "đóng lại",
-            "nghỉ đi"
-        )
-        for (phrase in stops) {
-            assertTrue("Expected STOP for '$phrase'", SkydiveStopDetector.isStopCommand(phrase))
-        }
-        assertTrue(SkydiveStopDetector.isStopCommand("tắt Jarvis", customWakeWord = "Jarvis"))
-    }
-
-    @Test
-    fun stopDetectorRejectsDeviceControlCommands() {
-        val nonStops = listOf(
-            "",
-            "tắt wifi",
-            "tắt bluetooth đi",
-            "tắt thông báo zalo",
-            "dừng video youtube",
-            "tắt nhạc nhé",
-            "đóng app facebook",
-            "tắt đèn flash",
-            "tắt báo thức 7 giờ",
-            "mở Zalo nhắn Mẹ hôm nay con về muộn rồi nhé"
-        )
-        for (phrase in nonStops) {
-            assertFalse("Must NOT stop session on '$phrase'", SkydiveStopDetector.isStopCommand(phrase))
-        }
     }
 }

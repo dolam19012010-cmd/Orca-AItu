@@ -130,7 +130,6 @@ import com.csorca.orcaaitu.domain.screenagent.OkHttpAgenticToolClient
 import com.csorca.orcaaitu.domain.screenagent.ScreenController
 import com.csorca.orcaaitu.domain.screenagent.ScreenSnapshot
 import com.csorca.orcaaitu.domain.screenagent.SkydiveSessionMemory
-import com.csorca.orcaaitu.domain.screenagent.SkydiveStopDetector
 import com.csorca.orcaaitu.domain.screenagent.WakeWordMatcher
 import com.csorca.orcaaitu.ui.theme.BubbleThemeColors
 import com.csorca.orcaaitu.ui.theme.CollapsedOrbStyle
@@ -324,16 +323,16 @@ class FloatingBubbleService : Service() {
         }
     }
 
-    private fun endSkydiveSession(toastMessage: String? = null, speakGoodbye: Boolean = false) {
+    private fun endSkydiveSession(toastMessage: String? = null, goodbyeMessage: String? = null) {
         val wasSessionOrBusy = isSkydiveOrWakeBusy()
         val prefs = UserPreferences.getInstance(this)
-        val shouldSpeakBye = speakGoodbye && wasSessionOrBusy && prefs.isScreenAgentTtsEnabled()
+        val shouldSpeakBye = !goodbyeMessage.isNullOrBlank() && wasSessionOrBusy && prefs.isScreenAgentTtsEnabled()
         cleanupSkydiveAndWakeWord(dismissOverlay = true)
         if (shouldSpeakBye) {
             try {
                 com.csorca.orcaaitu.domain.voice.VoiceBriefingManager
                     .getInstance(this)
-                    .speakShortResponse("Đã tắt chế độ Orca.", isEnglish = false, onComplete = null)
+                    .speakShortResponse(goodbyeMessage!!, isEnglish = false, onComplete = null)
             } catch (_: Exception) {}
         }
         if (toastMessage != null) {
@@ -515,11 +514,7 @@ class FloatingBubbleService : Service() {
                     if (wasTriggered && capturedPartialCommand.isNotBlank()) {
                         isSkydiveSessionActive = true
                         consecutiveSilenceCount = 0
-                        if (SkydiveStopDetector.isStopCommand(capturedPartialCommand, wakeWord)) {
-                            endSkydiveSession(toastMessage = "Đã tắt chế độ Orca", speakGoodbye = true)
-                        } else {
-                            launchSkydiveAgentCommand(capturedPartialCommand)
-                        }
+                        launchSkydiveAgentCommand(capturedPartialCommand)
                     } else if (wasTriggered && recoverable && !didAutoRetrySkydiveCmd) {
                         isSkydiveSessionActive = true
                         consecutiveSilenceCount = 0
@@ -592,9 +587,7 @@ class FloatingBubbleService : Service() {
                             capturedPartialCommand.isNotBlank() -> capturedPartialCommand
                             else -> ""
                         }.trim()
-                        if (cmd.isNotEmpty() && SkydiveStopDetector.isStopCommand(cmd, wakeWord)) {
-                            endSkydiveSession(toastMessage = "Đã tắt chế độ Orca", speakGoodbye = true)
-                        } else if (cmd.isNotEmpty()) {
+                        if (cmd.isNotEmpty()) {
                             launchSkydiveAgentCommand(cmd)
                         } else if (!didAutoRetrySkydiveCmd) {
                             didAutoRetrySkydiveCmd = true
@@ -692,15 +685,10 @@ class FloatingBubbleService : Service() {
                     if (wakeSpeechRecognizer !== recognizer) return
                     val recoverable = error == SpeechRecognizer.ERROR_NO_MATCH ||
                         error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT
-                    val wakeWord = UserPreferences.getInstance(this@FloatingBubbleService).getScreenAgentWakeWord()
                     stopWakeAndCommandRecognizerOnly()
                     if (lastPartial.isNotBlank()) {
                         consecutiveSilenceCount = 0
-                        if (SkydiveStopDetector.isStopCommand(lastPartial, wakeWord)) {
-                            endSkydiveSession(toastMessage = "Đã tắt chế độ Orca", speakGoodbye = true)
-                        } else {
-                            launchSkydiveAgentCommand(lastPartial)
-                        }
+                        launchSkydiveAgentCommand(lastPartial)
                     } else if (isSkydiveSessionActive && recoverable) {
                         handleContinuousSilence()
                     } else {
@@ -728,17 +716,12 @@ class FloatingBubbleService : Service() {
                 }
                 override fun onResults(results: Bundle?) {
                     if (wakeSpeechRecognizer !== recognizer) return
-                    val wakeWord = UserPreferences.getInstance(this@FloatingBubbleService).getScreenAgentWakeWord()
                     val finalText = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
                         ?.firstOrNull()?.trim().orEmpty().ifBlank { lastPartial }
                     stopWakeAndCommandRecognizerOnly()
                     if (finalText.isNotBlank()) {
                         consecutiveSilenceCount = 0
-                        if (SkydiveStopDetector.isStopCommand(finalText, wakeWord)) {
-                            endSkydiveSession(toastMessage = "Đã tắt chế độ Orca", speakGoodbye = true)
-                        } else {
-                            launchSkydiveAgentCommand(finalText)
-                        }
+                        launchSkydiveAgentCommand(finalText)
                     } else if (isSkydiveSessionActive) {
                         handleContinuousSilence()
                     } else {
@@ -921,6 +904,13 @@ class FloatingBubbleService : Service() {
                             }
                             is AgentStepUpdate.Completed -> {
                                 isSkydiveRunningAgent = false
+                                if (update.shouldEndSession) {
+                                    endSkydiveSession(
+                                        toastMessage = "Đã tắt chế độ Orca",
+                                        goodbyeMessage = update.message
+                                    )
+                                    return@post
+                                }
                                 skydiveSessionMemory.recordTurn(commandText, update.executedActions, update.message)
                                 val ttsEnabled = prefs.isScreenAgentTtsEnabled()
                                 val stayOpen = isSkydiveSessionActive

@@ -118,12 +118,19 @@ class AgenticToolLoop(
 
                     val frParts = JsonArray()
                     var doneMessage: String? = null
+                    var endSessionRequested = false
                     var safetyDeniedStop: String? = null
 
                     for (tc in turn.toolCalls) {
                         if (tc.name == "done") {
                             doneMessage = tc.args["message"]?.toString()?.trim()
                                 .takeUnless { it.isNullOrBlank() } ?: "Đã thực hiện xong."
+                            break
+                        }
+                        if (tc.name == "stop_skydive") {
+                            doneMessage = tc.args["message"]?.toString()?.trim()
+                                .takeUnless { it.isNullOrBlank() } ?: "Tạm biệt bạn nhé, đã tắt chế độ Orca."
+                            endSessionRequested = true
                             break
                         }
 
@@ -206,7 +213,12 @@ class AgenticToolLoop(
                     }
 
                     if (doneMessage != null) {
-                        val completed = AgentStepUpdate.Completed(doneMessage, lastModelLabel, executedActions.toList())
+                        val completed = AgentStepUpdate.Completed(
+                            message = doneMessage,
+                            modelUsed = lastModelLabel,
+                            executedActions = executedActions.toList(),
+                            shouldEndSession = endSessionRequested
+                        )
                         onUpdate(completed)
                         return@withTimeout completed
                     }
@@ -395,7 +407,8 @@ Nguyên tắc bảo mật & vận hành:
 2. Chỉ dùng node ID từ cây UI MỚI NHẤT (chú ý cờ clickable, editable, checked=true/false, enabled=false). Tuyệt đối không bấm nút enabled=false.
 3. Khi gõ vào ô tìm kiếm/nhắn tin, đặt submit=true nếu muốn gửi/tìm ngay. Nếu không thấy mục cần tìm trên màn hình, dùng scroll(DOWN/UP) hoặc open_app.
 4. Nếu lệnh chỉ là tạo ghi chú hoặc đặt báo thức, gọi thẳng create_note / set_alarm rồi gọi done.
-5. Khi hoàn tất (hoặc không thể làm tiếp do thiếu quyền/không tìm thấy), gọi tool done(message) với câu trả lời tiếng Việt ngắn gọn, tự nhiên, dễ nghe bằng giọng nói."""
+5. Khi hoàn tất 1 nhiệm vụ bình thường, gọi tool done(message) với câu trả lời tiếng Việt ngắn gọn, tự nhiên, dễ nghe (phiên Skydive vẫn tiếp tục mở để nghe lệnh kế tiếp).
+6. Khi người dùng muốn tắt trợ lý Orca, nghỉ, kết thúc cuộc trò chuyện, cảm ơn xong việc hoặc tạm biệt (KHÔNG phải tắt Wi-Fi/Bluetooth/thông báo/báo thức hay dừng video), gọi tool stop_skydive(message) kèm lời chào ngắn gọn để tự tắt chế độ Skydive."""
     }
 
     private fun toInt(raw: Any?): Int? = when (raw) {

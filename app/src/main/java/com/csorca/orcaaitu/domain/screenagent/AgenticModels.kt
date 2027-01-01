@@ -82,7 +82,8 @@ sealed interface AgentStepUpdate {
     data class Completed(
         val message: String,
         val modelUsed: String,
-        val executedActions: List<String> = emptyList()
+        val executedActions: List<String> = emptyList(),
+        val shouldEndSession: Boolean = false
     ) : AgentStepUpdate
     data class Error(val message: String) : AgentStepUpdate
     data object Cancelled : AgentStepUpdate

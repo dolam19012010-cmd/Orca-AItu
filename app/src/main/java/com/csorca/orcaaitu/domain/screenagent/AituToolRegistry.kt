@@ -97,8 +97,16 @@ object AituToolRegistry {
             add(
                 func(
                     name = "done",
-                    description = "Finish the task and report a concise spoken-friendly Vietnamese answer back to the user.",
+                    description = "Finish the current task and report a concise spoken-friendly Vietnamese answer back to the user while KEEPING the hands-free Skydive session listening for follow-up commands.",
                     props = mapOf("message" to prop("STRING", "Short completion message in Vietnamese")),
+                    required = listOf("message")
+                )
+            )
+            add(
+                func(
+                    name = "stop_skydive",
+                    description = "Turn off the hands-free Orca Skydive voice session and stop listening. Call this when the user says goodbye, thanks/wraps up, or explicitly asks to turn off/stop/close Orca or the assistant. Do NOT call this for device commands like turning off Wi-Fi, Bluetooth, notifications, alarms, or stopping a video.",
+                    props = mapOf("message" to prop("STRING", "Brief friendly goodbye message in Vietnamese")),
                     required = listOf("message")
                 )
             )
