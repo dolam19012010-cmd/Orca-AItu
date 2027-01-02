@@ -28,7 +28,9 @@ data class ScreenUiNode(
     val isCheckable: Boolean = false,
     val isChecked: Boolean = false,
     val isEnabled: Boolean = true,
-    val isPassword: Boolean = false
+    val isPassword: Boolean = false,
+    val stateDescription: String = "",
+    val isSelected: Boolean = false
 ) {
     val displayLabel: String
         get() = when {
@@ -75,6 +77,9 @@ data class ScreenSnapshot(
                 .append(':')
                 .append(if (n.isChecked) '1' else '0')
                 .append(if (n.isEnabled) '1' else '0')
+                .append(if (n.isSelected) '1' else '0')
+                .append(':')
+                .append(if (!n.isPassword) n.stateDescription.take(16) else "")
         }
         return sb.toString()
     }
@@ -92,7 +97,7 @@ object ScreenTreeFormatter {
             sb.append("screen: ").append(snapshot.screenWidth).append('x').append(snapshot.screenHeight).append('\n')
         }
         if (snapshot.activityLabel.isNotBlank()) {
-            sb.append("screen: ").append(snapshot.activityLabel.take(80)).append('\n')
+            sb.append("title: ").append(snapshot.activityLabel.take(80)).append('\n')
         }
 
         val capped = snapshot.nodes.take(maxNodes.coerceAtLeast(1))
@@ -125,12 +130,20 @@ object ScreenTreeFormatter {
             if (node.bounds.isValid()) {
                 sb.append(" (").append(node.bounds.centerX).append(',').append(node.bounds.centerY).append(')')
             }
+            if (!node.isPassword && node.stateDescription.isNotBlank()) {
+                val safeState = node.stateDescription
+                    .replace('\n', ' ')
+                    .replace('"', '\'')
+                    .take(36)
+                sb.append(" state=\"").append(safeState).append('"')
+            }
 
-            val flags = ArrayList<String>(5)
+            val flags = ArrayList<String>(6)
             if (node.isClickable) flags.add("clickable")
             if (node.isEditable) flags.add("editable")
             if (node.isScrollable) flags.add("scrollable")
             if (node.isCheckable) flags.add("checked=${node.isChecked}")
+            if (node.isSelected) flags.add("selected=true")
             if (!node.isEnabled) flags.add("enabled=false")
             if (node.isPassword) flags.add("password=true")
 

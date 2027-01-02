@@ -94,4 +94,45 @@ class ScreenTreeFormatterTest {
                 ScreenSnapshot("com.zing.zalo", nodes = nodesB).fingerprint()
         )
     }
+
+    @Test
+    fun formatsStateDescriptionSelectedTitleAndRedactsPasswordState() {
+        val snap = ScreenSnapshot(
+            packageName = "com.android.settings",
+            activityLabel = "Cài đặt Wi-Fi",
+            screenWidth = 1080,
+            screenHeight = 2400,
+            nodes = listOf(
+                ScreenUiNode(
+                    id = 1,
+                    className = "android.widget.Switch",
+                    text = "Wi-Fi",
+                    bounds = ScreenBounds(0, 0, 200, 80),
+                    stateDescription = "Đang bật",
+                    isSelected = true
+                ),
+                ScreenUiNode(
+                    id = 2,
+                    className = "android.widget.EditText",
+                    text = "secret",
+                    bounds = ScreenBounds(0, 100, 200, 180),
+                    isPassword = true,
+                    stateDescription = "LEAK_PWD_STATE"
+                )
+            )
+        )
+        val formatted = ScreenTreeFormatter.formatForPrompt(snap)
+        assertTrue(formatted.contains("title: Cài đặt Wi-Fi"))
+        assertTrue(formatted.contains("state=\"Đang bật\""))
+        assertTrue(formatted.contains("selected=true"))
+        assertFalse(formatted.contains("LEAK_PWD_STATE"))
+
+        val toggled = snap.copy(
+            nodes = listOf(
+                snap.nodes[0].copy(stateDescription = "Đang tắt", isSelected = false),
+                snap.nodes[1]
+            )
+        )
+        assertFalse(snap.fingerprint() == toggled.fingerprint())
+    }
 }

@@ -131,7 +131,9 @@ import com.csorca.orcaaitu.domain.screenagent.AituActionBridge
 import com.csorca.orcaaitu.domain.screenagent.OkHttpAgenticToolClient
 import com.csorca.orcaaitu.domain.screenagent.OrcaVoiceTraceBuffer
 import com.csorca.orcaaitu.domain.screenagent.ResolvedAppTarget
+import com.csorca.orcaaitu.domain.screenagent.ScreenCaptureResult
 import com.csorca.orcaaitu.domain.screenagent.ScreenController
+import com.csorca.orcaaitu.domain.screenagent.ScreenIntentHelper
 import com.csorca.orcaaitu.domain.screenagent.ScreenSnapshot
 import com.csorca.orcaaitu.domain.screenagent.SkydiveSessionMemory
 import com.csorca.orcaaitu.domain.screenagent.WakeWordMatcher
@@ -242,6 +244,8 @@ class FloatingBubbleService : Service() {
     private var cancelActiveVoiceSession: (() -> Unit)? = null
 
     private val skydiveOverlay by lazy { SkydiveOverlayController(this, windowManager) }
+    private var screenshotHideRefCount: Int = 0
+    private var bubbleWasVisibleBeforeScreenshotHide: Boolean = false
     private val skydiveSessionGen = AtomicLong(0L)
     private val skydiveSessionMemory = SkydiveSessionMemory()
     private var wakeSpeechRecognizer: SpeechRecognizer? = null
@@ -1177,7 +1181,7 @@ class FloatingBubbleService : Service() {
             return
         }
 
-        val controller = AituScreenAccessibilityService.activeInstance ?: object : ScreenController {
+        val baseController = AituScreenAccessibilityService.activeInstance ?: object : ScreenController {
             override fun isConnected(): Boolean = false
             override fun captureSnapshot(): ScreenSnapshot? = null
             override fun captureForegroundPackage(): String? = null
@@ -1196,6 +1200,49 @@ class FloatingBubbleService : Service() {
             override fun listInstalledApps(query: String): List<ResolvedAppTarget> = emptyList()
             override fun openApp(appName: String): ActionOutcome =
                 ActionOutcome(false, "Chưa bật quyền Trợ năng để mở ứng dụng.")
+            override fun openUrl(url: String): ActionOutcome =
+                ScreenIntentHelper.launchValidatedUrl(this@FloatingBubbleService, url)
+            override fun openSettings(section: String): ActionOutcome =
+                ScreenIntentHelper.launchSettingsSection(this@FloatingBubbleService, section)
+        }
+
+        val sessionGen = skydiveSessionGen.incrementAndGet()
+        val controller = object : ScreenController by baseController {
+            override suspend fun captureScreenshot(allowSensitive: Boolean): ScreenCaptureResult {
+                if (!baseController.isConnected()) {
+                    return ScreenCaptureResult(
+                        ok = false,
+                        message = "Chưa bật quyền Trợ năng 'AItu - Trợ lý màn hình Orca' để chụp màn hình."
+                    )
+                }
+                var didAcquireHide = false
+                return try {
+                    // Hide & ref-count strictly on Main so rapid/cancelled sessions never race or stick INVISIBLE
+                    withContext(Dispatchers.Main) {
+                        if (screenshotHideRefCount == 0) {
+                            bubbleWasVisibleBeforeScreenshotHide = bubbleRootView?.visibility == View.VISIBLE
+                            skydiveOverlay.setTemporarilyHidden(true)
+                            bubbleRootView?.visibility = View.INVISIBLE
+                        }
+                        screenshotHideRefCount++
+                        didAcquireHide = true
+                    }
+                    delay(65L)
+                    baseController.captureScreenshot(allowSensitive)
+                } finally {
+                    if (didAcquireHide) {
+                        bubbleLifecycleHandler.post {
+                            screenshotHideRefCount = (screenshotHideRefCount - 1).coerceAtLeast(0)
+                            if (screenshotHideRefCount == 0 && !isDestroyedService) {
+                                skydiveOverlay.setTemporarilyHidden(false)
+                                if (bubbleWasVisibleBeforeScreenshotHide) {
+                                    bubbleRootView?.visibility = View.VISIBLE
+                                }
+                            }
+                        }
+                    }
+                }
+            }
         }
 
         val bridge = object : AituActionBridge {
@@ -1248,7 +1295,6 @@ class FloatingBubbleService : Service() {
             }
         }
 
-        val sessionGen = skydiveSessionGen.incrementAndGet()
         cancelPendingSkydiveTimers()
         activeSkydiveJob?.cancel()
         isSkydiveRunningAgent = true

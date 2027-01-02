@@ -568,4 +568,195 @@ class AgenticToolLoopTest {
         assertTrue(seenToolResponse.contains("com.zing.zalo"))
         assertTrue(!seenToolResponse.contains("\"ui_tree\""))
     }
+
+    @Test
+    fun lookAtScreenAttachesImageThenPrunesOnNextTurn() = runBlocking {
+        val seenContents = mutableListOf<String>()
+        var turn = 0
+        val controller = object : ScreenController {
+            override fun isConnected(): Boolean = true
+            override fun captureSnapshot(): ScreenSnapshot = ScreenSnapshot("com.android.chrome", nodes = emptyList(), screenWidth = 1080, screenHeight = 2400)
+            override suspend fun captureScreenshot(allowSensitive: Boolean): ScreenCaptureResult =
+                ScreenCaptureResult(
+                    ok = true,
+                    message = "Đã chụp (1080x2400 → 288x640, 18KB).",
+                    base64Image = "BASE64_TEST_IMG_PAYLOAD",
+                    mimeType = "image/jpeg",
+                    originalWidth = 1080,
+                    originalHeight = 2400,
+                    encodedWidth = 288,
+                    encodedHeight = 640,
+                    byteSize = 18432
+                )
+            override suspend fun clickNode(id: Int, allowSensitive: Boolean): ActionOutcome = ActionOutcome(true, "ok")
+            override suspend fun typeText(id: Int, text: String, submit: Boolean, allowSensitive: Boolean): ActionOutcome = ActionOutcome(true, "ok")
+            override suspend fun scroll(direction: String, allowSensitive: Boolean): ActionOutcome = ActionOutcome(true, "ok")
+            override fun pressBack(): ActionOutcome = ActionOutcome(true, "ok")
+            override fun pressHome(): ActionOutcome = ActionOutcome(true, "ok")
+            override fun openApp(appName: String): ActionOutcome = ActionOutcome(true, "ok")
+        }
+
+        val gateway = object : AgenticLlmGateway {
+            override suspend fun generateTurn(contents: JsonArray, systemInstruction: String, tools: JsonArray): AgentTurnResult {
+                seenContents.add(contents.toString())
+                turn++
+                return when (turn) {
+                    1 -> AgentTurnResult("", toolCalls = listOf(AgentToolCall("look_at_screen", mapOf("reason" to "WebView thiếu nhãn"), "c_look")))
+                    2 -> AgentTurnResult("", toolCalls = listOf(AgentToolCall("scroll", mapOf("direction" to "DOWN"), "c_scroll")))
+                    else -> AgentTurnResult("", toolCalls = listOf(AgentToolCall("done", mapOf("message" to "Xong"))))
+                }
+            }
+        }
+
+        val res = AgenticToolLoop(gateway, controller, uiSettleDelayMs = 0L).run("Xem trang này") {}
+        assertTrue(res is AgentStepUpdate.Completed)
+        assertTrue("Turn 2 must carry inlineData", seenContents[1].contains("BASE64_TEST_IMG_PAYLOAD"))
+        assertTrue("Turn 2 must include original coordinates caption", seenContents[1].contains("1080x2400"))
+        assertTrue("Turn 3 must prune old inlineData", !seenContents[2].contains("BASE64_TEST_IMG_PAYLOAD"))
+        assertTrue("Turn 3 must leave pruned placeholder", seenContents[2].contains("Đã ẩn ảnh màn hình bước cũ"))
+    }
+
+    @Test
+    fun lookAtScreenHardBlocksBankingAppAndCapsConsecutiveCalls() = runBlocking {
+        var captureCount = 0
+        val bankController = object : ScreenController {
+            override fun isConnected(): Boolean = true
+            override fun captureSnapshot(): ScreenSnapshot = ScreenSnapshot("com.mservice.momotransfer", nodes = emptyList())
+            override suspend fun captureScreenshot(allowSensitive: Boolean): ScreenCaptureResult {
+                captureCount++
+                return ScreenCaptureResult(true, "ok", base64Image = "SHOULD_NOT_HAPPEN")
+            }
+            override suspend fun clickNode(id: Int, allowSensitive: Boolean): ActionOutcome = ActionOutcome(true, "ok")
+            override suspend fun typeText(id: Int, text: String, submit: Boolean, allowSensitive: Boolean): ActionOutcome = ActionOutcome(true, "ok")
+            override suspend fun scroll(direction: String, allowSensitive: Boolean): ActionOutcome = ActionOutcome(true, "ok")
+            override fun pressBack(): ActionOutcome = ActionOutcome(true, "ok")
+            override fun pressHome(): ActionOutcome = ActionOutcome(true, "ok")
+            override fun openApp(appName: String): ActionOutcome = ActionOutcome(true, "ok")
+        }
+
+        var confirmSeen = false
+        var bankTurn = 0
+        val bankGateway = object : AgenticLlmGateway {
+            override suspend fun generateTurn(contents: JsonArray, systemInstruction: String, tools: JsonArray): AgentTurnResult {
+                bankTurn++
+                return if (bankTurn == 1) {
+                    AgentTurnResult("", toolCalls = listOf(AgentToolCall("look_at_screen", mapOf("reason" to "Xem màn hình"))))
+                } else {
+                    assertTrue(contents.toString().contains("chặn cứng"))
+                    AgentTurnResult("", toolCalls = listOf(AgentToolCall("done", mapOf("message" to "Không chụp ngân hàng"))))
+                }
+            }
+        }
+        AgenticToolLoop(bankGateway, bankController, uiSettleDelayMs = 0L).run("Xem màn hình MoMo") { upd ->
+            if (upd is AgentStepUpdate.AwaitingSafetyConfirm) confirmSeen = true
+        }
+        assertTrue("Banking screenshot must be hard-blocked without prompting", !confirmSeen)
+        assertEquals(0, captureCount)
+
+        var normalCaptureCount = 0
+        val normalController = object : ScreenController {
+            override fun isConnected(): Boolean = true
+            override fun captureSnapshot(): ScreenSnapshot = ScreenSnapshot("com.android.chrome", nodes = emptyList())
+            override suspend fun captureScreenshot(allowSensitive: Boolean): ScreenCaptureResult {
+                normalCaptureCount++
+                return ScreenCaptureResult(true, "ok", base64Image = "IMG_$normalCaptureCount", originalWidth = 1080, originalHeight = 2400, encodedWidth = 288, encodedHeight = 640)
+            }
+            override suspend fun clickNode(id: Int, allowSensitive: Boolean): ActionOutcome = ActionOutcome(true, "ok")
+            override suspend fun typeText(id: Int, text: String, submit: Boolean, allowSensitive: Boolean): ActionOutcome = ActionOutcome(true, "ok")
+            override suspend fun scroll(direction: String, allowSensitive: Boolean): ActionOutcome = ActionOutcome(true, "ok")
+            override fun pressBack(): ActionOutcome = ActionOutcome(true, "ok")
+            override fun pressHome(): ActionOutcome = ActionOutcome(true, "ok")
+            override fun openApp(appName: String): ActionOutcome = ActionOutcome(true, "ok")
+        }
+        var lookTurn = 0
+        val capGateway = object : AgenticLlmGateway {
+            override suspend fun generateTurn(contents: JsonArray, systemInstruction: String, tools: JsonArray): AgentTurnResult {
+                lookTurn++
+                return if (lookTurn <= 3) {
+                    AgentTurnResult("", toolCalls = listOf(AgentToolCall("look_at_screen", mapOf("reason" to "Xem lần $lookTurn"))))
+                } else {
+                    assertTrue(contents.toString().contains("liên tiếp"))
+                    AgentTurnResult("", toolCalls = listOf(AgentToolCall("done", mapOf("message" to "Dừng chụp"))))
+                }
+            }
+        }
+        AgenticToolLoop(capGateway, normalController, uiSettleDelayMs = 0L).run("Xem hoài") {}
+        assertEquals(AgenticToolLoop.MAX_CONSECUTIVE_LOOK_CALLS, normalCaptureCount)
+
+        normalCaptureCount = 0
+        var altLookTurn = 0
+        val waitBypassGateway = object : AgenticLlmGateway {
+            override suspend fun generateTurn(contents: JsonArray, systemInstruction: String, tools: JsonArray): AgentTurnResult {
+                altLookTurn++
+                return when (altLookTurn) {
+                    1 -> AgentTurnResult("", toolCalls = listOf(AgentToolCall("look_at_screen", mapOf("reason" to "1"))))
+                    2 -> AgentTurnResult("", toolCalls = listOf(AgentToolCall("wait_ms", mapOf("ms" to 300))))
+                    3 -> AgentTurnResult("", toolCalls = listOf(AgentToolCall("look_at_screen", mapOf("reason" to "2"))))
+                    4 -> AgentTurnResult("", toolCalls = listOf(AgentToolCall("wait_ms", mapOf("ms" to 300))))
+                    5 -> AgentTurnResult("", toolCalls = listOf(AgentToolCall("look_at_screen", mapOf("reason" to "3"))))
+                    else -> {
+                        assertTrue(contents.toString().contains("liên tiếp"))
+                        AgentTurnResult("", toolCalls = listOf(AgentToolCall("done", mapOf("message" to "Chặn lặp"))))
+                    }
+                }
+            }
+        }
+        AgenticToolLoop(waitBypassGateway, normalController, uiSettleDelayMs = 0L).run("Xem rồi đợi") {}
+        assertEquals(AgenticToolLoop.MAX_CONSECUTIVE_LOOK_CALLS, normalCaptureCount)
+    }
+
+    @Test
+    fun executesOpenUrlAndOpenSettingsWithBankingGuardOnUrl() = runBlocking {
+        val actions = mutableListOf<String>()
+        val controller = object : ScreenController {
+            override fun isConnected(): Boolean = true
+            override fun captureSnapshot(): ScreenSnapshot = ScreenSnapshot("com.android.launcher3", nodes = emptyList())
+            override suspend fun clickNode(id: Int, allowSensitive: Boolean): ActionOutcome = ActionOutcome(true, "ok")
+            override suspend fun typeText(id: Int, text: String, submit: Boolean, allowSensitive: Boolean): ActionOutcome = ActionOutcome(true, "ok")
+            override suspend fun scroll(direction: String, allowSensitive: Boolean): ActionOutcome = ActionOutcome(true, "ok")
+            override fun pressBack(): ActionOutcome = ActionOutcome(true, "ok")
+            override fun pressHome(): ActionOutcome = ActionOutcome(true, "ok")
+            override fun openApp(appName: String): ActionOutcome = ActionOutcome(true, "ok")
+            override fun openUrl(url: String): ActionOutcome {
+                actions.add("url:$url")
+                return ActionOutcome(true, "Opened URL")
+            }
+            override fun openSettings(section: String): ActionOutcome {
+                actions.add("settings:$section")
+                return ActionOutcome(true, "Opened settings")
+            }
+        }
+
+        var step = 0
+        val okGateway = object : AgenticLlmGateway {
+            override suspend fun generateTurn(contents: JsonArray, systemInstruction: String, tools: JsonArray): AgentTurnResult {
+                step++
+                return when (step) {
+                    1 -> AgentTurnResult("", toolCalls = listOf(
+                        AgentToolCall("open_settings", mapOf("section" to "wifi")),
+                        AgentToolCall("open_url", mapOf("url" to "https://youtube.com"))
+                    ))
+                    else -> AgentTurnResult("", toolCalls = listOf(AgentToolCall("done", mapOf("message" to "OK"))))
+                }
+            }
+        }
+        AgenticToolLoop(okGateway, controller, uiSettleDelayMs = 0L).run("Mở wifi và youtube") {}
+        assertEquals(listOf("settings:wifi", "url:https://youtube.com"), actions)
+
+        actions.clear()
+        var bankConfirm = false
+        val bankUrlGateway = object : AgenticLlmGateway {
+            override suspend fun generateTurn(contents: JsonArray, systemInstruction: String, tools: JsonArray): AgentTurnResult {
+                return AgentTurnResult("", toolCalls = listOf(AgentToolCall("open_url", mapOf("url" to "https://vietcombank.com.vn/ibanking"))))
+            }
+        }
+        AgenticToolLoop(bankUrlGateway, controller, uiSettleDelayMs = 0L).run("Mở web VCB") { upd ->
+            if (upd is AgentStepUpdate.AwaitingSafetyConfirm) {
+                bankConfirm = true
+                upd.onDecision(false)
+            }
+        }
+        assertTrue(bankConfirm)
+        assertTrue(actions.isEmpty())
+    }
 }

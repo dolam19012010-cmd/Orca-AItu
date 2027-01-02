@@ -4,32 +4,53 @@ import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.GestureDescription
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.Rect
 import android.os.Build
 import android.os.Bundle
+import android.os.SystemClock
 import android.provider.Settings
+import android.util.Base64
 import android.util.Log
+import android.view.Display
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityWindowInfo
 import com.csorca.orcaaitu.domain.screenagent.ActionOutcome
 import com.csorca.orcaaitu.domain.screenagent.ResolvedAppTarget
 import com.csorca.orcaaitu.domain.screenagent.ScreenBounds
+import com.csorca.orcaaitu.domain.screenagent.ScreenCaptureHelper
+import com.csorca.orcaaitu.domain.screenagent.ScreenCaptureResult
 import com.csorca.orcaaitu.domain.screenagent.ScreenController
+import com.csorca.orcaaitu.domain.screenagent.ScreenIntentHelper
 import com.csorca.orcaaitu.domain.screenagent.ScreenSafetyGate
 import com.csorca.orcaaitu.domain.screenagent.ScreenSnapshot
 import com.csorca.orcaaitu.domain.screenagent.ScreenUiNode
 import com.csorca.orcaaitu.domain.screenagent.WakeWordMatcher
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.asExecutor
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
+import java.io.ByteArrayOutputStream
 import java.util.ArrayDeque
 import java.util.Locale
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
+import java.util.concurrent.atomic.AtomicReference
 import kotlin.coroutines.resume
 
 class AituScreenAccessibilityService : AccessibilityService(), ScreenController {
 
     private val snapshotLock = Any()
+    private val lastScreenshotAtMs = AtomicLong(0L)
     @Volatile
     private var lastSnapshot: ScreenSnapshot? = null
     private var lastNodeSpecs: Map<Int, NodeLocator> = emptyMap()
@@ -85,12 +106,323 @@ class AituScreenAccessibilityService : AccessibilityService(), ScreenController 
     override fun isConnected(): Boolean = activeInstance === this
 
     override fun captureForegroundPackage(): String? {
-        val root = acquireTargetAppRoot() ?: return null
+        val roots = acquireTargetAppRoots()
+        if (roots.isEmpty()) return null
         return try {
-            root.packageName?.toString()
+            findSensitivePackage(roots) ?: roots.firstOrNull()?.packageName?.toString()
         } finally {
-            safeRecycle(root)
+            recycleAll(roots)
         }
+    }
+
+    override suspend fun captureScreenshot(allowSensitive: Boolean): ScreenCaptureResult {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
+            return ScreenCaptureResult(
+                ok = false,
+                message = "Thiết bị chạy Android dưới 11 nên không hỗ trợ chụp màn hình không cần popup."
+            )
+        }
+
+        val preRoots = acquireTargetAppRoots()
+        if (preRoots.isEmpty()) {
+            return ScreenCaptureResult(
+                ok = false,
+                message = "Không đọc được cửa sổ hiện tại, đã dừng chụp màn hình để an toàn."
+            )
+        }
+        val passwordBounds: List<ScreenBounds>
+        try {
+            val sensitivePkg = findSensitivePackage(preRoots)
+            if (sensitivePkg != null) {
+                return ScreenCaptureResult(
+                    ok = false,
+                    message = "Đã chặn cứng chụp màn hình trong ứng dụng ngân hàng/ví ($sensitivePkg)."
+                )
+            }
+            passwordBounds = collectLivePasswordBounds(preRoots)
+        } finally {
+            recycleAll(preRoots)
+        }
+
+        return withContext(Dispatchers.IO) {
+            // Android 11+ rate-limits takeScreenshot to ~1 call/sec
+            val elapsed = SystemClock.elapsedRealtime() - lastScreenshotAtMs.get()
+            if (elapsed in 0 until MIN_SCREENSHOT_INTERVAL_MS) {
+                delay(MIN_SCREENSHOT_INTERVAL_MS - elapsed)
+            }
+
+            var attemptResult = requestTakeScreenshotOnce()
+            if (attemptResult is RawScreenshotOutcome.Error &&
+                attemptResult.code == ERROR_TAKE_SCREENSHOT_INTERVAL_TIME_SHORT
+            ) {
+                delay(1150L)
+                attemptResult = requestTakeScreenshotOnce()
+            }
+
+            when (attemptResult) {
+                is RawScreenshotOutcome.Error -> ScreenCaptureResult(
+                    ok = false,
+                    message = formatScreenshotError(attemptResult.code, attemptResult.detail)
+                )
+                is RawScreenshotOutcome.Success -> {
+                    lastScreenshotAtMs.set(SystemClock.elapsedRealtime())
+                    val shot = attemptResult.result
+                    val hb = shot.hardwareBuffer
+                    var hwBitmap: Bitmap? = null
+                    var swBitmap: Bitmap? = null
+                    var scaledBitmap: Bitmap? = null
+                    var mutableBitmap: Bitmap? = null
+                    try {
+                        // Post-capture TOCTOU guard: re-verify windows and union live password bounds across the capture delay
+                        val postRoots = acquireTargetAppRoots()
+                        if (postRoots.isEmpty()) {
+                            return@withContext ScreenCaptureResult(
+                                ok = false,
+                                message = "Không xác minh được cửa sổ sau khi chụp, đã hủy ảnh để an toàn."
+                            )
+                        }
+                        val postPasswordBounds: List<ScreenBounds>
+                        try {
+                            val postSensitivePkg = findSensitivePackage(postRoots)
+                            if (postSensitivePkg != null) {
+                                return@withContext ScreenCaptureResult(
+                                    ok = false,
+                                    message = "Đã hủy ảnh chụp vì màn hình chuyển sang ứng dụng ngân hàng/ví ($postSensitivePkg)."
+                                )
+                            }
+                            postPasswordBounds = collectLivePasswordBounds(postRoots)
+                        } finally {
+                            recycleAll(postRoots)
+                        }
+                        val allPasswordBounds = passwordBounds + postPasswordBounds
+
+                        hwBitmap = Bitmap.wrapHardwareBuffer(hb, shot.colorSpace)
+                            ?: return@withContext ScreenCaptureResult(false, "Không giải mã được khung hình chụp màn hình.")
+                        val origW = hwBitmap.width
+                        val origH = hwBitmap.height
+                        if (origW <= 0 || origH <= 0) {
+                            return@withContext ScreenCaptureResult(false, "Ảnh chụp màn hình có kích thước không hợp lệ.")
+                        }
+
+                        swBitmap = hwBitmap.copy(Bitmap.Config.ARGB_8888, true)
+                            ?: return@withContext ScreenCaptureResult(false, "Không sao chép được ảnh chụp màn hình.")
+
+                        val (scaledW, scaledH) = ScreenCaptureHelper.computeScaledDimensions(
+                            origW = origW,
+                            origH = origH,
+                            maxLongEdge = ScreenCaptureHelper.DEFAULT_MAX_LONG_EDGE
+                        )
+                        scaledBitmap = Bitmap.createScaledBitmap(swBitmap, scaledW, scaledH, true)
+
+                        mutableBitmap = if (scaledBitmap.isMutable) {
+                            scaledBitmap
+                        } else {
+                            scaledBitmap.copy(Bitmap.Config.ARGB_8888, true)
+                                ?: return@withContext ScreenCaptureResult(false, "Không tạo được ảnh để che ô mật khẩu.")
+                        }
+
+                        var redactedCount = 0
+                        if (allPasswordBounds.isNotEmpty()) {
+                            val canvas = Canvas(mutableBitmap)
+                            val paint = Paint().apply {
+                                color = Color.BLACK
+                                style = Paint.Style.FILL
+                            }
+                            for (bounds in allPasswordBounds) {
+                                val mapped = ScreenCaptureHelper.mapRectToScaledBounds(
+                                    rect = bounds,
+                                    origW = origW,
+                                    origH = origH,
+                                    scaledW = scaledW,
+                                    scaledH = scaledH
+                                ) ?: continue
+                                canvas.drawRect(
+                                    mapped.left.toFloat(),
+                                    mapped.top.toFloat(),
+                                    mapped.right.toFloat(),
+                                    mapped.bottom.toFloat(),
+                                    paint
+                                )
+                                redactedCount++
+                            }
+                        }
+
+                        val out = ByteArrayOutputStream()
+                        val compressed = mutableBitmap.compress(
+                            Bitmap.CompressFormat.JPEG,
+                            ScreenCaptureHelper.DEFAULT_JPEG_QUALITY,
+                            out
+                        )
+                        if (!compressed) {
+                            return@withContext ScreenCaptureResult(false, "Không nén được ảnh chụp màn hình.")
+                        }
+                        val bytes = out.toByteArray()
+                        val b64 = Base64.encodeToString(bytes, Base64.NO_WRAP)
+                        ScreenCaptureResult(
+                            ok = true,
+                            message = "Đã chụp màn hình (${origW}x${origH} → ${scaledW}x${scaledH}, ${bytes.size / 1024}KB" +
+                                (if (redactedCount > 0) ", đã che đen $redactedCount ô mật khẩu" else "") + ").",
+                            base64Image = b64,
+                            mimeType = "image/jpeg",
+                            originalWidth = origW,
+                            originalHeight = origH,
+                            encodedWidth = scaledW,
+                            encodedHeight = scaledH,
+                            byteSize = bytes.size,
+                            redactedPasswordBoxes = redactedCount
+                        )
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        ScreenCaptureResult(false, "Lỗi xử lý ảnh chụp màn hình: ${e.message}")
+                    } finally {
+                        try {
+                            if (mutableBitmap != null && mutableBitmap !== scaledBitmap && mutableBitmap !== swBitmap && mutableBitmap !== hwBitmap && !mutableBitmap.isRecycled) {
+                                mutableBitmap.recycle()
+                            }
+                            if (scaledBitmap != null && scaledBitmap !== swBitmap && scaledBitmap !== hwBitmap && !scaledBitmap.isRecycled) {
+                                scaledBitmap.recycle()
+                            }
+                            if (swBitmap != null && swBitmap !== hwBitmap && !swBitmap.isRecycled) {
+                                swBitmap.recycle()
+                            }
+                            if (hwBitmap != null && !hwBitmap.isRecycled) {
+                                hwBitmap.recycle()
+                            }
+                        } catch (_: Exception) {}
+                        try { hb.close() } catch (_: Exception) {}
+                    }
+                }
+            }
+        }
+    }
+
+    private sealed interface RawScreenshotOutcome {
+        data class Success(val result: ScreenshotResult) : RawScreenshotOutcome
+        data class Error(val code: Int, val detail: String = "") : RawScreenshotOutcome
+    }
+
+    @androidx.annotation.RequiresApi(Build.VERSION_CODES.R)
+    private suspend fun requestTakeScreenshotOnce(): RawScreenshotOutcome {
+        val pendingShot = AtomicReference<ScreenshotResult?>(null)
+        val shotClosed = AtomicBoolean(false)
+        fun closePending(shot: ScreenshotResult?) {
+            if (shot != null && shotClosed.compareAndSet(false, true)) {
+                try { shot.hardwareBuffer.close() } catch (_: Exception) {}
+            }
+        }
+        return try {
+            val outcome = withTimeout(SCREENSHOT_TIMEOUT_MS) {
+                suspendCancellableCoroutine { cont ->
+                    try {
+                        takeScreenshot(
+                            Display.DEFAULT_DISPLAY,
+                            Dispatchers.IO.asExecutor(),
+                            object : TakeScreenshotCallback {
+                                override fun onSuccess(screenshot: ScreenshotResult) {
+                                    // Track ownership before resume so timeout/cancellation cannot leak HardwareBuffer
+                                    pendingShot.set(screenshot)
+                                    try {
+                                        cont.resume(RawScreenshotOutcome.Success(screenshot)) {
+                                            if (pendingShot.compareAndSet(screenshot, null)) {
+                                                closePending(screenshot)
+                                            }
+                                        }
+                                    } catch (_: Throwable) {
+                                        if (pendingShot.compareAndSet(screenshot, null)) {
+                                            closePending(screenshot)
+                                        }
+                                    }
+                                }
+
+                                override fun onFailure(errorCode: Int) {
+                                    if (cont.isActive) {
+                                        cont.resume(RawScreenshotOutcome.Error(errorCode))
+                                    }
+                                }
+                            }
+                        )
+                    } catch (e: Exception) {
+                        if (cont.isActive) {
+                            cont.resume(RawScreenshotOutcome.Error(-1, e.message.orEmpty()))
+                        }
+                    }
+                }
+            }
+            if (outcome is RawScreenshotOutcome.Success) {
+                pendingShot.compareAndSet(outcome.result, null)
+            }
+            outcome
+        } catch (e: TimeoutCancellationException) {
+            closePending(pendingShot.getAndSet(null))
+            RawScreenshotOutcome.Error(-2, e.message.orEmpty())
+        } catch (e: CancellationException) {
+            closePending(pendingShot.getAndSet(null))
+            throw e
+        } catch (e: Exception) {
+            closePending(pendingShot.getAndSet(null))
+            RawScreenshotOutcome.Error(-2, e.message.orEmpty())
+        }
+    }
+
+    private fun formatScreenshotError(code: Int, detail: String): String {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            return when (code) {
+                ERROR_TAKE_SCREENSHOT_SECURE_WINDOW ->
+                    "Màn hình đang bật cờ bảo mật (FLAG_SECURE) nên Android không cho phép chụp."
+                ERROR_TAKE_SCREENSHOT_NO_ACCESSIBILITY_ACCESS ->
+                    "Trợ năng chưa có quyền chụp màn hình — hãy tắt rồi bật lại công tắc 'AItu - Trợ lý màn hình Orca' trong Cài đặt."
+                ERROR_TAKE_SCREENSHOT_INTERVAL_TIME_SHORT ->
+                    "Chụp màn hình quá sát nhau, vui lòng thử lại sau hơn 1 giây."
+                ERROR_TAKE_SCREENSHOT_INVALID_DISPLAY ->
+                    "Không tìm thấy màn hình chính để chụp."
+                ERROR_TAKE_SCREENSHOT_INTERNAL_ERROR ->
+                    "Hệ thống Android gặp lỗi nội bộ khi chụp màn hình."
+                -2 -> "Chụp màn hình quá thời gian chờ (${detail.ifBlank { "timeout" }})."
+                else -> "Không chụp được màn hình (mã lỗi $code${if (detail.isNotBlank()) ": $detail" else ""})."
+            }
+        }
+        return "Thiết bị chưa hỗ trợ chụp màn hình."
+    }
+
+    private fun collectLivePasswordBounds(roots: List<AccessibilityNodeInfo>): List<ScreenBounds> {
+        val result = ArrayList<ScreenBounds>()
+        val tempRect = Rect()
+        for (root in roots) {
+            val stack = ArrayDeque<AccessibilityNodeInfo>()
+            var visited = 0
+            try {
+                stack.addLast(root)
+                while (stack.isNotEmpty() && visited < MAX_VISITED_NODES) {
+                    val node = stack.removeLast()
+                    visited++
+                    try {
+                        if (!node.isVisibleToUser) continue
+                        val rawDesc = node.contentDescription?.toString().orEmpty()
+                        if (rawDesc == SKYDIVE_OVERLAY_TAG || rawDesc == BUBBLE_OVERLAY_TAG) continue
+
+                        if (isLivePasswordNode(node)) {
+                            node.getBoundsInScreen(tempRect)
+                            val b = ScreenBounds(tempRect.left, tempRect.top, tempRect.right, tempRect.bottom)
+                            if (b.isValid()) {
+                                result.add(b)
+                            }
+                        }
+                        for (i in node.childCount - 1 downTo 0) {
+                            node.getChild(i)?.let { stack.addLast(it) }
+                        }
+                    } finally {
+                        if (node !== root) safeRecycle(node)
+                    }
+                }
+            } finally {
+                while (stack.isNotEmpty()) {
+                    val leftover = stack.removeLast()
+                    if (leftover !== root) safeRecycle(leftover)
+                }
+            }
+        }
+        return result
     }
 
     private data class FoldResult(
@@ -173,135 +505,167 @@ class AituScreenAccessibilityService : AccessibilityService(), ScreenController 
     }
 
     override fun captureSnapshot(): ScreenSnapshot? {
-        val root = acquireTargetAppRoot() ?: return null
-        val pkgName = root.packageName?.toString().orEmpty()
+        val roots = acquireTargetAppRoots()
+        if (roots.isEmpty()) return null
+        val sensitivePkg = findSensitivePackage(roots)
+        val primaryPkg = roots.firstOrNull()?.packageName?.toString().orEmpty()
+        val snapshotPkg = sensitivePkg ?: primaryPkg
+        var activityLabel = ""
         val dm = resources.displayMetrics
         val screenWidth = dm.widthPixels
         val screenHeight = dm.heightPixels
         val nodes = ArrayList<ScreenUiNode>(64)
         val locators = LinkedHashMap<Int, NodeLocator>(64)
 
-        val stack = ArrayDeque<Pair<AccessibilityNodeInfo, Int>>()
+        var nextId = 1
+
         try {
-            stack.addLast(root to 0)
-            var visited = 0
-            var nextId = 1
+            for (root in roots) {
+                if (nodes.size >= MAX_CAPTURED_NODES) break
+                val winPkg = root.packageName?.toString().orEmpty()
+                var rootVisited = 0
 
-            while (stack.isNotEmpty() && visited < MAX_VISITED_NODES && nodes.size < MAX_CAPTURED_NODES) {
-                val (node, depth) = stack.removeLast()
-                visited++
+                val stack = ArrayDeque<Pair<AccessibilityNodeInfo, Int>>()
                 try {
-                    if (!node.isVisibleToUser) continue
+                    stack.addLast(root to 0)
 
-                    val rawDesc = node.contentDescription?.toString().orEmpty()
-                    if (rawDesc == SKYDIVE_OVERLAY_TAG || rawDesc == BUBBLE_OVERLAY_TAG) {
-                        continue
-                    }
+                    while (stack.isNotEmpty() && rootVisited < MAX_VISITED_NODES_PER_WINDOW && nodes.size < MAX_CAPTURED_NODES) {
+                        val (node, depth) = stack.removeLast()
+                        rootVisited++
+                        try {
+                            if (!node.isVisibleToUser) continue
 
-                    val rect = Rect()
-                    node.getBoundsInScreen(rect)
-                    val bounds = ScreenBounds(rect.left, rect.top, rect.right, rect.bottom)
-                    val isOffScreen = bounds.isValid() && (
-                        rect.right <= 0 || rect.bottom <= 0 ||
-                            (screenWidth > 0 && rect.left >= screenWidth) ||
-                            (screenHeight > 0 && rect.top >= screenHeight)
-                        )
-                    if (isOffScreen) continue
-
-                    val isPassword = node.isPassword
-                    val rawText = if (isPassword) "" else node.text?.toString().orEmpty()
-                    val safeDesc = if (isPassword) "" else rawDesc
-                    val hintText = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                        node.hintText?.toString().orEmpty().trim()
-                    } else {
-                        ""
-                    }
-                    val className = node.className?.toString().orEmpty()
-                    val viewId = node.viewIdResourceName.orEmpty()
-                    val isClickable = node.isClickable
-                    val isEditable = node.isEditable
-                    val isScrollable = node.isScrollable
-                    val isCheckable = node.isCheckable
-                    val isChecked = node.isChecked
-                    val isEnabled = node.isEnabled
-
-                    var nodeDisplayText = rawText.trim()
-                    var skipChildren = false
-                    if (bounds.isValid() && (isClickable || isCheckable) && !isEditable && !isPassword) {
-                        val fold = foldContainerDescendants(node, maxDepth = 4)
-                        if (!fold.hasInteractiveOrPasswordChild) {
-                            if (nodeDisplayText.isBlank() && safeDesc.isBlank() && fold.aggregatedLabel.isNotBlank()) {
-                                nodeDisplayText = fold.aggregatedLabel
+                            val rawDesc = node.contentDescription?.toString().orEmpty()
+                            if (rawDesc == SKYDIVE_OVERLAY_TAG || rawDesc == BUBBLE_OVERLAY_TAG) {
+                                continue
                             }
-                            skipChildren = true
-                        }
-                    }
 
-                    val isMeaningful = bounds.isValid() && (
-                        isClickable || isEditable || isScrollable || isCheckable ||
-                            isPassword || nodeDisplayText.isNotBlank() || safeDesc.isNotBlank() || hintText.isNotBlank()
-                        )
+                            if (activityLabel.isBlank() && Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                                val pane = node.paneTitle?.toString()?.trim().orEmpty()
+                                if (pane.isNotEmpty()) activityLabel = pane
+                            }
 
-                    if (isMeaningful) {
-                        val id = nextId++
-                        nodes.add(
-                            ScreenUiNode(
-                                id = id,
-                                className = className,
-                                text = nodeDisplayText,
-                                contentDescription = safeDesc.trim(),
-                                hintText = hintText,
-                                viewIdResourceName = viewId,
-                                bounds = bounds,
-                                isClickable = isClickable,
-                                isEditable = isEditable,
-                                isScrollable = isScrollable,
-                                isCheckable = isCheckable,
-                                isChecked = isChecked,
-                                isEnabled = isEnabled,
-                                isPassword = isPassword
-                            )
-                        )
-                        // CRITICAL: keep ORIGINAL container text/contentDesc (NOT folded child label) so findMatchingNode never rejects due to hasDisagreeingText
-                        locators[id] = NodeLocator(
-                            packageName = pkgName,
-                            className = className,
-                            bounds = Rect(rect),
-                            viewId = viewId,
-                            text = rawText.trim(),
-                            contentDesc = safeDesc.trim(),
-                            hintText = hintText,
-                            isEditable = isEditable,
-                            isClickable = isClickable,
-                            isPassword = isPassword
-                        )
-                    }
+                            val rect = Rect()
+                            node.getBoundsInScreen(rect)
+                            val bounds = ScreenBounds(rect.left, rect.top, rect.right, rect.bottom)
+                            val isOffScreen = bounds.isValid() && (
+                                rect.right <= 0 || rect.bottom <= 0 ||
+                                    (screenWidth > 0 && rect.left >= screenWidth) ||
+                                    (screenHeight > 0 && rect.top >= screenHeight)
+                                )
+                            if (isOffScreen) continue
 
-                    if (!skipChildren && depth < MAX_DFS_DEPTH) {
-                        val childCount = node.childCount
-                        for (i in childCount - 1 downTo 0) {
-                            val child = node.getChild(i) ?: continue
-                            stack.addLast(child to (depth + 1))
+                            val isPassword = node.isPassword
+                            val isEditable = node.isEditable
+                            val isTooTiny = bounds.isValid() && (bounds.width < 2 || bounds.height < 2)
+                            if (isTooTiny && !isPassword && !isEditable) continue
+
+                            val redactValue = isPassword || (isEditable && isLivePasswordNode(node))
+                            val rawText = if (redactValue) "" else node.text?.toString().orEmpty()
+                            val safeDesc = if (isPassword) "" else rawDesc
+                            val hintText = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                                node.hintText?.toString().orEmpty().trim()
+                            } else {
+                                ""
+                            }
+                            val stateDesc = if (!redactValue && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                                node.stateDescription?.toString().orEmpty().trim()
+                            } else {
+                                ""
+                            }
+                            val className = node.className?.toString().orEmpty()
+                            val viewId = node.viewIdResourceName.orEmpty()
+                            val isClickable = node.isClickable
+                            val isScrollable = node.isScrollable
+                            val isCheckable = node.isCheckable
+                            val isChecked = node.isChecked
+                            val isSelected = node.isSelected
+                            val isEnabled = node.isEnabled
+
+                            var nodeDisplayText = rawText.trim()
+                            var skipChildren = false
+                            if (bounds.isValid() && (isClickable || isCheckable) && !isEditable && !isPassword) {
+                                val fold = foldContainerDescendants(node, maxDepth = 4)
+                                if (!fold.hasInteractiveOrPasswordChild) {
+                                    if (nodeDisplayText.isBlank() && safeDesc.isBlank() && fold.aggregatedLabel.isNotBlank()) {
+                                        nodeDisplayText = fold.aggregatedLabel
+                                    }
+                                    skipChildren = true
+                                }
+                            }
+
+                            val isMeaningful = bounds.isValid() && (
+                                isClickable || isEditable || isScrollable || isCheckable ||
+                                    isPassword || nodeDisplayText.isNotBlank() || safeDesc.isNotBlank() ||
+                                    hintText.isNotBlank() || stateDesc.isNotBlank()
+                                )
+
+                            if (isMeaningful) {
+                                val id = nextId++
+                                nodes.add(
+                                    ScreenUiNode(
+                                        id = id,
+                                        className = className,
+                                        text = nodeDisplayText,
+                                        contentDescription = safeDesc.trim(),
+                                        hintText = hintText,
+                                        viewIdResourceName = viewId,
+                                        bounds = bounds,
+                                        isClickable = isClickable,
+                                        isEditable = isEditable,
+                                        isScrollable = isScrollable,
+                                        isCheckable = isCheckable,
+                                        isChecked = isChecked,
+                                        isEnabled = isEnabled,
+                                        isPassword = isPassword,
+                                        stateDescription = stateDesc,
+                                        isSelected = isSelected
+                                    )
+                                )
+                                // Keep original container text/contentDesc (not folded child label) so findMatchingNode never rejects due to hasDisagreeingText
+                                locators[id] = NodeLocator(
+                                    packageName = winPkg,
+                                    className = className,
+                                    bounds = Rect(rect),
+                                    viewId = viewId,
+                                    text = rawText.trim(),
+                                    contentDesc = safeDesc.trim(),
+                                    hintText = hintText,
+                                    isEditable = isEditable,
+                                    isClickable = isClickable,
+                                    isPassword = isPassword
+                                )
+                            }
+
+                            if (!skipChildren && depth < MAX_DFS_DEPTH) {
+                                val childCount = node.childCount
+                                for (i in childCount - 1 downTo 0) {
+                                    val child = node.getChild(i) ?: continue
+                                    stack.addLast(child to (depth + 1))
+                                }
+                            }
+                        } finally {
+                            if (node !== root) {
+                                safeRecycle(node)
+                            }
                         }
                     }
                 } finally {
-                    if (node !== root) {
-                        safeRecycle(node)
+                    while (stack.isNotEmpty()) {
+                        val leftover = stack.removeLast().first
+                        if (leftover !== root) {
+                            safeRecycle(leftover)
+                        }
                     }
                 }
             }
         } finally {
-            while (stack.isNotEmpty()) {
-                val leftover = stack.removeLast().first
-                if (leftover !== root) {
-                    safeRecycle(leftover)
-                }
-            }
-            safeRecycle(root)
+            recycleAll(roots)
         }
 
         val snapshot = ScreenSnapshot(
-            packageName = pkgName,
+            packageName = snapshotPkg,
+            activityLabel = activityLabel,
             nodes = nodes,
             screenWidth = screenWidth,
             screenHeight = screenHeight
@@ -317,22 +681,31 @@ class AituScreenAccessibilityService : AccessibilityService(), ScreenController 
         val locator = synchronized(snapshotLock) { lastNodeSpecs[id] }
             ?: return ActionOutcome(false, "Không tìm thấy phần tử #$id trong cây UI mới nhất.")
 
-        val root = acquireTargetAppRoot()
-            ?: return ActionOutcome(false, "Không đọc được cửa sổ hiện tại.")
+        val roots = acquireTargetAppRoots()
+        if (roots.isEmpty()) {
+            return ActionOutcome(false, "Không đọc được cửa sổ hiện tại.")
+        }
 
-        val livePkg = root.packageName?.toString().orEmpty()
         var allowGestureFallback = false
         try {
-            // Live TOCTOU guard: ALWAYS refuse blind tap if foreground app changed
-            if (locator.packageName.isNotBlank() && livePkg != locator.packageName) {
-                return ActionOutcome(false, "Màn hình đã đổi ứng dụng sang $livePkg, đã dừng bấm để an toàn.")
-            }
-            if (!allowSensitive && ScreenSafetyGate.isSensitivePackage(livePkg)) {
-                return ActionOutcome(false, "Đang ở ứng dụng ngân hàng/ví ($livePkg), cần xác nhận lại trước khi bấm.")
+            // Live TOCTOU guard: refuse blind tap if any live window switched to a banking/wallet app
+            val sensitivePkg = findSensitivePackage(roots)
+            if (!allowSensitive && sensitivePkg != null) {
+                return ActionOutcome(false, "Đang ở ứng dụng ngân hàng/ví ($sensitivePkg), cần xác nhận lại trước khi bấm.")
             }
 
-            val target = findMatchingNode(root, locator)
-            if (target != null) {
+            val matchingRoots = if (locator.packageName.isBlank()) {
+                roots
+            } else {
+                roots.filter { it.packageName?.toString().orEmpty() == locator.packageName }
+            }
+            if (matchingRoots.isEmpty()) {
+                val livePkg = roots.firstOrNull()?.packageName?.toString().orEmpty()
+                return ActionOutcome(false, "Màn hình đã đổi ứng dụng sang $livePkg, đã dừng bấm để an toàn.")
+            }
+
+            for (root in matchingRoots) {
+                val target = findMatchingNode(root, locator) ?: continue
                 try {
                     if (!target.isEnabled) {
                         return ActionOutcome(false, "Mục #$id đang bị vô hiệu hóa (enabled=false).")
@@ -344,14 +717,18 @@ class AituScreenAccessibilityService : AccessibilityService(), ScreenController 
                     var current: AccessibilityNodeInfo? = target
                     var depth = 0
                     while (current != null && depth < 4) {
-                        if (current.isClickable && current.isEnabled) {
-                            if (current.performAction(AccessibilityNodeInfo.ACTION_CLICK)) {
-                                return ActionOutcome(true, "Đã chạm mục #$id.")
+                        var parent: AccessibilityNodeInfo? = null
+                        try {
+                            if (current.isClickable && current.isEnabled) {
+                                if (current.performAction(AccessibilityNodeInfo.ACTION_CLICK)) {
+                                    return ActionOutcome(true, "Đã chạm mục #$id.")
+                                }
                             }
-                        }
-                        val parent = current.parent
-                        if (current !== target && current !== root) {
-                            safeRecycle(current)
+                            parent = current.parent
+                        } finally {
+                            if (current !== target && current !== root) {
+                                safeRecycle(current)
+                            }
                         }
                         current = parent
                         depth++
@@ -360,12 +737,13 @@ class AituScreenAccessibilityService : AccessibilityService(), ScreenController 
                         safeRecycle(current)
                     }
                     allowGestureFallback = true
+                    break
                 } finally {
                     if (target !== root) safeRecycle(target)
                 }
             }
         } finally {
-            safeRecycle(root)
+            recycleAll(roots)
         }
 
         if (allowGestureFallback && locator.bounds.width() > 0 && locator.bounds.height() > 0) {
@@ -421,21 +799,21 @@ class AituScreenAccessibilityService : AccessibilityService(), ScreenController 
     }
 
     override suspend fun tapPoint(x: Int, y: Int, allowSensitive: Boolean): ActionOutcome {
-        val root = acquireTargetAppRoot()
-        if (root == null && !allowSensitive) {
+        val roots = acquireTargetAppRoots()
+        if (roots.isEmpty() && !allowSensitive) {
             return ActionOutcome(false, "Không đọc được cửa sổ hiện tại, đã dừng chạm để an toàn.")
         }
-        if (root != null) {
+        if (roots.isNotEmpty()) {
             try {
-                val livePkg = root.packageName?.toString().orEmpty()
-                if (!allowSensitive && ScreenSafetyGate.isSensitivePackage(livePkg)) {
-                    return ActionOutcome(false, "Đang ở ứng dụng ngân hàng/ví ($livePkg), cần xác nhận lại trước khi chạm tọa độ.")
+                val sensitivePkg = findSensitivePackage(roots)
+                if (!allowSensitive && sensitivePkg != null) {
+                    return ActionOutcome(false, "Đang ở ứng dụng ngân hàng/ví ($sensitivePkg), cần xác nhận lại trước khi chạm tọa độ.")
                 }
-                if (!allowSensitive && hasLivePasswordNodeAt(root, x, y)) {
+                if (!allowSensitive && roots.any { hasLivePasswordNodeAt(it, x, y) }) {
                     return ActionOutcome(false, "Tọa độ ($x,$y) nằm trên ô mật khẩu/PIN/OTP, đã dừng để an toàn.")
                 }
             } finally {
-                safeRecycle(root)
+                recycleAll(roots)
             }
         }
         val dm = resources.displayMetrics
@@ -491,43 +869,51 @@ class AituScreenAccessibilityService : AccessibilityService(), ScreenController 
         submit: Boolean,
         allowSensitive: Boolean
     ): SetTextResult {
-        val root = acquireTargetAppRoot() ?: return SetTextResult.FAILED
+        val roots = acquireTargetAppRoots()
+        if (roots.isEmpty()) return SetTextResult.FAILED
         return try {
-            val livePkg = root.packageName?.toString().orEmpty()
-            if (locator.packageName.isNotBlank() && livePkg != locator.packageName) {
-                return SetTextResult.APP_CHANGED
-            }
-            if (!allowSensitive && ScreenSafetyGate.isSensitivePackage(livePkg)) {
+            if (!allowSensitive && findSensitivePackage(roots) != null) {
                 return SetTextResult.BLOCKED_SAFETY
             }
-            val target = findMatchingNode(root, locator) ?: return SetTextResult.FAILED
-            try {
-                if (!allowSensitive && isLivePasswordNode(target)) {
-                    return SetTextResult.BLOCKED_SAFETY
-                }
-                if (!target.isEnabled) {
-                    return SetTextResult.FAILED
-                }
-                target.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
-                val args = Bundle().apply {
-                    putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text)
-                }
-                val ok = target.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
-                if (!ok) return SetTextResult.NEEDS_FOCUS_RETRY
-                if (submit) {
-                    val enterOk = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                        target.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_IME_ENTER.id)
-                    } else {
-                        false
-                    }
-                    return if (enterOk) SetTextResult.OK else SetTextResult.OK_SUBMIT_FAILED
-                }
-                SetTextResult.OK
-            } finally {
-                if (target !== root) safeRecycle(target)
+            val matchingRoots = if (locator.packageName.isBlank()) {
+                roots
+            } else {
+                roots.filter { it.packageName?.toString().orEmpty() == locator.packageName }
             }
+            if (matchingRoots.isEmpty()) {
+                return SetTextResult.APP_CHANGED
+            }
+            for (root in matchingRoots) {
+                val target = findMatchingNode(root, locator) ?: continue
+                try {
+                    if (!allowSensitive && isLivePasswordNode(target)) {
+                        return SetTextResult.BLOCKED_SAFETY
+                    }
+                    if (!target.isEnabled) {
+                        return SetTextResult.FAILED
+                    }
+                    target.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
+                    val args = Bundle().apply {
+                        putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text)
+                    }
+                    val ok = target.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
+                    if (!ok) return SetTextResult.NEEDS_FOCUS_RETRY
+                    if (submit) {
+                        val enterOk = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                            target.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_IME_ENTER.id)
+                        } else {
+                            false
+                        }
+                        return if (enterOk) SetTextResult.OK else SetTextResult.OK_SUBMIT_FAILED
+                    }
+                    return SetTextResult.OK
+                } finally {
+                    if (target !== root) safeRecycle(target)
+                }
+            }
+            SetTextResult.FAILED
         } finally {
-            safeRecycle(root)
+            recycleAll(roots)
         }
     }
 
@@ -543,27 +929,29 @@ class AituScreenAccessibilityService : AccessibilityService(), ScreenController 
         val dm = resources.displayMetrics
         val minVerticalHeightPx = (dm.heightPixels * 0.25f).toInt()
 
-        val root = acquireTargetAppRoot()
-        if (root != null) {
+        val roots = acquireTargetAppRoots()
+        if (roots.isNotEmpty()) {
             try {
-                val livePkg = root.packageName?.toString().orEmpty()
-                if (!allowSensitive && ScreenSafetyGate.isSensitivePackage(livePkg)) {
-                    return ActionOutcome(false, "Đang ở ứng dụng ngân hàng/ví ($livePkg), đã dừng cuộn để an toàn.")
+                val sensitivePkg = findSensitivePackage(roots)
+                if (!allowSensitive && sensitivePkg != null) {
+                    return ActionOutcome(false, "Đang ở ứng dụng ngân hàng/ví ($sensitivePkg), đã dừng cuộn để an toàn.")
                 }
                 if (!isHorizontal) {
-                    val scrollable = findBestScrollable(root, isVertical = true, minVerticalHeightPx = minVerticalHeightPx)
-                    if (scrollable != null) {
-                        try {
-                            if (scrollable.performAction(action)) {
-                                return ActionOutcome(true, if (isUp) "Đã cuộn lên." else "Đã cuộn xuống.")
+                    for (root in roots) {
+                        val scrollable = findBestScrollable(root, isVertical = true, minVerticalHeightPx = minVerticalHeightPx)
+                        if (scrollable != null) {
+                            try {
+                                if (scrollable.performAction(action)) {
+                                    return ActionOutcome(true, if (isUp) "Đã cuộn lên." else "Đã cuộn xuống.")
+                                }
+                            } finally {
+                                if (scrollable !== root) safeRecycle(scrollable)
                             }
-                        } finally {
-                            if (scrollable !== root) safeRecycle(scrollable)
                         }
                     }
                 }
             } finally {
-                safeRecycle(root)
+                recycleAll(roots)
             }
         }
 
@@ -698,7 +1086,11 @@ class AituScreenAccessibilityService : AccessibilityService(), ScreenController 
         }
     }
 
-    private fun acquireTargetAppRoot(): AccessibilityNodeInfo? {
+    override fun openUrl(url: String): ActionOutcome = ScreenIntentHelper.launchValidatedUrl(this, url)
+
+    override fun openSettings(section: String): ActionOutcome = ScreenIntentHelper.launchSettingsSection(this, section)
+
+    private fun acquireTargetAppRoots(maxWindows: Int = MAX_MULTI_WINDOWS): List<AccessibilityNodeInfo> {
         val allWindows = try {
             windows
         } catch (_: Exception) {
@@ -712,31 +1104,66 @@ class AituScreenAccessibilityService : AccessibilityService(), ScreenController 
             }
             .sortedWith(compareByDescending<AccessibilityWindowInfo> { it.isActive }.thenByDescending { it.layer })
 
-        for (win in candidates) {
-            val winRoot = try { win.root } catch (_: Exception) { null } ?: continue
-            val rootDesc = winRoot.contentDescription?.toString().orEmpty()
-            if (rootDesc == SKYDIVE_OVERLAY_TAG || rootDesc == BUBBLE_OVERLAY_TAG) {
-                safeRecycle(winRoot)
-                continue
+        val result = ArrayList<AccessibilityNodeInfo>(maxWindows)
+        var primaryPkg = ""
+        try {
+            for (win in candidates) {
+                val winRoot = try { win.root } catch (_: Exception) { null } ?: continue
+                var kept = false
+                try {
+                    val rootDesc = winRoot.contentDescription?.toString().orEmpty()
+                    if (rootDesc == SKYDIVE_OVERLAY_TAG || rootDesc == BUBBLE_OVERLAY_TAG) {
+                        continue
+                    }
+                    val pkg = winRoot.packageName?.toString().orEmpty()
+                    if (pkg.isBlank()) {
+                        continue
+                    }
+                    if (win.type == AccessibilityWindowInfo.TYPE_SYSTEM && pkg == "com.android.systemui" && !win.isActive) {
+                        continue
+                    }
+
+                    val isSensitive = ScreenSafetyGate.isSensitivePackage(pkg)
+                    val shouldKeep = result.isEmpty() ||
+                        isSensitive ||
+                        (result.size < maxWindows && (win.isActive || pkg == primaryPkg || win.type == AccessibilityWindowInfo.TYPE_SYSTEM))
+                    if (shouldKeep) {
+                        if (result.isEmpty()) primaryPkg = pkg
+                        result.add(winRoot)
+                        kept = true
+                    }
+                } finally {
+                    if (!kept) safeRecycle(winRoot)
+                }
             }
-            val pkg = winRoot.packageName?.toString().orEmpty()
-            if (win.type == AccessibilityWindowInfo.TYPE_SYSTEM && pkg == "com.android.systemui" && !win.isActive) {
-                safeRecycle(winRoot)
-                continue
-            }
-            if (pkg.isNotBlank()) {
-                return winRoot
-            }
-            safeRecycle(winRoot)
+        } catch (t: Throwable) {
+            recycleAll(result)
+            throw t
         }
 
-        val activeRoot = try { rootInActiveWindow } catch (_: Exception) { null } ?: return null
+        if (result.isNotEmpty()) return result
+
+        val activeRoot = try { rootInActiveWindow } catch (_: Exception) { null } ?: return emptyList()
         val desc = activeRoot.contentDescription?.toString().orEmpty()
         if (desc == SKYDIVE_OVERLAY_TAG || desc == BUBBLE_OVERLAY_TAG) {
             safeRecycle(activeRoot)
-            return null
+            return emptyList()
         }
-        return activeRoot
+        return listOf(activeRoot)
+    }
+
+    private fun findSensitivePackage(roots: List<AccessibilityNodeInfo>): String? {
+        for (root in roots) {
+            val pkg = root.packageName?.toString().orEmpty()
+            if (ScreenSafetyGate.isSensitivePackage(pkg)) return pkg
+        }
+        return null
+    }
+
+    private fun recycleAll(nodes: List<AccessibilityNodeInfo>) {
+        for (node in nodes) {
+            safeRecycle(node)
+        }
     }
 
     private fun findMatchingNode(root: AccessibilityNodeInfo, locator: NodeLocator): AccessibilityNodeInfo? {
@@ -940,10 +1367,14 @@ class AituScreenAccessibilityService : AccessibilityService(), ScreenController 
         private const val TAG = "AituScreenA11y"
         const val SKYDIVE_OVERLAY_TAG = "ORCA_SKYDIVE_OVERLAY"
         const val BUBBLE_OVERLAY_TAG = "ORCA_BUBBLE_OVERLAY"
-        private const val MAX_VISITED_NODES = 900
+        private const val MAX_VISITED_NODES = 1400
+        private const val MAX_VISITED_NODES_PER_WINDOW = 900
         private const val MAX_CAPTURED_NODES = 120
-        private const val MAX_DFS_DEPTH = 24
+        private const val MAX_DFS_DEPTH = 30
         private const val MAX_FOLD_VISITED_NODES = 60
+        private const val MAX_MULTI_WINDOWS = 3
+        private const val MIN_SCREENSHOT_INTERVAL_MS = 1100L
+        private const val SCREENSHOT_TIMEOUT_MS = 5000L
         private val GENERIC_PACKAGE_TOKENS = setOf("com", "app", "pay", "org", "net", "pro", "one", "my")
 
         @Volatile

@@ -31,6 +31,8 @@ class SkydiveOverlayController(
     private var rootView: FrameLayout? = null
     private var soundWaveView: SoundWaveVisualizerView? = null
     private var autoDismissRunnable: Runnable? = null
+    @Volatile
+    private var isTemporarilyHidden: Boolean = false
 
     private fun statusBarHeightPx(): Int {
         val id = context.resources.getIdentifier("status_bar_height", "dimen", "android")
@@ -130,7 +132,8 @@ class SkydiveOverlayController(
             )
         )
         root.alpha = 1f
-        root.visibility = View.VISIBLE
+        // Preserve temporary hidden state if showActing() fires while a screenshot is in flight
+        root.visibility = if (isTemporarilyHidden) View.INVISIBLE else View.VISIBLE
         if (root.isAttachedToWindow) {
             try {
                 val lp = root.layoutParams as WindowManager.LayoutParams
@@ -449,8 +452,14 @@ class SkydiveOverlayController(
             .start()
     }
 
+    fun setTemporarilyHidden(hidden: Boolean) {
+        isTemporarilyHidden = hidden
+        rootView?.visibility = if (hidden) View.INVISIBLE else View.VISIBLE
+    }
+
     fun dismissImmediate() {
         cancelAutoDismiss()
+        isTemporarilyHidden = false
         soundWaveView?.stopVisualizer()
         soundWaveView = null
         val view = rootView

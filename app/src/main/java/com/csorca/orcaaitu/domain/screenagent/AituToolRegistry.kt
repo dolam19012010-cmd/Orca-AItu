@@ -72,6 +72,35 @@ object AituToolRegistry {
             )
             add(
                 func(
+                    name = "open_url",
+                    description = "Shortcut Android Intent to jump straight to a web URL, YouTube link, Google Maps geo URI, mailto, sms, or phone dialer (tel:) in 1 step. Only http, https, geo, mailto, sms, smsto, and dial-only tel (no */# USSD) are allowed.",
+                    props = mapOf("url" to prop("STRING", "Target URL/URI (e.g. 'https://youtube.com', 'geo:0,0?q=cafe', 'tel:0901234567')")),
+                    required = listOf("url")
+                )
+            )
+            add(
+                func(
+                    name = "open_settings",
+                    description = "Shortcut Android Intent to jump straight to a system Settings page in 1 step instead of navigating menus.",
+                    props = mapOf(
+                        "section" to prop(
+                            "STRING",
+                            "One of: wifi, bluetooth, sound, display, battery, network, airplane, location, notifications, apps, storage, accessibility, date, language, security, main"
+                        )
+                    ),
+                    required = listOf("section")
+                )
+            )
+            add(
+                func(
+                    name = "look_at_screen",
+                    description = "Capture a lightweight compressed screenshot of the current screen. STRICTLY ON-DEMAND ONLY — do NOT call by default! ONLY call when: (1) the Accessibility UI tree lacks buttons/labels (Canvas, game, WebView, unlabeled icons), (2) a prior action failed, got stuck, or the screen layout is ambiguous, or (3) the user explicitly asks something that requires seeing images/colors/layout. Blocked automatically on banking/wallet apps.",
+                    props = mapOf("reason" to prop("STRING", "Brief reason why visual inspection is strictly needed")),
+                    required = listOf("reason")
+                )
+            )
+            add(
+                func(
                     name = "get_installed_apps",
                     description = "List installed launcher apps (display name and package name), optionally filtered by query.",
                     props = mapOf("query" to prop("STRING", "Optional keyword to filter app display names or package names")),

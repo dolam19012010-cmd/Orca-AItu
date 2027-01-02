@@ -129,4 +129,21 @@ class ScreenSafetyGateTest {
         assertTrue(ScreenSafetyGate.evaluate("tap_point", mapOf("x" to 350, "y" to 360), pwdSnap).requiresConfirmation)
         assertFalse(ScreenSafetyGate.evaluate("tap_point", mapOf("x" to 50, "y" to 50), pwdSnap).requiresConfirmation)
     }
+
+    @Test
+    fun guardsSensitiveOpenUrlAndAllowsNormalUrlAndSettings() {
+        val snap = ScreenSnapshot(packageName = "com.android.launcher3", nodes = emptyList())
+        assertTrue(
+            ScreenSafetyGate.evaluate("open_url", mapOf("url" to "https://vietcombank.com.vn/ibanking"), snap).requiresConfirmation
+        )
+        assertTrue(
+            ScreenSafetyGate.evaluate("open_url", mapOf("url" to "https://momo.vn/chuyen-tien"), snap).requiresConfirmation
+        )
+        assertFalse(
+            ScreenSafetyGate.evaluate("open_url", mapOf("url" to "https://www.youtube.com"), snap).requiresConfirmation
+        )
+        assertFalse(
+            ScreenSafetyGate.evaluate("open_settings", mapOf("section" to "wifi"), snap).requiresConfirmation
+        )
+    }
 }

@@ -27,10 +27,25 @@ data class ResolvedAppTarget(
     val label: String
 )
 
+data class ScreenCaptureResult(
+    val ok: Boolean,
+    val message: String,
+    val base64Image: String? = null,
+    val mimeType: String = "image/jpeg",
+    val originalWidth: Int = 0,
+    val originalHeight: Int = 0,
+    val encodedWidth: Int = 0,
+    val encodedHeight: Int = 0,
+    val byteSize: Int = 0,
+    val redactedPasswordBoxes: Int = 0
+)
+
 interface ScreenController {
     fun isConnected(): Boolean
     fun captureSnapshot(): ScreenSnapshot?
     fun captureForegroundPackage(): String? = captureSnapshot()?.packageName
+    suspend fun captureScreenshot(allowSensitive: Boolean = false): ScreenCaptureResult =
+        ScreenCaptureResult(false, "Thiết bị chưa hỗ trợ chụp màn hình.")
     suspend fun clickNode(id: Int, allowSensitive: Boolean = false): ActionOutcome
     suspend fun tapPoint(x: Int, y: Int, allowSensitive: Boolean = false): ActionOutcome =
         ActionOutcome(false, "Không hỗ trợ chạm tọa độ.")
@@ -41,6 +56,8 @@ interface ScreenController {
     fun resolveAppTarget(appName: String): ResolvedAppTarget? = null
     fun listInstalledApps(query: String = ""): List<ResolvedAppTarget> = emptyList()
     fun openApp(appName: String): ActionOutcome
+    fun openUrl(url: String): ActionOutcome = ActionOutcome(false, "Không hỗ trợ mở liên kết.")
+    fun openSettings(section: String): ActionOutcome = ActionOutcome(false, "Không hỗ trợ mở trang Cài đặt.")
 }
 
 interface AituActionBridge {

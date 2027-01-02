@@ -70,6 +70,7 @@ class AgenticToolLoop(
         val executedActions = mutableListOf<String>()
         val unchangedScreenActionCounts = mutableMapOf<String, Int>()
         var consecutiveFailCount = 0
+        var consecutiveLookCount = 0
 
         val runLoop: suspend () -> AgentStepUpdate = {
             var step = 0
@@ -119,6 +120,7 @@ class AgenticToolLoop(
                 })
 
                 val frParts = JsonArray()
+                val latestTurnImageParts = mutableListOf<JsonObject>()
                 var doneMessage: String? = null
                 var endSessionRequested = false
                 var safetyDeniedStop: String? = null
@@ -135,6 +137,86 @@ class AgenticToolLoop(
                             .takeUnless { it.isNullOrBlank() } ?: "Tạm biệt bạn nhé, đã tắt chế độ Orca."
                         endSessionRequested = true
                         break
+                    }
+
+                    if (tc.name == "look_at_screen") {
+                        onUpdate(AgentStepUpdate.ExecutingTool(step, maxSteps, formatStepLabel(tc)))
+                        val livePkg = safeCaptureForegroundPackage()
+                        val outcome: ActionOutcome = when {
+                            consecutiveLookCount >= MAX_CONSECUTIVE_LOOK_CALLS -> {
+                                ActionOutcome(
+                                    false,
+                                    "Đã chụp màn hình $MAX_CONSECUTIVE_LOOK_CALLS lần liên tiếp mà chưa thao tác. Hãy hành động theo ảnh vừa xem hoặc gọi done."
+                                )
+                            }
+                            livePkg != null && ScreenSafetyGate.isSensitivePackage(livePkg) -> {
+                                ActionOutcome(
+                                    false,
+                                    "Đã chặn cứng chụp màn hình trong ứng dụng ngân hàng/ví ($livePkg)."
+                                )
+                            }
+                            else -> {
+                                val cap = try {
+                                    screenController.captureScreenshot(allowSensitive = false)
+                                } catch (e: CancellationException) {
+                                    throw e
+                                } catch (e: Exception) {
+                                    ScreenCaptureResult(false, "Lỗi chụp màn hình: ${e.message}")
+                                }
+                                if (cap.ok && !cap.base64Image.isNullOrBlank()) {
+                                    consecutiveLookCount++
+                                    latestTurnImageParts.clear()
+                                    latestTurnImageParts.add(JsonObject().apply {
+                                        addProperty(
+                                            "text",
+                                            "Ảnh chụp màn hình hiện tại (kích thước gốc ${cap.originalWidth}x${cap.originalHeight}, ảnh nén ${cap.encodedWidth}x${cap.encodedHeight}). Khi gọi tap_point(x, y), hãy tính tọa độ theo kích thước gốc ${cap.originalWidth}x${cap.originalHeight}."
+                                        )
+                                    })
+                                    latestTurnImageParts.add(JsonObject().apply {
+                                        add("inlineData", JsonObject().apply {
+                                            addProperty("mimeType", cap.mimeType)
+                                            addProperty("data", cap.base64Image)
+                                        })
+                                    })
+                                    ActionOutcome(true, cap.message)
+                                } else {
+                                    ActionOutcome(false, cap.message)
+                                }
+                            }
+                        }
+
+                        executedActions.add(formatCompactAction(tc, outcome.ok, gateSnapshot = currentSnapshot))
+                        if (!outcome.ok) {
+                            consecutiveFailCount++
+                        } else {
+                            consecutiveFailCount = 0
+                        }
+                        val snapForTree = safeCaptureSnapshot()?.also { currentSnapshot = it } ?: currentSnapshot
+                        val uiText = if (snapForTree != null) {
+                            ScreenTreeFormatter.formatForPrompt(snapForTree)
+                        } else {
+                            "(Chưa đọc được cây UI)"
+                        }
+                        val responseObj = JsonObject().apply {
+                            addProperty("ok", outcome.ok)
+                            addProperty("message", outcome.message)
+                            addProperty("ui_tree", uiText)
+                        }
+                        val frObj = JsonObject().apply {
+                            addProperty("name", tc.name)
+                            if (!tc.id.isNullOrBlank()) addProperty("id", tc.id)
+                            add("response", responseObj)
+                        }
+                        frParts.add(JsonObject().apply { add("functionResponse", frObj) })
+                        if (consecutiveFailCount >= MAX_CONSECUTIVE_STUCK) {
+                            stuckStop = true
+                            break
+                        }
+                        continue
+                    }
+
+                    if (tc.name in LOOK_RESET_TOOLS) {
+                        consecutiveLookCount = 0
                     }
 
                     // TOCTOU guard: always refresh snapshot for coordinate tap & text typing; reuse cached snapshot for click/scroll only if live foreground package is unchanged
@@ -277,6 +359,9 @@ class AgenticToolLoop(
                 }
 
                 pruneOldUiTrees(contents)
+                for (imgPart in latestTurnImageParts) {
+                    frParts.add(imgPart)
+                }
                 contents.add(JsonObject().apply {
                     addProperty("role", "user")
                     add("parts", frParts)
@@ -341,6 +426,12 @@ class AgenticToolLoop(
             }
             for (j in 0 until parts.size()) {
                 val p = parts[j].takeIf { it.isJsonObject }?.asJsonObject ?: continue
+                if (p.has("inlineData") || p.has("inline_data")) {
+                    p.remove("inlineData")
+                    p.remove("inline_data")
+                    p.addProperty("text", "(Đã ẩn ảnh màn hình bước cũ)")
+                    continue
+                }
                 val fr = p.get("functionResponse")?.takeIf { it.isJsonObject }?.asJsonObject ?: continue
                 val resp = fr.get("response")?.takeIf { it.isJsonObject }?.asJsonObject ?: continue
                 if (resp.has("ui_tree")) {
@@ -353,7 +444,7 @@ class AgenticToolLoop(
     private suspend fun settleAfterTool(toolName: String, prevPkg: String): ScreenSnapshot? {
         if (uiSettleDelayMs <= 0L || toolName in NO_SETTLE_TOOLS) return null
         return when (toolName) {
-            "open_app" -> {
+            "open_app", "open_url", "open_settings" -> {
                 delay(350L)
                 var elapsed = 350L
                 while (elapsed < OPEN_APP_POLL_CEILING_MS) {
@@ -433,9 +524,19 @@ class AgenticToolLoop(
             "press_back" -> screenController.pressBack()
             "press_home" -> screenController.pressHome()
             "open_app" -> {
-                val name = tc.args["app_name"]?.toString()?.trim().orEmpty()
+                val name = tc.args["app_name"]?.toString().orEmpty().trim()
                 if (name.isEmpty()) ActionOutcome(false, "Thiếu tên ứng dụng.")
                 else screenController.openApp(name)
+            }
+            "open_url" -> {
+                val url = tc.args["url"]?.toString().orEmpty().trim()
+                if (url.isEmpty()) ActionOutcome(false, "Thiếu liên kết URL.")
+                else screenController.openUrl(url)
+            }
+            "open_settings" -> {
+                val section = tc.args["section"]?.toString().orEmpty().trim()
+                if (section.isEmpty()) ActionOutcome(false, "Thiếu mục Cài đặt cần mở.")
+                else screenController.openSettings(section)
             }
             "get_installed_apps" -> {
                 val query = tc.args["query"]?.toString()?.trim().orEmpty()
@@ -519,6 +620,9 @@ class AgenticToolLoop(
             }
             "scroll" -> tc.args["direction"]?.toString().orEmpty()
             "open_app" -> tc.args["app_name"]?.toString().orEmpty().take(24)
+            "open_url" -> tc.args["url"]?.toString().orEmpty().take(36)
+            "open_settings" -> tc.args["section"]?.toString().orEmpty().take(24)
+            "look_at_screen" -> tc.args["reason"]?.toString().orEmpty().take(32)
             "get_installed_apps" -> tc.args["query"]?.toString().orEmpty().take(24)
             "create_note" -> tc.args["title"]?.toString().orEmpty().take(24)
             "set_alarm" -> tc.args["time_hhmm"]?.toString().orEmpty()
@@ -540,6 +644,9 @@ class AgenticToolLoop(
         "press_back" -> "Đang quay lại..."
         "press_home" -> "Về màn hình chính..."
         "open_app" -> "Đang mở ${tc.args["app_name"]}"
+        "open_url" -> "Đang mở liên kết..."
+        "open_settings" -> "Đang mở Cài đặt ${tc.args["section"]}"
+        "look_at_screen" -> "Đang chụp nhanh màn hình..."
         "get_installed_apps" -> "Đang tìm ứng dụng..."
         "wait_ms" -> "Đang chờ màn hình..."
         "create_note" -> "Đang lưu ghi chú..."
@@ -560,10 +667,12 @@ Nguyên tắc bảo mật & vận hành:
 2. Đọc kích thước màn hình `screen: WxH` và CHỈ dùng node ID từ cây UI MỚI NHẤT (chú ý cờ clickable, editable, checked=true/false, enabled=false). Các container clickable đã được gộp sẵn chữ con bên trong (phân cách bằng `·`). Tuyệt đối không bấm nút enabled=false.
 3. Có thể gộp nhiều tool liên tiếp trong 1 lượt nếu tất cả node ID đã có chắc chắn trên màn hình hiện tại và an toàn (ví dụ: `type_text` rồi `click_node` nút Gửi).
 4. Khi gõ vào ô tìm kiếm/nhắn tin, đặt submit=true nếu muốn gửi/tìm ngay; nếu phản hồi báo bàn phím không tự gửi thì bấm nút Gửi/Tìm trên màn hình.
-5. Nếu `open_app` không tìm thấy tên app, gọi `get_installed_apps(query)` để tra tên gói chính xác. Nếu không thấy mục cần tìm trên màn hình, dùng `scroll(UP/DOWN/LEFT/RIGHT)`. Chỉ dùng `tap_point(x, y)` khi nút/icon không có node ID trên cây UI (WebView/Compose/Flutter).
-6. Nếu lệnh chỉ là tạo ghi chú hoặc đặt báo thức, gọi thẳng `create_note` / `set_alarm` rồi gọi `done`.
-7. Kiểm tra lại cây UI sau thao tác cuối để chắc chắn đã đạt kết quả trước khi gọi `done(message)` với câu trả lời tiếng Việt ngắn gọn, tự nhiên, dễ nghe (phiên Skydive vẫn tiếp tục mở để nghe lệnh kế tiếp).
-8. Khi người dùng muốn tắt trợ lý Orca, nghỉ, kết thúc cuộc trò chuyện, cảm ơn xong việc hoặc tạm biệt (KHÔNG phải tắt Wi-Fi/Bluetooth/thông báo/báo thức hay dừng video), gọi tool `stop_skydive(message)` kèm lời chào ngắn gọn để tự tắt chế độ Skydive."""
+5. Ưu tiên đi đường tắt 1 bước bằng `open_settings(section)` (wifi, bluetooth, sound, display, battery, notifications, apps, ...) hoặc `open_url(url)` (https/http, geo, mailto, tel quay số, sms) thay vì mở app rồi bấm mò nhiều bước.
+6. Nếu `open_app` không tìm thấy tên app, gọi `get_installed_apps(query)` để tra tên gói chính xác. Nếu không thấy mục cần tìm trên màn hình, dùng `scroll(UP/DOWN/LEFT/RIGHT)`. Chỉ dùng `tap_point(x, y)` khi nút/icon không có node ID trên cây UI (WebView/Compose/Flutter).
+7. KỶ LUẬT `look_at_screen(reason)` — CHỈ DÙNG KHI CẦN THIẾT: mặc định chỉ đọc `ui_tree` dạng chữ vì rất nhanh và nhẹ. CHỈ được gọi `look_at_screen(reason)` khi: (a) cây UI thiếu nút/icon không nhãn (game, Canvas, WebView), (b) thao tác gặp lỗi/kẹt/màn hình khó hiểu, hoặc (c) tác vụ chắc chắn cần xem hình ảnh/màu sắc/bố cục. Khi dùng tọa độ từ ảnh, luôn tính `tap_point(x, y)` theo kích thước gốc `screen: WxH`. Không chụp ảnh app ngân hàng/ví.
+8. Nếu lệnh chỉ là tạo ghi chú hoặc đặt báo thức, gọi thẳng `create_note` / `set_alarm` rồi gọi `done`.
+9. Kiểm tra lại cây UI sau thao tác cuối để chắc chắn đã đạt kết quả trước khi gọi `done(message)` với câu trả lời tiếng Việt ngắn gọn, tự nhiên, dễ nghe (phiên Skydive vẫn tiếp tục mở để nghe lệnh kế tiếp).
+10. Khi người dùng muốn tắt trợ lý Orca, nghỉ, kết thúc cuộc trò chuyện, cảm ơn xong việc hoặc tạm biệt (KHÔNG phải tắt Wi-Fi/Bluetooth/thông báo/báo thức hay dừng video), gọi tool `stop_skydive(message)` kèm lời chào ngắn gọn để tự tắt chế độ Skydive."""
     }
 
     private fun toInt(raw: Any?): Int? = when (raw) {
@@ -603,11 +712,13 @@ Nguyên tắc bảo mật & vận hành:
         const val DEFAULT_UI_SETTLE_DELAY_MS = 220L
         const val DEFAULT_CONFIRM_TIMEOUT_MS = 20_000L
         const val MAX_CONSECUTIVE_STUCK = 4
+        const val MAX_CONSECUTIVE_LOOK_CALLS = 2
         private const val OPEN_APP_POLL_CEILING_MS = 2000L
         private const val OPEN_APP_POLL_INTERVAL_MS = 200L
-        private val NO_SETTLE_TOOLS = setOf("wait_ms", "create_note", "set_alarm", "get_installed_apps")
+        private val NO_SETTLE_TOOLS = setOf("wait_ms", "create_note", "set_alarm", "get_installed_apps", "look_at_screen")
         private val NO_UI_TREE_RESPONSE_TOOLS = setOf("create_note", "set_alarm", "get_installed_apps")
         private val MUTATING_TOOLS = setOf("click_node", "type_text", "scroll", "tap_point")
+        private val LOOK_RESET_TOOLS = MUTATING_TOOLS + setOf("open_app", "open_url", "open_settings", "press_back", "press_home")
         private val NON_RETRYABLE_FINISH_REASONS = setOf("SAFETY", "RECITATION", "MALFORMED_FUNCTION_CALL", "BLOCKLIST")
     }
 }

@@ -115,6 +115,18 @@ object ScreenSafetyGate {
             return SafetyDecision.ALLOW
         }
 
+        if (toolName == "open_url") {
+            val url = args["url"]?.toString().orEmpty().trim()
+            if (ScreenIntentHelper.isSensitiveUrl(url)) {
+                return SafetyDecision.confirm("Mở liên kết ngân hàng/ví cần bạn xác nhận.")
+            }
+            return SafetyDecision.ALLOW
+        }
+
+        if (toolName == "open_settings") {
+            return SafetyDecision.ALLOW
+        }
+
         if (toolName !in MUTATING_SCREEN_TOOLS) {
             return SafetyDecision.ALLOW
         }
