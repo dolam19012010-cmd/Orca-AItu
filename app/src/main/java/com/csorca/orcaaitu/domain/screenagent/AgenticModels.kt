@@ -2,20 +2,12 @@ package com.csorca.orcaaitu.domain.screenagent
 
 import com.google.gson.JsonArray
 
-/**
- * Single tool invocation parsed from an LLM turn.
- */
 data class AgentToolCall(
     val name: String,
     val args: Map<String, Any?>,
     val id: String? = null
 )
 
-/**
- * Parsed single turn response from Gemini or Cloud Proxy.
- * [rawModelParts] MUST be preserved verbatim (including `thoughtSignature`!) when
- * echoing model history back in subsequent turns of Gemini 3+/4 models.
- */
 data class AgentTurnResult(
     val text: String,
     val thought: String = "",
@@ -35,9 +27,6 @@ data class ResolvedAppTarget(
     val label: String
 )
 
-/**
- * Abstraction over Android AccessibilityService for deterministic JVM unit testing.
- */
 interface ScreenController {
     fun isConnected(): Boolean
     fun captureSnapshot(): ScreenSnapshot?
@@ -54,17 +43,11 @@ interface ScreenController {
     fun openApp(appName: String): ActionOutcome
 }
 
-/**
- * Optional bridge allowing the screen agent to invoke OrcaAuto's local notes & alarms.
- */
 interface AituActionBridge {
     suspend fun createNote(title: String, content: String): ActionOutcome
     suspend fun setAlarm(label: String, timeHhmm: String, dateDdMmYyyy: String): ActionOutcome
 }
 
-/**
- * LLM gateway interface for unit testing [AgenticToolLoop].
- */
 interface AgenticLlmGateway {
     suspend fun generateTurn(
         contents: JsonArray,
@@ -73,9 +56,6 @@ interface AgenticLlmGateway {
     ): AgentTurnResult
 }
 
-/**
- * Live UI events emitted by [AgenticToolLoop] to the Skydive overlay.
- */
 sealed interface AgentStepUpdate {
     data class Thinking(val step: Int, val maxSteps: Int) : AgentStepUpdate
     data class ExecutingTool(val step: Int, val maxSteps: Int, val label: String) : AgentStepUpdate

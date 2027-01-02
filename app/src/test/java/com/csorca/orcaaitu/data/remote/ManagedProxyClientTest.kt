@@ -277,7 +277,6 @@ class ManagedProxyClientTest {
         )
         assertTrue(okCtx.round1CommittedOnProxy)
 
-        // Terminal 503 SERVICE_LOCKED propagates rather than falling back silently
         val lockedClient = ManagedProxyClient(
             OkHttpClient.Builder()
                 .addInterceptor(Interceptor { chain ->
@@ -493,7 +492,6 @@ class ManagedProxyClientTest {
         )
         val cfg = ProxyExecutionConfig("https://example.workers.dev", "ORCA2026", "client-uuid-123456")
 
-        // 1. MAX_TOKENS must fail so truncated reports aren't persisted
         val maxTokensSse = """
             data: {"candidates":[{"content":{"parts":[{"text":"=== PHẦN 1 ===\nChào bạn"}]},"finishReason":"MAX_TOKENS"}]}
             data: [DONE]
@@ -504,7 +502,6 @@ class ManagedProxyClientTest {
         assertTrue(maxErr!!.throwable.message.orEmpty().contains("MAX_TOKENS"))
         assertTrue(maxEvents.none { it is StreamUiEvent.Complete })
 
-        // 2. Abrupt EOF without finishReason, without [DONE], and missing Part 2 must fail
         val partialCutSse = """
             data: {"candidates":[{"content":{"parts":[{"text":"=== PHẦN 1 ===\n1. Đã rõ."}]}}]}
         """.trimIndent()
@@ -512,7 +509,6 @@ class ManagedProxyClientTest {
         assertTrue(partialEvents.any { it is StreamUiEvent.Error })
         assertTrue(partialEvents.none { it is StreamUiEvent.Complete })
 
-        // 3. Clean finishReason=STOP completes even if [DONE] marker is omitted
         val cleanStopSse = """
             data: {"candidates":[{"content":{"parts":[{"text":"=== PHẦN 1 ===\nỔn."}]},"finishReason":"STOP"}]}
         """.trimIndent()

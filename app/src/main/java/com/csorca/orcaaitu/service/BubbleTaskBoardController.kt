@@ -50,15 +50,6 @@ import kotlinx.coroutines.launch
 import java.util.Calendar
 import java.util.Locale
 
-/**
- * Controller responsible for task board state, rendering task rows, gesture swipe interactions,
- * alarm toggling, and fast in-place diffing (< 0.05ms).
- *
- * Preserves commit invariants:
- * - c7d2d0e: Chat room jump via chatRefId.
- * - 422ffcb: Alarm toggle disarms hardware only and sets PROPOSED status (never CANCELLED).
- * - f2912ee: Rollover past alarm to tomorrow + toast.
- */
 class BubbleTaskBoardController(
     private val context: Context,
     private val serviceScope: CoroutineScope,
@@ -162,7 +153,6 @@ class BubbleTaskBoardController(
         val parsed = getParsedSummary() ?: SummaryParser.parse("")
         val speakableParsed = SystemAlarmHelper.filterOutCancelledFast(parsed, alarmNormalizedTitleMap)
 
-        // Filter out dismissed tasks and completed tasks from parsed TODO/Planned
         val parsedTasksToDo = speakableParsed.tasksToDo.filterNot { task ->
             dismissedTaskTitles.any { SystemAlarmHelper.isTitleMatching(task.title, it) } ||
             SystemAlarmHelper.isTaskCompletedFast(task.title, alarmNormalizedTitleMap)
@@ -218,13 +208,10 @@ class BubbleTaskBoardController(
         val targetCount = taskItems.size
         val currentCount = container.childCount
 
-        // In-Place Diff:
-        // 1. Remove excess trailing children if targetCount < currentCount
         if (currentCount > targetCount) {
             container.removeViews(targetCount, currentCount - targetCount)
         }
 
-        // 2. In-place update existing child views via TaskRowHolder (< 0.05ms)
         val updateCount = minOf(currentCount, targetCount)
         for (i in 0 until updateCount) {
             val child = container.getChildAt(i)
@@ -239,7 +226,6 @@ class BubbleTaskBoardController(
             }
         }
 
-        // 3. Append only new views if needed
         for (i in updateCount until targetCount) {
             val item = taskItems[i]
             container.addView(renderTaskRow(item.task, item.isPlanned, cardLayout, item.isPinned))
@@ -387,7 +373,6 @@ class BubbleTaskBoardController(
         holder.boundProposedTime = proposedTime
         holder.boundIsAlarmActive = isAlarmActive
 
-        // Reset visual translation, running animators, layout height/margin, & swipe actions
         holder.taskRow.animate().cancel()
         holder.collapseAnimator?.cancel()
         holder.collapseAnimator = null
@@ -407,7 +392,6 @@ class BubbleTaskBoardController(
         if (holder.leftSwipeAction.visibility != View.GONE) holder.leftSwipeAction.visibility = View.GONE
         if (holder.rightSwipeAction.visibility != View.GONE) holder.rightSwipeAction.visibility = View.GONE
 
-        // Foreground Card Background styling (cached per holder & themeKey, zero allocations)
         val theme = resolveBubbleThemeColors(context)
         val visualState = resolvePixelTaskVisualState(
             isCompleted = isCompleted,
@@ -580,7 +564,6 @@ class BubbleTaskBoardController(
             holder.title.text = task.title
         }
 
-        // Badge row pills (toggled visibility on pre-mounted views, zero allocations)
         val showPin = isPinned && !isCompleted && !isCancelled
         holder.pinPill.visibility = if (showPin) View.VISIBLE else View.GONE
 
@@ -623,7 +606,6 @@ class BubbleTaskBoardController(
         }
         holder.badgeRow.visibility = if (showPin || showDeadline || showSource) View.VISIBLE else View.GONE
 
-        // Action row (Status pill or Alarm button)
         when {
             isCancelled -> {
                 holder.cancelledPill.visibility = View.VISIBLE
@@ -649,7 +631,6 @@ class BubbleTaskBoardController(
         val dm = context.resources.displayMetrics
         val cardWidth = (dm.widthPixels * 0.94f).toInt().coerceAtMost(dpToPx(500))
 
-        // Root container for gesture swiping
         val container = FrameLayout(context).apply {
             clipChildren = false
             clipToPadding = false
@@ -877,7 +858,6 @@ class BubbleTaskBoardController(
             }
         }
 
-        // Swipe Background Action View
         val bgSwipeLayout = FrameLayout(context).apply {
             layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
         }
@@ -924,7 +904,6 @@ class BubbleTaskBoardController(
         bgSwipeLayout.addView(rightSwipeAction)
         container.addView(bgSwipeLayout)
 
-        // Foreground Card + Reusable View-Owned Drawables
         val rowBgDrawable = BubblePixelStyleHelper.createTaskCardBackground(
             context = context,
             theme = initialTheme,
@@ -946,7 +925,6 @@ class BubbleTaskBoardController(
             isFocusable = true
         }
 
-        // Title row: Checkbox + Title
         val titleRow = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -967,7 +945,6 @@ class BubbleTaskBoardController(
         }
         titleRow.addView(checkCircle)
 
-        // Single-Pass Measure: explicit width instead of weight = 1f to eliminate double measure pass
         val titleWidth = (cardWidth - dpToPx(84)).coerceAtLeast(dpToPx(150))
         val title = TextView(context).apply {
             textSize = 12.5f
@@ -977,7 +954,6 @@ class BubbleTaskBoardController(
         titleRow.addView(title)
         taskRow.addView(titleRow)
 
-        // Badge row (Pre-mounted Pin, Deadline & Source pills with clean horizontal wrap)
         val badgeRow = FlowWrapLayout(context, hGapPx = px6, vGapPx = px4).apply {
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
                 topMargin = dpToPx(5)
@@ -1047,7 +1023,6 @@ class BubbleTaskBoardController(
         badgeRow.addView(sourcePill)
         taskRow.addView(badgeRow)
 
-        // Action row (Pre-mounted Cancelled & Alarm pills)
         val actionRow = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -1100,7 +1075,6 @@ class BubbleTaskBoardController(
         taskRow.addView(actionRow)
         container.addView(taskRow)
 
-        // Attach TaskRowHolder
         val holder = TaskRowHolder(
             container = container,
             bgSwipeLayout = bgSwipeLayout,
@@ -1215,10 +1189,8 @@ class BubbleTaskBoardController(
             }
         }
 
-        // Initial binding
         bindTaskRow(holder, task, isPlanned, cardLayout, isPinned)
 
-        // checkCircle click listener
         checkCircle.setOnClickListener {
             val curTask = holder.boundTask ?: task
             val cleanTitle = SystemAlarmHelper.cleanTaskTitle(curTask.title)
@@ -1289,9 +1261,6 @@ class BubbleTaskBoardController(
             }
         }
 
-        // Swipe handling uses playDustDissolveAndRemove trực tiếp để tan bụi thay vì trượt hẳn khỏi màn hình
-
-        // Gesture handling with isUserInteractingWithTask protection
         var startX = 0f
         var startY = 0f
         var lastRawX = 0f

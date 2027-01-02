@@ -81,7 +81,6 @@ class ScreenTreeFormatterTest {
         assertTrue(snap1.fingerprint() == snap1Same.fingerprint())
         assertFalse(snap1.fingerprint() == snap2.fingerprint())
 
-        // Verify scrolling middle content on a 30-node screen with fixed 12 header + 6 footer nodes changes fingerprint
         val nodesA = (0 until 30).map { i ->
             val label = if (i in 12..23) "PostA_$i" else "Fixed_$i"
             ScreenUiNode(i + 1, "android.widget.TextView", text = label, bounds = ScreenBounds(0, i * 20, 100, i * 20 + 18))

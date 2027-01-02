@@ -176,10 +176,6 @@ object BackupManager {
         }
     }
 
-    /**
-     * Saves backup JSON to Downloads using MediaStore on Android 10+ (Scoped Storage safe),
-     * falling back gracefully on older SDKs or external files dir.
-     */
     suspend fun saveBackupToFile(context: Context): String? = withContext(Dispatchers.IO) {
         try {
             val json = exportBackupJson(context)
@@ -224,7 +220,6 @@ object BackupManager {
             val prefs = UserPreferences.getInstance(context)
             val db = AppDatabase.getDatabase(context)
 
-            // 1. Restore API Keys
             if (backup.keyPool.isNotEmpty()) {
                 val currentKeys = prefs.getKeyPool().toMutableList()
                 for (key in backup.keyPool) {
@@ -235,7 +230,6 @@ object BackupManager {
                 prefs.saveKeyPoolExternal(currentKeys)
             }
 
-            // 2. Restore Persona Context & Schedule
             if (!backup.customFixedContext.isNullOrBlank()) {
                 prefs.setCustomFixedContext(backup.customFixedContext)
             }
@@ -246,7 +240,6 @@ object BackupManager {
                 prefs.setScheduledHours(backup.scheduledHours)
             }
 
-            // 3. Restore App toggles & preferences
             prefs.setZaloEnabled(backup.zaloEnabled)
             prefs.setTelegramEnabled(backup.telegramEnabled)
             prefs.setMessengerEnabled(backup.messengerEnabled)
@@ -283,7 +276,6 @@ object BackupManager {
             }
             backup.queuedSessionPrompts?.takeIf { it.isNotEmpty() }?.let { prefs.restoreQueuedPromptsMap(it) }
 
-            // 4. Restore Room summaries safely without primary key id collision skipping
             var summaryCount = 0
             if (!backup.summaries.isNullOrEmpty()) {
                 val existingKeys = db.summaryDao().getAllSummaries()
@@ -347,7 +339,6 @@ object BackupManager {
                 }
             }
 
-            // 5. Restore Sessions
             if (!backup.sessions.isNullOrEmpty()) {
                 val currentSessions = prefs.loadSessions().toMutableList()
                 for (session in backup.sessions) {
@@ -484,10 +475,6 @@ object BackupManager {
         }
     }
 
-    /**
-     * Clears operational records (summaries, notifications, daily memories, alarms, optional notes,
-     * queued prompts, and debug logs) while keeping user configuration (API keys, schedule, theme).
-     */
     suspend fun resetOperationalData(
         context: Context,
         includeNotes: Boolean = false
@@ -510,10 +497,6 @@ object BackupManager {
         ApiDebugLogManager.clear()
     }
 
-    /**
-     * Performs a full factory reset of all Room tables, SharedPreferences, auto-snapshot file,
-     * custom wallpapers, debug logs, scheduled WorkManager jobs, and active overlay service.
-     */
     suspend fun factoryResetAllData(context: Context) = withContext(Dispatchers.IO) {
         val appCtx = context.applicationContext
         val prefs = UserPreferences.getInstance(appCtx)

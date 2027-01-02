@@ -132,7 +132,6 @@ fun NotesScreen() {
         }
     }
 
-    // Accent-insensitive Filter calculation
     val normQuery = remember(searchQuery) { NotificationFilter.normalize(searchQuery) }
     val displayedNotes = remember(filterMode, normQuery, activeNotes, trashNotes) {
         val baseList = if (filterMode == NoteFilterMode.TRASH) trashNotes else activeNotes
@@ -162,7 +161,6 @@ fun NotesScreen() {
                 .fillMaxSize()
                 .padding(horizontal = 16.dp, vertical = 8.dp)
         ) {
-            // Header Bar
             NotesHeader(
                 trashCount = trashNotes.size,
                 isTrashMode = filterMode == NoteFilterMode.TRASH,
@@ -180,7 +178,6 @@ fun NotesScreen() {
                 }
             )
 
-            // Collapsible Search Bar
             AnimatedVisibility(
                 visible = isSearchExpanded,
                 enter = expandVertically() + fadeIn(),
@@ -245,7 +242,6 @@ fun NotesScreen() {
 
             Spacer(modifier = Modifier.height(10.dp))
 
-            // Filter Chips
             val (privateCount, normalCount) = androidx.compose.runtime.remember(activeNotes) {
                 val priv = activeNotes.count { it.isPrivate }
                 priv to (activeNotes.size - priv)
@@ -258,7 +254,6 @@ fun NotesScreen() {
                 onModeSelected = { setFilterMode(it) }
             )
 
-            // Trash Mode Banner
             if (filterMode == NoteFilterMode.TRASH) {
                 Spacer(modifier = Modifier.height(10.dp))
                 TrashModeBanner(
@@ -269,7 +264,6 @@ fun NotesScreen() {
 
             Spacer(modifier = Modifier.height(10.dp))
 
-            // Note List
             if (displayedNotes.isEmpty()) {
                 EmptyNotesView(
                     filterMode = filterMode,
@@ -331,7 +325,6 @@ fun NotesScreen() {
             }
         }
 
-        // Floating Action Button for creating new note (Only in active mode)
         if (filterMode != NoteFilterMode.TRASH) {
             val isPixelNatureFab = !palette.isCustomWallpaper && palette.preset == AppThemePreset.PIXEL_NATURE
             FloatingActionButton(
@@ -366,7 +359,6 @@ fun NotesScreen() {
         }
     }
 
-    // Note Edit Dialog
     if (showEditDialog) {
         NoteEditDialog(
             note = editingNote,
@@ -398,7 +390,6 @@ fun NotesScreen() {
         )
     }
 
-    // Trash Note Read-Only Preview Dialog
     if (previewTrashNote != null) {
         val target = previewTrashNote!!
         AlertDialog(
@@ -471,7 +462,6 @@ fun NotesScreen() {
         )
     }
 
-    // Permanent Delete Confirmation Dialog
     if (permanentDeleteTarget != null) {
         val target = permanentDeleteTarget!!
         AlertDialog(
@@ -512,7 +502,6 @@ fun NotesScreen() {
         )
     }
 
-    // Clear Trash Confirmation Dialog
     if (showClearTrashDialog) {
         AlertDialog(
             onDismissRequest = { showClearTrashDialog = false },

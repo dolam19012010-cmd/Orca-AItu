@@ -84,13 +84,11 @@ class SystemAlarmHelperTest {
             mode = AlarmCascadeMode.X2
         )
         assertEquals(2, schedules.size)
-        // 1st alarm: 15:15 (15 mins prior)
         assertEquals(15, schedules[0].hour)
         assertEquals(15, schedules[0].minute)
         assertEquals(15, schedules[0].offsetMinutes)
         assertTrue(schedules[0].label.contains("Chuẩn bị (15p)"))
 
-        // 2nd alarm: 15:30 (on time)
         assertEquals(15, schedules[1].hour)
         assertEquals(30, schedules[1].minute)
         assertEquals(0, schedules[1].offsetMinutes)
@@ -107,15 +105,12 @@ class SystemAlarmHelperTest {
             mode = AlarmCascadeMode.X3
         )
         assertEquals(3, schedules.size)
-        // 1st alarm: 13:30 (30 mins prior)
         assertEquals(13, schedules[0].hour)
         assertEquals(30, schedules[0].minute)
 
-        // 2nd alarm: 13:45 (15 mins prior)
         assertEquals(13, schedules[1].hour)
         assertEquals(45, schedules[1].minute)
 
-        // 3rd alarm: 14:00 (primary)
         assertEquals(14, schedules[2].hour)
         assertEquals(0, schedules[2].minute)
         assertTrue(schedules[2].isPrimary)
@@ -123,7 +118,6 @@ class SystemAlarmHelperTest {
 
     @Test
     fun testMidnightWrapAroundCalculation() {
-        // Task at 00:10 midnight, with X2 (15 mins prior -> 23:55 previous day)
         val schedules = SystemAlarmHelper.calculateAlarmSchedules(
             taskTitle = "Gửi báo cáo ca đêm",
             targetHour = 0,
@@ -131,12 +125,10 @@ class SystemAlarmHelperTest {
             mode = AlarmCascadeMode.X2
         )
         assertEquals(2, schedules.size)
-        // Earliest ring: 23:55
         assertEquals(23, schedules[0].hour)
         assertEquals(55, schedules[0].minute)
         assertEquals(15, schedules[0].offsetMinutes)
 
-        // Primary ring: 00:10
         assertEquals(0, schedules[1].hour)
         assertEquals(10, schedules[1].minute)
         assertEquals(0, schedules[1].offsetMinutes)
@@ -148,7 +140,6 @@ class SystemAlarmHelperTest {
             set(2026, java.util.Calendar.OCTOBER, 30, 10, 0, 0)
         }
 
-        // 1. Ngày mai
         val dtTomorrow = SystemAlarmHelper.parseDateTimeFromText("15:30 ngày mai", base)
         assertNotNull(dtTomorrow)
         assertEquals(15, dtTomorrow?.calendar?.get(java.util.Calendar.HOUR_OF_DAY))
@@ -156,7 +147,6 @@ class SystemAlarmHelperTest {
         assertEquals(31, dtTomorrow?.calendar?.get(java.util.Calendar.DAY_OF_MONTH))
         assertEquals(java.util.Calendar.OCTOBER, dtTomorrow?.calendar?.get(java.util.Calendar.MONTH))
 
-        // 2. Ngày kia (> 28h => isFarFuture = true)
         val dtDayAfter = SystemAlarmHelper.parseDateTimeFromText("Hạn 10h ngày kia", base)
         assertNotNull(dtDayAfter)
         assertEquals(10, dtDayAfter?.calendar?.get(java.util.Calendar.HOUR_OF_DAY))
@@ -173,7 +163,6 @@ class SystemAlarmHelperTest {
             set(2026, java.util.Calendar.OCTOBER, 30, 10, 0, 0)
         }
 
-        // Specific date: 15/11
         val dtSpecific = SystemAlarmHelper.parseDateTimeFromText("Giao hàng lúc 14:00 ngày 15/11", base)
         assertNotNull(dtSpecific)
         assertEquals(14, dtSpecific?.calendar?.get(java.util.Calendar.HOUR_OF_DAY))
@@ -182,7 +171,6 @@ class SystemAlarmHelperTest {
         assertEquals(java.util.Calendar.NOVEMBER, dtSpecific?.calendar?.get(java.util.Calendar.MONTH))
         assertTrue(dtSpecific?.isFarFuture == true)
 
-        // Tháng sau
         val dtNextMonth = SystemAlarmHelper.parseDateTimeFromText("Họp tổng kết tháng sau lúc 9h sáng", base)
         assertNotNull(dtNextMonth)
         assertEquals(9, dtNextMonth?.calendar?.get(java.util.Calendar.HOUR_OF_DAY))
@@ -202,11 +190,9 @@ class SystemAlarmHelperTest {
         val id1 = SystemAlarmHelper.generateAlarmId("Họp giao ban sáng mai", cal1)
         val id2 = SystemAlarmHelper.generateAlarmId("  HỌP GIAO BAN SÁNG MAI!  ", cal2)
 
-        // Must start with ALM_ and produce the exact same ID despite case/punctuation differences
         assertTrue(id1.startsWith("ALM_"))
         assertEquals(id1, id2)
 
-        // Different time must produce different ID
         val cal3 = java.util.Calendar.getInstance().apply {
             set(2026, java.util.Calendar.OCTOBER, 31, 9, 30, 0)
         }
@@ -216,11 +202,8 @@ class SystemAlarmHelperTest {
 
     @Test
     fun testIsTitleMatching_cleanPrefixAndEquality() {
-        // Exact
         assertTrue(SystemAlarmHelper.isTitleMatching("Mua văn phòng phẩm", "Mua văn phòng phẩm"))
-        // Prefix with slight difference
         assertTrue(SystemAlarmHelper.isTitleMatching("Họp phòng ban sáng", "Họp phòng ban sáng mai"))
-        // Completely different
         org.junit.Assert.assertFalse(SystemAlarmHelper.isTitleMatching("Đi mua bánh mì", "Đi đón con lúc 17h"))
     }
 
@@ -379,18 +362,15 @@ class SystemAlarmHelperTest {
         val map = SystemAlarmHelper.buildNormalizedTitleMap(listOf(alarm1, alarm2), now = now)
         assertEquals(2, map.size)
 
-        // Exact lookup
         val match1 = SystemAlarmHelper.findMatchingAlarmFast("Gửi báo cáo doanh thu tuần", map)
         assertNotNull(match1)
         assertEquals("ALM_ACTIVE", match1?.alarmId)
 
-        // Prefix match fallback with bullet prefix
         val match2 = SystemAlarmHelper.findMatchingAlarmFast("• Họp ban giám đốc", map)
         assertNotNull(match2)
         assertEquals("ALM_DONE", match2?.alarmId)
         assertTrue(SystemAlarmHelper.isTaskCompletedFast("• Họp ban giám đốc", map))
 
-        // Fast filtering
         val parsed = com.csorca.orcaaitu.domain.filter.ParsedSummary(
             rawCleanText = "raw",
             conciseAdvice = "",
@@ -422,7 +402,6 @@ class SystemAlarmHelperTest {
         assertNotNull(match)
         assertEquals(com.csorca.orcaaitu.data.local.SmartAlarmStatus.EXPIRED, match?.status)
 
-        // EXPIRED must NEVER be treated as completed
         org.junit.Assert.assertFalse(
             "Báo thức hết hạn (EXPIRED) tuyệt đối không được coi là nhiệm vụ đã hoàn thành",
             SystemAlarmHelper.isTaskCompletedFast("Gửi tài liệu báo cáo", map)
@@ -431,7 +410,6 @@ class SystemAlarmHelperTest {
 
     @Test
     fun testScheduleSmartAlarms_defenseInDepthRollsOverPastTime() {
-        // If targetCalendar is in the past, rolling over advances it past now
         val pastCalendar = java.util.Calendar.getInstance().apply {
             add(java.util.Calendar.HOUR_OF_DAY, -2)
         }
@@ -439,7 +417,6 @@ class SystemAlarmHelperTest {
         val now = System.currentTimeMillis()
         assertTrue("pastCalendar phải nhỏ hơn now", pastMillis <= now)
 
-        // Simulate defensive rollover loop
         while (pastCalendar.timeInMillis <= now) {
             pastCalendar.add(java.util.Calendar.DAY_OF_YEAR, 1)
         }
@@ -452,10 +429,10 @@ class SystemAlarmHelperTest {
         val oldActiveAlarm = com.csorca.orcaaitu.data.local.SmartAlarmEntity(
             alarmId = "ALM_ACTIVE_OLD",
             taskTitle = "Gửi báo cáo doanh thu tuần",
-            targetTimeMillis = now + 3600_000L, // 1 hour in future
+            targetTimeMillis = now + 3600_000L,
             targetDateLabel = "15:00 Hôm nay",
             status = com.csorca.orcaaitu.data.local.SmartAlarmStatus.ACTIVE,
-            updatedAt = now - 10_000L // 10s ago
+            updatedAt = now - 10_000L
         )
         val newerCompletedAlarm = com.csorca.orcaaitu.data.local.SmartAlarmEntity(
             alarmId = "ALM_COMPLETED_NEW",
@@ -463,7 +440,7 @@ class SystemAlarmHelperTest {
             targetTimeMillis = now,
             targetDateLabel = "Đã xong",
             status = com.csorca.orcaaitu.data.local.SmartAlarmStatus.COMPLETED,
-            updatedAt = now // Just now
+            updatedAt = now
         )
 
         val map = SystemAlarmHelper.buildNormalizedTitleMap(listOf(oldActiveAlarm, newerCompletedAlarm), now = now)
@@ -504,7 +481,6 @@ class SystemAlarmHelperTest {
 
     @Test
     fun testParseDateTime_nextWeekSundayAndLeapYearDateLabel() {
-        // Thursday, Nov 26, 2026 -> "chủ nhật tuần sau" must be Sunday, Dec 6, 2026 (10 days ahead)
         val thursday = java.util.Calendar.getInstance().apply {
             set(2026, java.util.Calendar.NOVEMBER, 26, 10, 0, 0)
             set(java.util.Calendar.MILLISECOND, 0)
@@ -514,7 +490,6 @@ class SystemAlarmHelperTest {
         assertEquals(java.util.Calendar.DECEMBER, nextSun?.calendar?.get(java.util.Calendar.MONTH))
         assertEquals(6, nextSun?.calendar?.get(java.util.Calendar.DAY_OF_MONTH))
 
-        // Dec 31, 2028 (leap year: day 366) + "ngày mai" -> dateLabel must be "Ngày mai (1/1)", NOT "Hôm nay"
         val leapDec31 = java.util.Calendar.getInstance().apply {
             set(2028, java.util.Calendar.DECEMBER, 31, 10, 0, 0)
             set(java.util.Calendar.MILLISECOND, 0)

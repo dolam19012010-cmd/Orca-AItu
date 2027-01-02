@@ -15,28 +15,18 @@ object OemSurvivalHelper {
 
     private const val TAG = "OemSurvivalHelper"
 
-    /**
-     * Checks if Notification Access permission is granted to this app.
-     */
     fun isNotificationAccessGranted(context: Context): Boolean {
         val packageName = context.packageName
         val flat = Settings.Secure.getString(context.contentResolver, "enabled_notification_listeners")
         return flat?.contains(packageName) == true
     }
 
-    /**
-     * Returns an Intent to open this app's Android App Info screen.
-     */
     fun getAppDetailsSettingsIntent(context: Context): Intent {
         return Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
             data = Uri.parse("package:${context.packageName}")
         }
     }
 
-    /**
-     * Opens Notification Listener Settings safely across OEM ROMs (MIUI/HyperOS/ColorOS/EMUI),
-     * falling back from app-specific detail settings -> general listener list -> app details.
-     */
     fun openNotificationAccessSettings(context: Context) {
         val candidates = listOfNotNull(
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) getNotificationAccessIntent(context) else null,
@@ -57,9 +47,6 @@ object OemSurvivalHelper {
         Toast.makeText(context, "Không thể mở Cài đặt Quyền đọc thông báo", Toast.LENGTH_SHORT).show()
     }
 
-    /**
-     * Returns an Intent to open the Notification Listener Settings page.
-     */
     fun getNotificationAccessIntent(context: Context): Intent {
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             Intent(Settings.ACTION_NOTIFICATION_LISTENER_DETAIL_SETTINGS).apply {
@@ -73,17 +60,11 @@ object OemSurvivalHelper {
         }
     }
 
-    /**
-     * Checks if the app is exempt from Battery Optimizations (Doze Mode).
-     */
     fun isBatteryOptimizationIgnored(context: Context): Boolean {
         val powerManager = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
         return powerManager?.isIgnoringBatteryOptimizations(context.packageName) ?: true
     }
 
-    /**
-     * Returns an Intent to request ignoring battery optimization.
-     */
     @SuppressLint("BatteryLife")
     fun getIgnoreBatteryOptimizationIntent(context: Context): Intent {
         return Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply {
@@ -91,10 +72,6 @@ object OemSurvivalHelper {
         }
     }
 
-    /**
-     * Returns Intent to open Autostart / Background management settings for OEM devices
-     * (Xiaomi/HyperOS, Samsung/OneUI, Oppo/ColorOS, Vivo, Huawei).
-     */
     fun getOemAutostartIntent(context: Context): Intent? {
         val manufacturer = Build.MANUFACTURER.lowercase()
         val intents = mutableListOf<Intent>()
@@ -122,7 +99,6 @@ object OemSurvivalHelper {
             }
         }
 
-        // Return first resolvable intent
         for (intent in intents) {
             try {
                 if (intent.resolveActivity(context.packageManager) != null) {
@@ -134,7 +110,6 @@ object OemSurvivalHelper {
             }
         }
 
-        // Fallback to standard App Details Settings
         return Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
             data = Uri.parse("package:${context.packageName}")
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)

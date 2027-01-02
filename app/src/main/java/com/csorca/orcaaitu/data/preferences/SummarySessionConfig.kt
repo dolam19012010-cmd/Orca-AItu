@@ -41,11 +41,11 @@ data class SummarySessionConfig(
                 name = "Phiên chính",
                 iconEmoji = "\u26A1",
                 isMain = true,
-                createdAt = 0L, // Created first
+                createdAt = 0L,
                 filterMode = ChatFilterMode.NORMAL_WITH_BLOCK,
                 whitelist = emptySet(),
                 banlist = emptySet(),
-                keyPriorityIds = emptyList(), // Uses default key pool
+                keyPriorityIds = emptyList(),
                 isScheduled = true,
                 scheduledHours = listOf("12:00", "18:00"),
                 customInstruction = "",

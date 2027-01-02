@@ -27,12 +27,10 @@ class SkydiveSessionMemoryTest {
         assertTrue(prompt.contains("Tìm Mẹ"))
         assertTrue(prompt.contains("Không, đổi sang Bố"))
 
-        // Advance past TTL -> auto-prunes
         fakeNow += 120_000L
         assertEquals(0, mem.size())
         assertEquals("", mem.formatForPrompt())
 
-        // Clear wipes immediately
         mem.recordTurn("Thử lại", emptyList(), "Ok")
         assertEquals(1, mem.size())
         mem.clear()
@@ -58,11 +56,9 @@ class SkydiveSessionMemoryTest {
         assertTrue(prompt.contains("App cuối lượt: com.app.13"))
         assertTrue("App context up to 1500 chars must not be truncated", prompt.contains(longCtx))
 
-        // Still alive at 9 minutes after last turn
         fakeNow += 9L * 60_000L
         assertTrue(mem.size() > 0)
 
-        // Expired after 11 minutes from all turns
         fakeNow += 2L * 60_000L
         assertEquals(0, mem.size())
     }

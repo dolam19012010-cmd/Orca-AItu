@@ -9,13 +9,6 @@ data class WakeWordMatchResult(
     val matchedAlias: String = ""
 )
 
-/**
- * Fuzzy Vietnamese STT wake-word matcher for the one-shake screen assistant ("Orca").
- *
- * Designed to tolerate common Google Speech-to-Text vi-VN phonetic transcriptions
- * (e.g. "o ca", "ó ca", "óc ca", "ô ca", "o ka") while avoiding false positives on everyday
- * Vietnamese phrases like "đi ăn cá", "ở ca sáng", or "ồ ca sĩ đó".
- */
 object WakeWordMatcher {
 
     const val DEFAULT_WAKE_WORD = "Orca"
@@ -37,12 +30,10 @@ object WakeWordMatcher {
         "o cờ", "óc cờ"
     )
 
-    // Safe normalized fallback phrases (ASCII-ish STT outputs without Vietnamese diacritic collisions)
     private val ORCA_NORM_FALLBACK = listOf(
         "orca", "orka", "oka", "oca", "oscar", "osca", "o ka", "or ca", "ooc ca", "oac ca"
     )
 
-    // Single-word and 2-word optional greetings allowed before the wake word
     private val LEADING_GREETINGS_1 = setOf(
         "hey", "hi", "alo", "alô", "nay", "này", "oi", "ơi", "ê", "e", "cho",
         "gọi", "goi", "mở", "mo", "bật", "bat", "em", "nào", "nao", "cô", "anh", "bạn", "ban"
@@ -116,7 +107,6 @@ object WakeWordMatcher {
         val words = haystack.split(' ').filter { it.isNotEmpty() }
         if (words.isEmpty()) return null
 
-        // Skip up to 2 optional greeting tokens ("hey", "này", "ơi", "a lô")
         var startOffset = 0
         var guard = 0
         while (startOffset < words.size && guard < 2) {

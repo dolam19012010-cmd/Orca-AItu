@@ -8,10 +8,6 @@ data class SessionSummaryIntent(
     val explicitlyNamedSession: Boolean = false
 )
 
-/**
- * Pure intent detector for direct user prompts requesting a session/shift summary
- * or targeting an explicitly named session.
- */
 object SessionSummaryIntentDetector {
 
     private val NON_ALNUM_REGEX = Regex("""[^\p{L}\p{N}\s]""")

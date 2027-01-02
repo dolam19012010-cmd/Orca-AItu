@@ -148,14 +148,12 @@ class SummaryWorker(
                 return Result.success()
             }
 
-            // 1. Purge notifications older than 24h and fetch messages within 24h (cap at 300 so quiet VIP sessions aren't starved)
             val cutoff24h = System.currentTimeMillis() - (24 * 60 * 60 * 1000L)
             database.notificationDao().deleteOldNotifications(cutoff24h)
             val notificationsIn24h = database.notificationDao().getNotificationsWithin24Hours(limit = 300)
 
             Log.i(TAG, "Tìm thấy ${notificationsIn24h.size} tin nhắn trong 24h qua. Tiến hành tóm tắt tuần tự tất cả phiên định kỳ (bất kể có tin mới hay không)...")
 
-            // 2. Load all sessions and order strictly for batch execution (Main session first, then by creation date)
             val allSessions = preferences.loadSessions()
             val orderedSessions = com.csorca.orcaaitu.domain.ai.SequentialAiQueue.orderSessionsForBatch(allSessions)
             val mainScheduledHours = preferences.getScheduledHours()

@@ -30,11 +30,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.Calendar
 
-/**
- * Singleton Audio Player for Loud System Alarm Ringtones.
- * Uses STREAM_ALARM / USAGE_ALARM to ensure loud playback even when device is on silent/vibrate,
- * and automatically cuts off after 45 seconds if unattended to conserve battery.
- */
 object AlarmRingtonePlayer {
     private const val TAG = "AlarmRingtonePlayer"
     private var ringtone: Ringtone? = null
@@ -72,7 +67,7 @@ object AlarmRingtonePlayer {
             stopRunnable = Runnable {
                 stop()
             }
-            mainHandler.postDelayed(stopRunnable!!, 45000L) // 45 seconds max ring
+            mainHandler.postDelayed(stopRunnable!!, 45000L)
             Log.d(TAG, "Đang phát chuông báo thức hệ thống...")
         } catch (e: Exception) {
             Log.e(TAG, "Lỗi khi phát chuông báo thức: ${e.message}")
@@ -111,7 +106,6 @@ class SmartAlarmReceiver : BroadcastReceiver() {
 
         Log.i(TAG, "SmartAlarmReceiver nhận action: $action, alarmId: $alarmId, title: $taskTitle")
 
-        // 1. Action: User tapped "TẮT CHUÔNG" on notification
         if (action == ACTION_DISMISS_ALARM_RING) {
             AlarmRingtonePlayer.stop()
             val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
@@ -124,7 +118,6 @@ class SmartAlarmReceiver : BroadcastReceiver() {
             return
         }
 
-        // 2. Action: User tapped "BÁO LẠI 5 PHÚT" on notification
         if (action == ACTION_SNOOZE_ALARM) {
             AlarmRingtonePlayer.stop()
             val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
@@ -138,14 +131,12 @@ class SmartAlarmReceiver : BroadcastReceiver() {
             return
         }
 
-        // 3. Staging Event for long-term (> 24h) alarms
         if (action == ACTION_STAGE_CLOCK_ALARM && alarmId.isNotBlank()) {
             val pendingResult = goAsync()
             CoroutineScope(Dispatchers.IO).launch {
                 try {
                     val dao = AppDatabase.getDatabase(context).smartAlarmDao()
                     val alarm = dao.getAlarmById(alarmId)
-                    // Strict verification: only stage if STILL ACTIVE!
                     if (alarm != null && alarm.status == SmartAlarmStatus.ACTIVE && !alarm.isClockAppStaged) {
                         val cal = Calendar.getInstance().apply { timeInMillis = alarm.targetTimeMillis }
                         val mode = AlarmCascadeMode.fromCode(alarm.cascadeMode)
@@ -159,7 +150,6 @@ class SmartAlarmReceiver : BroadcastReceiver() {
             return
         }
 
-        // 4. Exact Alarm Trigger Event (ACTION_FIRE_ALARM or default)
         val label = intent.getStringExtra(EXTRA_ALARM_LABEL).orEmpty()
         val isPrimary = intent.getBooleanExtra(EXTRA_IS_PRIMARY, true)
 
@@ -176,11 +166,9 @@ class SmartAlarmReceiver : BroadcastReceiver() {
                     SystemAlarmHelper.normalizeTitle(it.taskTitle) == SystemAlarmHelper.normalizeTitle(taskTitle)
                 }
 
-                // =========================================================================
                 // CRITICAL GATEKEEPER BARRIER:
                 // If the user cancelled, disarmed (PROPOSED), or completed this task:
                 // IMMEDIATELY ABORT! ZERO NOISE! ZERO NOTIFICATION! ZERO VIBRATION!
-                // =========================================================================
                 if (matchingActive == null || matchingActive.status != SmartAlarmStatus.ACTIVE) {
                     Log.w(TAG, "⛔ [CHẶN BÁO THỨC MA] Báo thức đã bị người dùng tắt hoặc hủy trong DB! Từ chối phát chuông: alarmId=$alarmId, title=$taskTitle")
                     return@launch
@@ -191,22 +179,18 @@ class SmartAlarmReceiver : BroadcastReceiver() {
                 withContext(Dispatchers.Main) {
                     val notificationId = (taskTitle.hashCode() and 0x7FFFFFFF) + if (isPrimary) 1 else 0
 
-                    // 1. Play loud System Alarm Ringtone with notificationId tracking
                     AlarmRingtonePlayer.play(context, notificationId)
 
-                    // 2. Light up screen via WakeLock
                     val powerManager = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
                     @Suppress("DEPRECATION")
                     val wakeLockFlags = PowerManager.PARTIAL_WAKE_LOCK or PowerManager.ACQUIRE_CAUSES_WAKEUP
                     val wakeLock = powerManager?.newWakeLock(wakeLockFlags, "aitu:SmartAlarmWakeLock")
                     try {
-                        wakeLock?.acquire(45000L) // 45 seconds
+                        wakeLock?.acquire(45000L)
                     } catch (_: Exception) {}
 
-                    // 3. Show Heads-Up Alarm Notification (Bấm vào hoặc vuốt là tắt chuông ngay)
                     showAlarmNotification(context, matchingActive.alarmId, taskTitle, label, isPrimary, notificationId)
 
-                    // 4. Wake Floating Bubble to State 1 with clean Red Dot!
                     try {
                         UserPreferences.getInstance(context).setHasUnreadSummary(true)
                         FloatingBubbleService.wakeToState1(context)
@@ -259,7 +243,6 @@ class SmartAlarmReceiver : BroadcastReceiver() {
             }
         }
 
-        // 1. Action: Tap body to open AItu (which also silences ringtone in onResume)
         val openAppIntent = Intent(context, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
             putExtra("navigate_to", "history")
@@ -271,7 +254,6 @@ class SmartAlarmReceiver : BroadcastReceiver() {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
-        // 2. Action: "TẮT CHUÔNG" button & Swipe Dismiss
         val dismissIntent = Intent(context, SmartAlarmReceiver::class.java).apply {
             action = ACTION_DISMISS_ALARM_RING
             putExtra(EXTRA_NOTIFICATION_ID, notificationId)
@@ -285,7 +267,6 @@ class SmartAlarmReceiver : BroadcastReceiver() {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
-        // 3. Action: "BÁO LẠI 5P" button
         val snoozeIntent = Intent(context, SmartAlarmReceiver::class.java).apply {
             action = ACTION_SNOOZE_ALARM
             putExtra(EXTRA_NOTIFICATION_ID, notificationId)
@@ -324,9 +305,9 @@ class SmartAlarmReceiver : BroadcastReceiver() {
             .setCategory(NotificationCompat.CATEGORY_ALARM)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setAutoCancel(true)
-            .setOngoing(false) // Không khóa thông báo để người dùng có thể gạt tắt tiếng
+            .setOngoing(false)
             .setContentIntent(contentPendingIntent)
-            .setDeleteIntent(dismissPendingIntent) // Gạt thông báo cũng tắt chuông ngay lập tức!
+            .setDeleteIntent(dismissPendingIntent)
             .addAction(R.drawable.ic_notification, if (isEn) "✓ DISMISS" else "✓ TẮT CHUÔNG", dismissPendingIntent)
             .addAction(0, if (isEn) "⏰ SNOOZE 5M" else "⏰ BÁO LẠI 5P", snoozePendingIntent)
             .build()

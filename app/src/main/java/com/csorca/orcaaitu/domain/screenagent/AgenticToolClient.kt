@@ -30,13 +30,6 @@ data class AgenticEndpointConfig(
     val proxyClientId: String = ""
 )
 
-/**
- * Unified native tool-calling client supporting both:
- *  - BYOK Google Gemini (`gemini-3.5-flash-lite`, `thinkingLevel: "LOW"`, `x-goog-api-key` header)
- *  - Cloud Proxy (`deepseek-v4.1-flash-1214` via `orca-api-proxy` with bidirectional tool translation)
- *
- * Preserves `rawModelParts` verbatim (including `thoughtSignature`) for Gemini multi-turn safety.
- */
 class OkHttpAgenticToolClient(
     private val config: AgenticEndpointConfig,
     private val httpClient: OkHttpClient = defaultHttpClient
@@ -247,11 +240,6 @@ class OkHttpAgenticToolClient(
             })
         }
 
-        /**
-         * Parses SSE lines (including multi-line `data:` events) OR single JSON body fallback
-         * into an [AgentTurnResult], guarding against `JsonNull` and preserving `rawModelParts`
-         * verbatim (including `thoughtSignature`).
-         */
         internal fun parseSseLines(lines: List<String>, modelLabel: String): AgentTurnResult {
             val textBuf = StringBuilder()
             val thoughtBuf = StringBuilder()
@@ -287,7 +275,6 @@ class OkHttpAgenticToolClient(
                     } else if (piece.isNotEmpty()) {
                         if (currentEvent.isNotEmpty()) currentEvent.append('\n')
                         currentEvent.append(piece)
-                        // Flush immediately if this chunk is already a complete JSON object (handles streams without blank line separators)
                         val candidate = currentEvent.toString().trim()
                         if (candidate.startsWith("{") && candidate.endsWith("}")) {
                             val isValidCompleteJson = try {
@@ -304,7 +291,6 @@ class OkHttpAgenticToolClient(
             }
             flushEvent()
 
-            // Fallback: single non-SSE JSON body returned with HTTP 200
             if (!sawSseDataPrefix) {
                 val whole = lines.joinToString("\n").trim()
                 if (whole.startsWith("{")) {

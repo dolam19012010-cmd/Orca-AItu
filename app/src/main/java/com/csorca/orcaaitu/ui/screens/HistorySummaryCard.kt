@@ -306,7 +306,6 @@ fun TwoPartSummaryCard(
         )
     ) {
         Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            // Card Header: 1 clean line for time + inline session/msg/task metadata below (no top-right buttons)
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically
@@ -403,7 +402,6 @@ fun TwoPartSummaryCard(
                 }
             }
 
-            // ================= PHẦN 1: NỘI DUNG TÓM TẮT (Nhấn giữ để nghe · Đúp để chép) =================
             Card(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -500,7 +498,6 @@ fun TwoPartSummaryCard(
                 }
             }
 
-                // ================= PHẦN 2: BẢNG NHIỆM VỤ =================
                 val dissolvingSnapshot = dissolvingTasks.toMap()
                 val (sortedToDo, sortedPlanned, allTasksDone, cancelledTasks) = remember(
                     resolvedTaskInfoMap,

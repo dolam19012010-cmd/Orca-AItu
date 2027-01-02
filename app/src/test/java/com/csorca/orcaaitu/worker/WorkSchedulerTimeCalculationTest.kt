@@ -8,9 +8,6 @@ import org.junit.Test
 import java.util.Calendar
 import java.util.TimeZone
 
-/**
- * Unit tests verifying wall-clock anchoring and cumulative drift recovery in [WorkScheduler].
- */
 class WorkSchedulerTimeCalculationTest {
 
     @Test
@@ -21,7 +18,6 @@ class WorkSchedulerTimeCalculationTest {
         }
         val nowMillis = calendar.timeInMillis
 
-        // Target: 12:00 PM same day -> exactly 3 hours delay
         val delay = WorkScheduler.calculateInitialDelay(12, 0, nowMillis)
         val expectedDelay = 3 * 3600 * 1000L
 
@@ -45,7 +41,6 @@ class WorkSchedulerTimeCalculationTest {
         }
         val nowMillis = calendar.timeInMillis
 
-        // At exactly 12:00:00.000, next occurrence is tomorrow at 12:00:00.000 (24h)
         val delay = WorkScheduler.calculateInitialDelay(12, 0, nowMillis)
         val expectedDelay = 24 * 3600 * 1000L
 
@@ -66,7 +61,6 @@ class WorkSchedulerTimeCalculationTest {
         }
         val nowMillis = calendar.timeInMillis
 
-        // 14:30 to next day 12:00 -> 9.5 hours to midnight + 12 hours = 21.5 hours
         val delay = WorkScheduler.calculateInitialDelay(12, 0, nowMillis)
         val expectedDelay = (21 * 3600 + 30 * 60) * 1000L
 
@@ -80,7 +74,6 @@ class WorkSchedulerTimeCalculationTest {
 
     @Test
     fun driftRecovery_whenDelayedByDozeMode_anchorsExactlyToNominalTargetNextDay() {
-        // Nominal shift was 12:00, but Doze Mode delayed execution until 12:47:35.890
         val actualExecutionCal = Calendar.getInstance().apply {
             set(2026, Calendar.JUNE, 15, 12, 47, 35)
             set(Calendar.MILLISECOND, 890)
@@ -97,7 +90,6 @@ class WorkSchedulerTimeCalculationTest {
         assertEquals("Target second must be 00", 0, targetCal.get(Calendar.SECOND))
         assertEquals("Target millisecond must be 000", 0, targetCal.get(Calendar.MILLISECOND))
 
-        // Cumulative drift error must be exactly 0
         val nominalNextDayCal = Calendar.getInstance().apply {
             set(2026, Calendar.JUNE, 16, 12, 0, 0)
             set(Calendar.MILLISECOND, 0)
@@ -107,14 +99,12 @@ class WorkSchedulerTimeCalculationTest {
 
     @Test
     fun calculateInitialDelay_acrossMonthAndYearBoundary_anchorsCorrectly() {
-        // New Year's Eve: 2026-12-31 at 23:30:00.000
         val calendar = Calendar.getInstance().apply {
             set(2026, Calendar.DECEMBER, 31, 23, 30, 0)
             set(Calendar.MILLISECOND, 0)
         }
         val nowMillis = calendar.timeInMillis
 
-        // Next 12:00 must be on 2027-01-01 at 12:00:00.000 (12 hours 30 mins)
         val delay = WorkScheduler.calculateInitialDelay(12, 0, nowMillis)
         val expectedDelay = (12 * 3600 + 30 * 60) * 1000L
 
@@ -146,7 +136,6 @@ class WorkSchedulerTimeCalculationTest {
             set(Calendar.MILLISECOND, 0)
         }
 
-        // Test varying completion times from 12:00:01 to 23:59:59 (e.g. heavy doze / delays)
         for (minuteOffset in listOf(1, 15, 47, 120, 300, 600)) {
             val executionTime = baseCal.timeInMillis + (minuteOffset * 60 * 1000L)
             val delay = WorkScheduler.calculateNextOccurrenceDelay(12, 0, executionTime)
@@ -183,7 +172,6 @@ class WorkSchedulerTimeCalculationTest {
         val hours = listOf("06:00", "invalid", "25:99", "11:40", "20:00", "23:40")
         assertEquals("20:00", WorkScheduler.findNextScheduledTimeLabel(hours, baseCal.timeInMillis))
 
-        // After last shift of the day (23:50), wraps cleanly to 06:00 tomorrow
         val lateCal = Calendar.getInstance().apply {
             set(2026, Calendar.DECEMBER, 1, 23, 50, 0)
             set(Calendar.MILLISECOND, 0)
@@ -195,14 +183,11 @@ class WorkSchedulerTimeCalculationTest {
     @Test
     fun consumeLeadingSnapshot_removesCompletedItemsWhilePreservingConcurrentAdditions() {
         val snapshot = listOf("Câu 1", "Câu 2")
-        // Exact match -> empty
         assertEquals(emptyList<String>(), WorkScheduler.consumeLeadingSnapshot(listOf("Câu 1", "Câu 2"), snapshot))
-        // Concurrent addition during execution -> new item stays preserved
         assertEquals(
             listOf("Câu mới thêm lúc đang chạy"),
             WorkScheduler.consumeLeadingSnapshot(listOf("Câu 1", "Câu 2", "Câu mới thêm lúc đang chạy"), snapshot)
         )
-        // Head evicted/removed + identical prompt appended at tail -> only leading suffix is dropped
         assertEquals(
             listOf("Câu 1"),
             WorkScheduler.consumeLeadingSnapshot(listOf("Câu 2", "Câu 1"), snapshot)
@@ -238,7 +223,6 @@ class WorkSchedulerTimeCalculationTest {
             WorkScheduler.getShiftAlarmRequestCode(11, 40) == WorkScheduler.getShiftAlarmRequestCode(11, 41)
         )
 
-        // Early alarm wakeup (50ms before 12:00:00) still advances next occurrence strictly to tomorrow
         val earlyWakeCal = Calendar.getInstance().apply {
             set(2026, Calendar.DECEMBER, 2, 11, 59, 59)
             set(Calendar.MILLISECOND, 950)
@@ -259,24 +243,21 @@ class WorkSchedulerTimeCalculationTest {
 
         record = WorkScheduler.addCompletedSlotToRecord(record, "2026-12-02", "11:40")
         record = WorkScheduler.addCompletedSlotToRecord(record, "2026-12-02", "06:00")
-        record = WorkScheduler.addCompletedSlotToRecord(record, "2026-12-02", "11:40") // idempotent duplicate
+        record = WorkScheduler.addCompletedSlotToRecord(record, "2026-12-02", "11:40")
         assertEquals("2026-12-02|06:00,11:40", record)
         assertEquals(true, WorkScheduler.isSlotCompletedInRecord(record, "2026-12-02", "11:40"))
         assertEquals(false, WorkScheduler.isSlotCompletedInRecord(record, "2026-12-02", "20:00"))
 
-        // Remove single slot preserves remaining same-day slot
         record = WorkScheduler.removeCompletedSlotFromRecord(record, "2026-12-02", "11:40")
         assertEquals(false, WorkScheduler.isSlotCompletedInRecord(record, "2026-12-02", "11:40"))
         assertEquals(true, WorkScheduler.isSlotCompletedInRecord(record, "2026-12-02", "06:00"))
 
-        // Cross-midnight: today's 2026-12-03 completes, then yesterday's 2026-12-02 retry completes later -> BOTH retained!
         record = WorkScheduler.addCompletedSlotToRecord(record, "2026-12-03", "00:05")
         record = WorkScheduler.addCompletedSlotToRecord(record, "2026-12-02", "23:55")
         assertEquals(true, WorkScheduler.isSlotCompletedInRecord(record, "2026-12-03", "00:05"))
         assertEquals(true, WorkScheduler.isSlotCompletedInRecord(record, "2026-12-02", "23:55"))
         assertEquals(true, WorkScheduler.isSlotCompletedInRecord(record, "2026-12-02", "06:00"))
 
-        // Adding days 4 and 5 caps history at 3 newest dates
         record = WorkScheduler.addCompletedSlotToRecord(record, "2026-12-04", "06:00")
         record = WorkScheduler.addCompletedSlotToRecord(record, "2026-12-05", "06:00")
         assertEquals(false, WorkScheduler.isSlotCompletedInRecord(record, "2026-12-02", "23:55"))
@@ -304,18 +285,15 @@ class WorkSchedulerTimeCalculationTest {
             scheduledHours = listOf("09:00", "12:00")
         )
 
-        // Strict shift-hour isolation
         assertTrue(WorkScheduler.shouldSessionRunForShift(mainSession, "12:00", listOf("12:00", "18:00")))
         assertFalse(WorkScheduler.shouldSessionRunForShift(projectSession, "12:00", listOf("12:00", "18:00")))
 
         assertTrue(WorkScheduler.shouldSessionRunForShift(projectSession, "09:00", listOf("12:00", "18:00")))
         assertFalse(WorkScheduler.shouldSessionRunForShift(mainSession, "09:00", listOf("12:00", "18:00")))
 
-        // Disabled secondary session never runs on scheduled shifts or manual batch
         assertFalse(WorkScheduler.shouldSessionRunForShift(pausedSession, "09:00", listOf("12:00")))
         assertFalse(WorkScheduler.shouldSessionRunForShift(pausedSession, null, listOf("12:00")))
 
-        // Manual / burst run (nominalTime = null) includes enabled scheduled & main sessions
         assertTrue(WorkScheduler.shouldSessionRunForShift(mainSession, null, listOf("12:00")))
         assertTrue(WorkScheduler.shouldSessionRunForShift(projectSession, null, listOf("12:00")))
     }

@@ -27,15 +27,6 @@ import java.util.ArrayDeque
 import java.util.Locale
 import kotlin.coroutines.resume
 
-/**
- * AccessibilityService powering Orca Skydive real-time screen reading and interaction.
- *
- * Strict invariants:
- * - Excludes OrcaAuto's own overlay windows (ORCA_SKYDIVE_OVERLAY / ORCA_BUBBLE_OVERLAY).
- * - Recycles every temporary AccessibilityNodeInfo on API < 34 (zero binder leaks).
- * - Never exposes raw password characters (`isPassword == true` redacts text & contentDescription).
- * - Performs live TOCTOU safety checks right before clickNode / typeText / tap gesture fallback.
- */
 class AituScreenAccessibilityService : AccessibilityService(), ScreenController {
 
     private val snapshotLock = Any()
@@ -63,7 +54,6 @@ class AituScreenAccessibilityService : AccessibilityService(), ScreenController 
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
-        // Pull-based capture keeps idle scrolling overhead near zero.
     }
 
     override fun onInterrupt() {
@@ -378,7 +368,6 @@ class AituScreenAccessibilityService : AccessibilityService(), ScreenController 
             safeRecycle(root)
         }
 
-        // Only allow coordinate tap fallback when target was verified on the SAME live safe app
         if (allowGestureFallback && locator.bounds.width() > 0 && locator.bounds.height() > 0) {
             val tapped = dispatchTapGesture(
                 locator.bounds.exactCenterX(),
@@ -478,7 +467,6 @@ class AituScreenAccessibilityService : AccessibilityService(), ScreenController 
             SetTextResult.FAILED, SetTextResult.NEEDS_FOCUS_RETRY -> Unit
         }
 
-        // Only tap-to-focus when a verified live safe enabled node rejected ACTION_SET_TEXT
         if (firstRes == SetTextResult.NEEDS_FOCUS_RETRY && locator.bounds.width() > 0 && locator.bounds.height() > 0) {
             dispatchTapGesture(locator.bounds.exactCenterX(), locator.bounds.exactCenterY())
             delay(180L)
@@ -617,19 +605,16 @@ class AituScreenAccessibilityService : AccessibilityService(), ScreenController 
         if (query.isEmpty()) return null
         val pm = packageManager
 
-        // 1) Known Vietnamese/English aliases
         for (pkg in resolveKnownAppPackages(query)) {
             if (pm.getLaunchIntentForPackage(pkg) != null) {
                 return ResolvedAppTarget(pkg, query)
             }
         }
 
-        // 2) Exact package name
         if (pm.getLaunchIntentForPackage(query) != null) {
             return ResolvedAppTarget(query, query)
         }
 
-        // 3) Launcher activity lookup (cache label once per entry to avoid duplicate Binder calls)
         val normQuery = WakeWordMatcher.stripDiacritics(query)
         val mainIntent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
         val resolveInfos = try {
@@ -648,7 +633,6 @@ class AituScreenAccessibilityService : AccessibilityService(), ScreenController 
             Triple(ri.activityInfo.packageName, label, WakeWordMatcher.stripDiacritics(label))
         }
 
-        // Exact label or package match
         candidates.firstOrNull { (pkg, _, labelNorm) ->
             labelNorm == normQuery || pkg.equals(query, ignoreCase = true)
         }?.let { return ResolvedAppTarget(it.first, it.second) }
@@ -721,7 +705,6 @@ class AituScreenAccessibilityService : AccessibilityService(), ScreenController 
             emptyList()
         }
 
-        // Prefer active non-overlay application/system-dialog window ordered by layer
         val candidates = allWindows
             .filter {
                 it.type == AccessibilityWindowInfo.TYPE_APPLICATION ||
@@ -737,7 +720,6 @@ class AituScreenAccessibilityService : AccessibilityService(), ScreenController 
                 continue
             }
             val pkg = winRoot.packageName?.toString().orEmpty()
-            // Skip Android system UI status/nav bar windows unless no other window exists
             if (win.type == AccessibilityWindowInfo.TYPE_SYSTEM && pkg == "com.android.systemui" && !win.isActive) {
                 safeRecycle(winRoot)
                 continue

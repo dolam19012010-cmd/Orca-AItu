@@ -27,10 +27,8 @@ class FluidDockDragFilterTest {
         assertTrue(resolveFluidDockDragEngaged(rawDragging = true, wasEngaged = false, pagerPosition = 0.25f, anchorTab = 0))
         assertTrue(resolveFluidDockDragEngaged(rawDragging = true, wasEngaged = false, pagerPosition = 1.88f, anchorTab = 2))
 
-        // Hysteresis keeps drag active even if user rocks back near anchor while holding finger down
         assertTrue(resolveFluidDockDragEngaged(rawDragging = true, wasEngaged = true, pagerPosition = 0.02f, anchorTab = 0))
 
-        // Releases immediately when drag stops
         assertFalse(resolveFluidDockDragEngaged(rawDragging = false, wasEngaged = true, pagerPosition = 0.45f, anchorTab = 0))
     }
 

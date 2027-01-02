@@ -1,8 +1,5 @@
 package com.csorca.orcaaitu.domain.screenagent
 
-/**
- * Single conversational turn inside an active Skydive session.
- */
 data class SkydiveTurnRecord(
     val userCommand: String,
     val actionsTaken: List<String>,
@@ -11,13 +8,6 @@ data class SkydiveTurnRecord(
     val endApp: String = ""
 )
 
-/**
- * Thread-safe bounded short-term memory for a live hands-free Skydive session.
- *
- * Keeps the last [maxTurns] turns within [ttlMs] so follow-up voice commands like
- * "Không, nhắn cho Bố cơ" or "Gửi tin đó đi" preserve full conversational continuity,
- * and clears cleanly as soon as the user exits Skydive mode.
- */
 class SkydiveSessionMemory(
     private val maxTurns: Int = DEFAULT_MAX_TURNS,
     private val ttlMs: Long = DEFAULT_TTL_MS,

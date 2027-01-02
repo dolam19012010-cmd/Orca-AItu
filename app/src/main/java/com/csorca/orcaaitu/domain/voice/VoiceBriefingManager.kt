@@ -49,7 +49,7 @@ class VoiceBriefingManager private constructor(context: Context) : TextToSpeech.
             } else {
                 Log.i(TAG, "TextToSpeech tiếng Việt khởi tạo thành công.")
             }
-            tts?.setSpeechRate(1.05f) // Tốc độ tự nhiên, hơi nhanh nhẹ để nghe sảng khoái
+            tts?.setSpeechRate(1.05f)
             tts?.setPitch(1.0f)
 
             tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
@@ -152,10 +152,6 @@ class VoiceBriefingManager private constructor(context: Context) : TextToSpeech.
         startSpeaking(summaryId, script)
     }
 
-    /**
-     * Speaks a concise one-shot response (used by Orca Skydive mode) without mutating
-     * summary-card playback identity.
-     */
     fun speakShortResponse(text: String, isEnglish: Boolean = false, onComplete: (() -> Unit)? = null) {
         if (tts == null) {
             onComplete?.invoke()
@@ -298,13 +294,11 @@ class VoiceBriefingManager private constructor(context: Context) : TextToSpeech.
             val sb = StringBuilder()
 
             if (isEnglish) {
-                // 1. Advice
                 if (parsed.conciseAdvice.isNotBlank()) {
                     val cleanAdvice = cleanMarkdown(parsed.conciseAdvice)
                     sb.append("Executive advice for you: ").append(cleanAdvice).append(". ")
                 }
 
-                // 2. Tasks (To-Do & Planned)
                 val activeTasks = parsed.tasksToDo + parsed.tasksPlanned
                 if (activeTasks.isNotEmpty()) {
                     sb.append("Actionable tasks to complete. ")
@@ -317,7 +311,6 @@ class VoiceBriefingManager private constructor(context: Context) : TextToSpeech.
                     }
                 }
 
-                // 3. Notes
                 if (parsed.criticalQuestions.isNotEmpty()) {
                     sb.append("Key notes: ")
                     parsed.criticalQuestions.forEach { q ->
@@ -325,13 +318,11 @@ class VoiceBriefingManager private constructor(context: Context) : TextToSpeech.
                     }
                 }
             } else {
-                // 1. Đọc Phần Lời khuyên & Lưu ý
                 if (parsed.conciseAdvice.isNotBlank()) {
                     val cleanAdvice = cleanMarkdown(parsed.conciseAdvice)
                     sb.append("Lời khuyên dành cho bạn: ").append(cleanAdvice).append(". ")
                 }
 
-                // 2. Đọc Phần Nhiệm vụ cần thực hiện (To-Do & Planned)
                 val activeTasks = parsed.tasksToDo + parsed.tasksPlanned
                 if (activeTasks.isNotEmpty()) {
                     sb.append("Các nhiệm vụ cần thực hiện. ")
@@ -344,7 +335,6 @@ class VoiceBriefingManager private constructor(context: Context) : TextToSpeech.
                     }
                 }
 
-                // 3. Đọc Phần Lưu ý / Phản biện nếu có
                 if (parsed.criticalQuestions.isNotEmpty()) {
                     sb.append("Lưu ý quan trọng: ")
                     parsed.criticalQuestions.forEach { q ->

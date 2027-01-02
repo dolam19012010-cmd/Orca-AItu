@@ -5,20 +5,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/**
- * Comprehensive Unit Test Suite for [StreamingSseParser].
- *
- * Verifies:
- * 1. Google Gemini SSE line parsing with thoughts (parts[].thought == true) and content.
- * 2. OpenRouter / OpenAI compatible SSE line parsing with delta.reasoning, delta.reasoning_content, and delta.content.
- * 3. Stream termination [DONE], keep-alive comments, SSE metadata events.
- * 4. Error resilience on malformed, corrupted, or non-JSON lines.
- */
 class StreamingSseParserTest {
-
-    // =========================================================================
-    // 1. STREAM TERMINATION [DONE]
-    // =========================================================================
 
     @Test
     fun isDone_detectsStandardSseDoneAndRawDone() {
@@ -32,10 +19,6 @@ class StreamingSseParserTest {
         assertFalse(StreamingSseParser.isDone(""))
         assertFalse(StreamingSseParser.isDone(": keep-alive"))
     }
-
-    // =========================================================================
-    // 2. GOOGLE GEMINI SSE PARSING
-    // =========================================================================
 
     @Test
     fun parseGeminiLine_thoughtPart_parsedAsThoughtDelta() {
@@ -91,7 +74,6 @@ class StreamingSseParserTest {
 
     @Test
     fun parseGeminiLine_nullThoughtField_defaultsToContentDelta() {
-        // Standard Gemini models without thinking return parts with text only (no thought property)
         val line = """
             data: {"candidates":[{"content":{"parts":[{"text":"Đây là câu trả lời."}]}}]}
         """.trimIndent()
@@ -140,10 +122,6 @@ class StreamingSseParserTest {
         assertTrue(StreamingSseParser.parseGeminiLine("data: [DONE]").isEmpty())
     }
 
-    // =========================================================================
-    // 3. OPENROUTER / OPENAI-COMPATIBLE SSE PARSING
-    // =========================================================================
-
     @Test
     fun parseOpenAiCompatibleLine_standardContent_parsedAsContentDelta() {
         val line = """
@@ -158,7 +136,6 @@ class StreamingSseParserTest {
 
     @Test
     fun parseOpenAiCompatibleLine_reasoningField_parsedAsThoughtDelta() {
-        // OpenAI o1 / o3 style reasoning
         val line = """
             data: {"id":"chatcmpl-1","choices":[{"index":0,"delta":{"reasoning":"Analyzing user query..."}}]}
         """.trimIndent()
@@ -171,7 +148,6 @@ class StreamingSseParserTest {
 
     @Test
     fun parseOpenAiCompatibleLine_reasoningContentField_parsedAsThoughtDelta() {
-        // DeepSeek-R1 / OpenRouter reasoning_content style
         val line = """
             data: {"id":"chatcmpl-2","choices":[{"index":0,"delta":{"reasoning_content":"Người dùng đang hỏi về kho ghi chú."}}]}
         """.trimIndent()
@@ -203,10 +179,6 @@ class StreamingSseParserTest {
         assertTrue(StreamingSseParser.parseOpenAiCompatibleLine("data: [DONE]").isEmpty())
         assertTrue(StreamingSseParser.parseOpenAiCompatibleLine("[DONE]").isEmpty())
     }
-
-    // =========================================================================
-    // 4. MALFORMED LINES & ADVERSARIAL INPUTS (RESILIENCE)
-    // =========================================================================
 
     @Test
     fun malformedLines_gracefullyHandledWithoutCrashing() {

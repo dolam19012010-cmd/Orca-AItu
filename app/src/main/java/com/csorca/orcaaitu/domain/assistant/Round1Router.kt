@@ -14,20 +14,6 @@ import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONArray
 import org.json.JSONObject
 
-/**
- * Stage 2: Round1Router (Sub-ground lightweight model call).
- *
- * Runs completely hidden from the user interface.
- * Analyzes user prompt against lightweight catalog and 24h notification summary,
- * selecting relevant note IDs and sender filters.
- *
- * RESILIENCE INVARIANTS:
- * 1. Coroutine cancellation cleanly propagates (re-throws CancellationException).
- * 2. Robust JSON parsing: handles markdown code fences, embedded JSON, and loose text.
- * 3. Intelligent fallback: if AI fails, errors, or produces invalid output,
- *    heuristically matches keywords from user prompt against catalog titles.
- * 4. Bogus ID prevention: filters selected note IDs against actual catalog items.
- */
 open class Round1Router(
     private val aiClient: UniversalAiClient = UniversalAiClient(),
     private val aiCaller: (suspend (keyPool: List<ApiKeyConfig>, prompt: String) -> Result<Pair<String, ApiKeyConfig>>)? = null,
@@ -82,7 +68,6 @@ open class Round1Router(
     ): Round1Decision {
         val validCatalogIds = packagedContext.catalogItems.map { it.id }.toSet()
 
-        // If catalog is completely empty and no recent notifications, skip AI call
         if (packagedContext.catalogItems.isEmpty() &&
             packagedContext.notificationSummarySnippet.contains("Không có thông báo")
         ) {
@@ -149,41 +134,25 @@ open class Round1Router(
             ""
         }
 
-        // Parse response or fallback
         val decision = parseRouterResponse(rawResponse, userPrompt, packagedContext, validCatalogIds)
         Log.i(TAG, "Round 1 decision: neededNotes=${decision.neededNoteIds}, senders=${decision.senderFilter}, reasoning='${decision.reasoning}'")
         return decision
     }
 
-    /**
-     * Prioritizes fast, lightweight models at the head of the Round 1 list.
-     * Round 1 only selects catalog note IDs and message spam filters;
-     * fast execution avoids blocking UI transitions.
-     */
     internal fun sortKeyPoolForRound1(keyPool: List<ApiKeyConfig>): List<ApiKeyConfig> {
         return keyPool.sortedWith(
             compareBy<ApiKeyConfig> { config ->
                 val model = config.modelName.lowercase()
                 when {
-                    // Priority 0: Ultra-lightweight Gemini Flash-Lite
                     model.contains("flash-lite") -> 0
-                    // Priority 1: 8B Instant models or Groq 8B
                     model.contains("8b-instant") || (config.provider == AiProviderType.GROQ && (model.contains("8b") || model.contains("instant"))) -> 1
-                    // Priority 2: Mistral Small
                     model.contains("mistral-small") -> 2
-                    // Priority 3: Other 1B - 8B parameter models
                     model.contains("8b") || model.contains("7b") || model.contains("3b") || model.contains("1b") -> 3
-                    // Priority 4: Gemini Flash models (not Pro)
                     model.contains("flash") && !model.contains("pro") -> 4
-                    // Priority 5: Groq LPU models
                     config.provider == AiProviderType.GROQ -> 5
-                    // Priority 6: Other small/mini/haiku models
                     model.contains("small") || model.contains("mini") || model.contains("haiku") -> 6
-                    // Priority 20: Heavy Reasoning models (DeepSeek R1, OpenAI o1/o3) - placed at the tail
                     model.contains("r1") || model.contains("reasoner") || model.contains("o1") || model.contains("o3") -> 20
-                    // Priority 21: Pro / Ultra heavy models
                     model.contains("pro") || model.contains("ultra") || model.contains("nemotron") -> 21
-                    // Priority 10: Default standard models
                     else -> 10
                 }
             }
@@ -255,8 +224,6 @@ open class Round1Router(
 
             val reasoning = jsonObject.optString("reasoning", "").trim()
 
-            // If JSON was parsed but no note IDs found, do a quick heuristic check
-            // to ensure we didn't miss an obvious title mention
             val combinedIds = if (neededIds.isEmpty()) {
                 heuristicMatchNoteIds(userPrompt, packagedContext, validCatalogIds)
             } else {
@@ -279,7 +246,6 @@ open class Round1Router(
     private fun extractDeleteSpamIds(rawResponse: String, jsonObject: JSONObject?): List<Int> {
         val deleteSpamIds = mutableListOf<Int>()
 
-        // 1. JSON array parsing
         if (jsonObject != null) {
             val spamArray = jsonObject.optJSONArray("deleteSpamTicketIds")
                 ?: jsonObject.optJSONArray("delete_spam")
@@ -293,7 +259,6 @@ open class Round1Router(
             }
         }
 
-        // 2. Fallback: Tag-based [DELETE_MSG: 1, 2] or [DELETE_MSG: 1 | 2]
         if (deleteSpamIds.isEmpty()) {
             for (match in DELETE_MSG_TAG_REGEX.findAll(rawResponse)) {
                 val rawIds = match.groupValues[1]
@@ -303,7 +268,6 @@ open class Round1Router(
             }
         }
 
-        // 3. Fallback: Function-calling style delete_spam(ids=[1, 2]) or delete_spam([1, 2])
         if (deleteSpamIds.isEmpty()) {
             for (match in DELETE_FUNC_REGEX.findAll(rawResponse)) {
                 val rawIds = match.groupValues[1]
@@ -317,7 +281,6 @@ open class Round1Router(
     }
 
     private fun extractJsonSubstring(text: String): String {
-        // Strip markdown code fences if present
         var clean = text.trim()
         if (clean.startsWith("```json")) {
             clean = clean.removePrefix("```json").trim()
@@ -328,7 +291,6 @@ open class Round1Router(
             clean = clean.removeSuffix("```").trim()
         }
 
-        // Find outer curly braces
         val start = clean.indexOf('{')
         val end = clean.lastIndexOf('}')
         if (start != -1 && end != -1 && end > start) {
@@ -345,7 +307,6 @@ open class Round1Router(
     ): Round1Decision {
         val extractedIds = mutableListOf<Long>()
 
-        // Scan regex for note ID patterns like "ID: 4", "note #4", "ghi chú 4"
         for (match in LOOSE_NOTE_ID_REGEX.findAll(rawResponse)) {
             val num = match.groupValues[1].toLongOrNull()
             if (num != null && validCatalogIds.contains(num)) {
@@ -401,12 +362,6 @@ open class Round1Router(
         )
     }
 
-    /**
-     * Local heuristic keyword matcher:
-     * Tokenizes user prompt and checks for semantic overlap with note titles in catalog.
-     * Supports bidirectional containment, unaccented matching, Vietnamese 2-letter words ("đá", "đi", "xe", "ca", "vé", "ví", "ăn"),
-     * and relaxed threshold (match >= 1 distinct key token or >= 40% title words).
-     */
     internal fun heuristicMatchNoteIds(
         userPrompt: String,
         packagedContext: PackagedContext,
@@ -437,7 +392,6 @@ open class Round1Router(
                 val paddedTitle = " $cleanTitle "
                 val paddedTitleNoAccent = " $cleanTitleNoAccent "
 
-                // 1. Bidirectional whole-phrase containment check (accented and unaccented)
                 if (paddedPrompt.contains(paddedTitle) || paddedTitle.contains(paddedPrompt) ||
                     paddedPromptNoAccent.contains(paddedTitleNoAccent) || paddedTitleNoAccent.contains(paddedPromptNoAccent)
                 ) {
@@ -445,7 +399,6 @@ open class Round1Router(
                     continue
                 }
 
-                // 2. Token-level matching: Keep words length >= 2, preserving Vietnamese 2-letter words
                 val titleWords = cleanTitle.split(MULTI_SPACE_REGEX)
                     .filter { it.length >= 2 && it !in commonStopWords }
                 val titleWordsNoAccent = cleanTitleNoAccent.split(MULTI_SPACE_REGEX)
@@ -467,7 +420,6 @@ open class Round1Router(
                 }
 
                 val matchRatio = matchCount.toDouble() / titleWords.size
-                // Threshold: match >= 40% of title words, or if title is short (1-2 words) match >= 1 key word
                 if (matchRatio >= 0.4 || (titleWords.size <= 2 && matchCount >= 1)) {
                     matched.add(item.id)
                 }

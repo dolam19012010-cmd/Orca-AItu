@@ -1,11 +1,5 @@
 package com.csorca.orcaaitu.service
 
-/**
- * Pure layout geometry calculator for positioning and resizing the expanded floating card
- * cleanly above the soft keyboard (IME) across Android API 26–35 and OEM overlay behaviors.
- *
- * Fully decoupled from Android View instances for deterministic JVM testing.
- */
 internal object FloatingBubbleImeLayoutHelper {
 
     const val EXPANDED_CARD_HEIGHT_RATIO = 0.80f

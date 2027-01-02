@@ -2,13 +2,6 @@ package com.csorca.orcaaitu.data.preferences
 
 import androidx.compose.runtime.Immutable
 
-/**
- * 3-Level Thinking Configuration for Round 2 Streaming AI.
- *
- * FAST: thinkingBudget = 0, includeThoughts = false, openRouterEffort = "low"
- * BALANCED: thinkingBudget = 1024, includeThoughts = true, openRouterEffort = "medium"
- * DEEP: thinkingBudget = 4096, includeThoughts = true, openRouterEffort = "high"
- */
 @Immutable
 enum class AssistantThinkingLevel(
     val id: String,

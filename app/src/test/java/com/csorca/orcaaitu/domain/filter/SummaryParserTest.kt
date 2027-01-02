@@ -36,13 +36,11 @@ class SummaryParserTest {
 
         val parsed = SummaryParser.parse(sampleAiOutput)
 
-        // Verify Section 1
         assertTrue(parsed.conciseAdvice.contains("Cần chốt ngay hợp đồng"))
         assertTrue(parsed.conciseAdvice.contains("5%"))
         assertTrue(parsed.conciseAdvice.contains("vận chuyển"))
         assertTrue(parsed.criticalQuestions.isEmpty())
 
-        // Verify Section 2 Tasks
         assertEquals(2, parsed.tasksToDo.size)
         assertEquals("Gửi báo giá cập nhật cho anh Nam", parsed.tasksToDo[0].title)
         assertEquals("15:30", parsed.tasksToDo[0].deadline)
@@ -76,7 +74,6 @@ class SummaryParserTest {
 
         val parsed = SummaryParser.parse(unformattedOutput)
 
-        // When headers are missing, advice should contain the text
         assertTrue(parsed.conciseAdvice.isNotBlank())
         assertTrue(parsed.conciseAdvice.contains("tiến độ dự án"))
     }
@@ -105,7 +102,6 @@ class SummaryParserTest {
         assertFalse(parsed.rawCleanText.contains("<answer>"))
         assertFalse(parsed.rawCleanText.contains("</answer>"))
         assertTrue(parsed.conciseAdvice.contains("nộp bài sớm"))
-        // Deduplicated
         assertEquals(1, parsed.tasksToDo.size)
         assertEquals("Nộp bài tập về nhà buổi 19", parsed.tasksToDo[0].title)
     }
@@ -136,7 +132,6 @@ class SummaryParserTest {
         assertEquals("Mua sữa cho mẹ", parsed.tasksToDo[0].title)
         assertEquals("21:00", parsed.tasksToDo[0].deadline)
         assertEquals("Mẹ", parsed.tasksToDo[0].source)
-        // Verify reasoning was extracted into reasoningNotes
         assertTrue(parsed.reasoningNotes?.contains("Neo thời gian") == true)
         assertTrue(parsed.reasoningNotes?.contains("Hiện tại là 20:30") == true)
     }
@@ -228,12 +223,10 @@ class SummaryParserTest {
 
         val parsed = SummaryParser.parse(englishAiOutput)
 
-        // Advice
         assertTrue(parsed.conciseAdvice.contains("Please review the pull request"))
         assertTrue(parsed.conciseAdvice.contains("Client approved the mockups"))
         assertTrue(parsed.criticalQuestions.isEmpty())
 
-        // To-Do
         assertEquals(2, parsed.tasksToDo.size)
         assertEquals("Review PR #42", parsed.tasksToDo[0].title)
         assertEquals("10:00", parsed.tasksToDo[0].deadline)
@@ -244,13 +237,11 @@ class SummaryParserTest {
         assertEquals("17:00", parsed.tasksToDo[1].deadline)
         assertEquals("Slack", parsed.tasksToDo[1].source)
 
-        // Done
         assertEquals(1, parsed.tasksDone.size)
         assertEquals("Merge sprint release branch", parsed.tasksDone[0].title)
         assertEquals("Jira", parsed.tasksDone[0].source)
         assertEquals(TaskStatus.DONE, parsed.tasksDone[0].status)
 
-        // Planned
         assertEquals(1, parsed.tasksPlanned.size)
         assertEquals("Sprint retro meeting", parsed.tasksPlanned[0].title)
         assertEquals("Friday", parsed.tasksPlanned[0].deadline)
@@ -287,7 +278,6 @@ class SummaryParserTest {
 
         assertEquals(3, parsed.tasksToDo.size)
 
-        // Item 1: Zalo
         val task1 = parsed.tasksToDo[0]
         assertEquals("Gửi báo cáo quý", task1.title)
         assertEquals("Sếp Hùng", task1.source)
@@ -296,13 +286,11 @@ class SummaryParserTest {
         assertFalse("Source không được chứa raw tag", task1.source.contains("[#z4k9m]"))
         assertFalse("Source không được rò rỉ #z4k9m", task1.source.contains("#z4k9m"))
 
-        // Item 2: Telegram
         val task2 = parsed.tasksToDo[1]
         assertEquals("Kiểm tra lỗi server", task2.title)
         assertEquals("Team DevOps", task2.source)
         assertEquals("t8a2c", task2.chatRefId)
 
-        // Item 3: Messenger
         val task3 = parsed.tasksToDo[2]
         assertEquals("Phản hồi khách hàng", task3.title)
         assertEquals("Lan Anh", task3.source)

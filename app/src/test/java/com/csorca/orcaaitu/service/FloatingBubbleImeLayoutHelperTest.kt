@@ -64,7 +64,6 @@ class FloatingBubbleImeLayoutHelperTest {
         assertEquals(FloatingBubbleImeLayoutHelper.VerticalPlacement.ABOVE_IME, spec.placement)
         assertEquals(132, spec.topMargin)
         assertEquals(924, spec.bottomMargin)
-        // Bottom edge = 2400 - 924 = 1476, strictly above keyboard top (1500)
         assertEquals(1344, spec.height)
         val cardTop = 2400 - spec.bottomMargin - spec.height
         assertTrue("Card top ($cardTop) must stay below status bar + margin (${spec.topMargin})", cardTop >= spec.topMargin)
@@ -81,8 +80,8 @@ class FloatingBubbleImeLayoutHelperTest {
             baseCardWidth = 1015,
             baseCardHeight = 1776,
             sysTopInset = 108,
-            sysNavBottomInset = 144, // 3-button nav bar
-            insetsImeBottom = 0, // Buggy OEM overlay omits Type.ime().bottom
+            sysNavBottomInset = 144,
+            insetsImeBottom = 0,
             insetsImeVisible = false,
             visibleFrameTopInRoot = 108,
             visibleFrameBottomInsetInRoot = oemKeyboardHeight,
@@ -130,7 +129,6 @@ class FloatingBubbleImeLayoutHelperTest {
 
     @Test
     fun calculateCardLayout_whenLegacyAdjustResizeAlreadyShrankRootWindow_clampsHeightAndPreservesTopSafe() {
-        // Legacy API 26-29: WMS moved window top below status bar (rootTopOnScreen = 96) and shrank rootHeight above IME
         val spec = FloatingBubbleImeLayoutHelper.calculateCardLayout(
             rootWidth = 1080,
             rootHeight = 1404,
@@ -166,7 +164,7 @@ class FloatingBubbleImeLayoutHelperTest {
             baseCardWidth = 1015,
             baseCardHeight = 1776,
             sysTopInset = 108,
-            sysNavBottomInset = imeHeight, // Legacy API 26-29 WindowInsetsCompat puts IME inside nav/systemBottom
+            sysNavBottomInset = imeHeight,
             insetsImeBottom = 0,
             insetsImeVisible = false,
             visibleFrameTopInRoot = 108,

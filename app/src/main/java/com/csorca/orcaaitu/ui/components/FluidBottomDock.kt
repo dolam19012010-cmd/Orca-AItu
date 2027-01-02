@@ -56,11 +56,6 @@ import kotlin.math.roundToInt
 
 internal const val FLUID_DOCK_DRAG_ENGAGE_THRESHOLD = 0.12f
 
-/**
- * Ignores tiny horizontal pager jitter during vertical scrolling in a list.
- * Once engaged past [FLUID_DOCK_DRAG_ENGAGE_THRESHOLD], hysteresis keeps the drag
- * active until [rawDragging] ends.
- */
 internal fun resolveFluidDockDragEngaged(
     rawDragging: Boolean,
     wasEngaged: Boolean,
@@ -151,10 +146,6 @@ private fun smoothstep(edge0: Float, edge1: Float, x: Float): Float {
     return t * t * (3f - 2f * t)
 }
 
-/**
- * Unrounded full-width bottom dock with interruptible Dual-Spring viscous suction indicator
- * filling flush 100% of the active 1/3 slot with zero corners or border outline.
- */
 @Composable
 fun FluidBottomDock(
     selectedTabIndex: Int,
@@ -348,7 +339,6 @@ fun FluidBottomDock(
                 )
             } else {
                 Canvas(modifier = Modifier.fillMaxSize()) {
-                // Read animTick to bind frame invalidations without recomposing parent composables
                 @Suppress("UNUSED_VARIABLE")
                 val tick = spring.animTick
 
@@ -376,7 +366,6 @@ fun FluidBottomDock(
                     val tailHW = (14f * density) + spanPx * 0.14f
                     val tailHH = max(9.5f * density, (15f * density) - velFactor * (4.5f * density))
 
-                    // 1. Lead droplet at head
                     blobPath.reset()
                     blobPath.addRoundRect(
                         RoundRect(
@@ -391,7 +380,6 @@ fun FluidBottomDock(
                     )
                     unionPath.op(unionPath, blobPath, PathOperation.Union)
 
-                    // 2. Concave hourglass suction bridge connecting tail -> head smoothly
                     if (spanPx > 3f) {
                         val minX = min(tailX, headX)
                         val maxX = max(tailX, headX)
@@ -415,7 +403,6 @@ fun FluidBottomDock(
                         )
                         unionPath.op(unionPath, auxPath, PathOperation.Union)
 
-                        // Concave hourglass bridge band
                         blobPath.reset()
                         blobPath.moveTo(minX, halfBarH - rLeft)
                         blobPath.quadraticBezierTo(midX, halfBarH - waistHalfH, maxX, halfBarH - rRight)
@@ -425,7 +412,6 @@ fun FluidBottomDock(
                         unionPath.op(unionPath, blobPath, PathOperation.Union)
                     }
 
-                    // 3. Merge active draining/blooming 1/3 slot reservoirs (draining slides cleanly toward tailX)
                     val targetFocus = if (touchState.isScrubbing) {
                         kotlin.math.round(touchState.touchTabPos).toInt().coerceIn(0, 2)
                     } else {

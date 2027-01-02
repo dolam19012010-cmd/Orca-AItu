@@ -11,22 +11,15 @@ import java.util.concurrent.ConcurrentHashMap
 
 object NotificationFilter {
 
-    // In-memory per-package debounce cache to avoid redundant cross-component calls
     private val _recentSendersCache = ConcurrentHashMap<String, String>()
 
-    // 2-tier regex to detect genuine technical OTP messages:
-    // Tier 1: Explicit technical OTP / verification keywords
     private val OTP_KEYWORD_REGEX = Regex(
         "(?i)\\b(m[aã]\\s*otp|smart\\s*otp|otp\\s*code|otp|m[aã]\\s*x[aá]c\\s*th[uự]c|m[aã]\\s*x[aá]c\\s*minh|verification\\s*code|security\\s*code|one[- ]time\\s*password)\\b"
     )
-    // Tier 2: Isolated numeric code (4 to 8 digits)
     private val OTP_CODE_REGEX = Regex("\\b\\d{4,8}\\b")
 
-    // Regex to detect system command syntax & prompt injection attempts
     private val COMMAND_INJECTION_PATTERNS = listOf(
-        // Assistant note command syntax: [SHOW_NOTE:...], [CREATE:...], [APPEND:...], [UPDATE:...], [DELETE:...], [DELETE_MSG:...], [TICKET:...]
         Regex("""(?i)\[(SHOW_NOTE|CREATE|APPEND|UPDATE|DELETE|DELETE_MSG|TICKET)\s*[:|]"""),
-        // Thought / reasoning / system prompt injection tags
         Regex("""(?i)<\/?(scratchpad|think|system|prompt_injection|instruction)>"""),
         Regex("""(?i)\[(SYSTEM|PROMPT_INJECTION)\]""")
     )
@@ -63,29 +56,20 @@ object NotificationFilter {
         }
     }
 
-    /**
-     * Checks if a given text contains system command syntax or prompt injection attempts.
-     */
     fun containsSystemCommandInjection(text: String): Boolean {
         if (text.isBlank()) return false
         return COMMAND_INJECTION_PATTERNS.any { it.containsMatchIn(text) }
     }
 
-    /**
-     * Determine if a StatusBarNotification should be recorded.
-     * Returns true if it is a genuine, actionable human text message.
-     */
     fun shouldRecord(sbn: StatusBarNotification, preferences: UserPreferences): Boolean {
         val packageName = sbn.packageName ?: return false
 
-        // Check if package is monitored and enabled by user
         if (!preferences.isAppMonitored(packageName)) {
             return false
         }
 
         val notification = sbn.notification ?: return false
 
-        // 1. Ignore Ongoing, foreground service, local-only, and bundled group summary notifications
         val flags = notification.flags
         if ((flags and Notification.FLAG_GROUP_SUMMARY) != 0 ||
             (flags and Notification.FLAG_ONGOING_EVENT) != 0 ||
@@ -95,29 +79,24 @@ object NotificationFilter {
             return false
         }
 
-        // 2. Extract conversationTitle, subText, title & text
         val extras = notification.extras ?: return false
         val conversationTitle = extras.getCharSequence(Notification.EXTRA_CONVERSATION_TITLE)?.toString()?.trim().orEmpty()
         val subText = extras.getCharSequence(Notification.EXTRA_SUB_TEXT)?.toString()?.trim().orEmpty()
         val title = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString()?.trim().orEmpty()
         val fullContent = extractNotificationContent(extras)
 
-        // Must have non-empty text content
         if (fullContent.isBlank()) {
             return false
         }
 
-        // 3. Filter out OTP codes and utility/media download status notices
         if (isOtpMessage(fullContent) || isOtpMessage(title) || isUtilityMediaNotification(title, fullContent)) {
             return false
         }
 
-        // 3.1. Defense mechanism: Drop incoming notification immediately if it contains command calling syntax or injection tags
         if (containsSystemCommandInjection(fullContent) || containsSystemCommandInjection(title)) {
             return false
         }
 
-        // 4. Personalized Chat Filter (Blacklist vs Whitelist with Asterisk Wildcard support)
         if (!isChatAllowed(packageName, conversationTitle, subText, title, preferences)) {
             return false
         }
@@ -125,10 +104,6 @@ object NotificationFilter {
         return true
     }
 
-    /**
-     * Checks if the specific chat or sender is permitted by the app's filter rules.
-     * Also saves recent senders/groups to preferences for quick setup in Settings UI.
-     */
     fun isChatAllowed(
         packageName: String,
         conversationTitle: String,
@@ -138,7 +113,6 @@ object NotificationFilter {
     ): Boolean {
         val rule = preferences.getAppFilterRule(packageName)
 
-        // Record sender/group to recent list if non-empty (prioritize conversationTitle -> subText -> title)
         val candidateName = conversationTitle.ifBlank { subText }.ifBlank { title }
         val normalizedCandidate = normalize(candidateName)
         if (normalizedCandidate.isNotBlank() && normalizedCandidate !in NON_SENDER_UI_LABELS) {
@@ -152,9 +126,6 @@ object NotificationFilter {
         return evaluateRule(rule, conversationTitle, subText, title)
     }
 
-    /**
-     * Backward-compatible overload for 2-title calls.
-     */
     fun isChatAllowed(
         packageName: String,
         conversationTitle: String,
@@ -164,11 +135,6 @@ object NotificationFilter {
         return isChatAllowed(packageName, conversationTitle, "", title, preferences)
     }
 
-    /**
-     * Pure evaluation logic for AppFilterRule supporting Asterisk (*) wildcards and exact matching.
-     * Guaranteed crash-proof against extreme inputs, regex characters, unicode NFC/NFD variations,
-     * and whitespace anomalies.
-     */
     fun evaluateRule(
         rule: AppFilterRule,
         conversationTitle: String,
@@ -179,8 +145,8 @@ object NotificationFilter {
 
         if (chatNames.isEmpty()) {
             return when (rule.mode) {
-                ChatFilterMode.NORMAL_WITH_BLOCK -> true  // No blocklist rules -> allow all
-                ChatFilterMode.STRICT_WHITELIST -> false  // Empty whitelist -> block all until configured
+                ChatFilterMode.NORMAL_WITH_BLOCK -> true
+                ChatFilterMode.STRICT_WHITELIST -> false
             }
         }
 
@@ -188,7 +154,6 @@ object NotificationFilter {
         val normalizedSub = normalize(subText)
         val normalizedTitle = normalize(title)
 
-        // Check if ANY of conversationTitle, subText, or title matches ANY configured rule
         val isMatched = chatNames.any { ruleName ->
             val normalizedRule = normalize(ruleName)
             if (normalizedRule.isBlank()) false
@@ -205,14 +170,6 @@ object NotificationFilter {
         }
     }
 
-    /**
-     * Matches text against pattern using Asterisk (*) wildcard rules:
-     * - Pattern with NO '*' (e.g. "chi"): EXACT MATCH (`text == pattern`).
-     * - Pattern wrapped in '*' (e.g. "*dự án orca*"): CONTAINS (`text.contains("dự án orca")`).
-     * - Pattern ending with '*' (e.g. "sếp*"): STARTS WITH (`text.startsWith("sếp")`).
-     * - Pattern starting with '*' (e.g. "*tuấn"): ENDS WITH (`text.endsWith("tuấn")`).
-     * - Arbitrary glob (e.g. "dự*orca"): Translates '*' to '.*' regex safely.
-     */
     fun matchesGlobPattern(text: String, pattern: String): Boolean {
         if (text == pattern) return true
         if (!pattern.contains('*')) {
@@ -220,7 +177,7 @@ object NotificationFilter {
         }
 
         val rawClean = pattern.replace("*", "").trim()
-        if (rawClean.isBlank()) return false // Pattern was just "*" or "***"
+        if (rawClean.isBlank()) return false
 
         return try {
             val compiled = synchronized(globRegexCacheLock) { globRegexCache[pattern] } ?: run {
@@ -236,9 +193,6 @@ object NotificationFilter {
         }
     }
 
-    /**
-     * Normalizes text to NFC form, collapses arbitrary whitespace, and converts to lowercase.
-     */
     fun normalize(text: String): String {
         if (text.isBlank()) return ""
         return Normalizer.normalize(text.trim(), Normalizer.Form.NFC)
@@ -246,11 +200,6 @@ object NotificationFilter {
             .replace(WHITESPACE_REGEX, " ")
     }
 
-    /**
-     * Extracts human-readable text content from notification extras, falling back to
-     * MessagingStyle (EXTRA_MESSAGES) and InboxStyle (EXTRA_TEXT_LINES) when standard
-     * EXTRA_TEXT/EXTRA_BIG_TEXT fields are omitted by Messenger/Telegram/Zalo.
-     */
     fun extractNotificationContent(extras: Bundle?): String {
         if (extras == null) return ""
         val bigText = extras.getCharSequence(Notification.EXTRA_BIG_TEXT)?.toString()?.trim().orEmpty()
@@ -281,10 +230,6 @@ object NotificationFilter {
         }
     }
 
-    /**
-     * Checks whether notification extras carry visible chat content (including media-only MessagingStyle items)
-     * suitable for shortcut restoration.
-     */
     fun hasNotificationContent(extras: Bundle?): Boolean {
         if (extras == null) return false
         if (extractNotificationContent(extras).isNotBlank()) return true

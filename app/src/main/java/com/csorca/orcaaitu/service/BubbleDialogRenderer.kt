@@ -30,13 +30,6 @@ import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 
-/**
- * Controller responsible for rendering floating confirmation dialogs,
- * modal task configuration dialogs, and extracted local note cards.
- *
- * Preserves zero View leaks across lifecycle changes and enforces commit invariants
- * (422ffcb: disarm hardware-only + PROPOSED status, f2912ee: rollover past alarms).
- */
 class BubbleDialogRenderer(
     private val context: Context,
     private val serviceScope: CoroutineScope,
@@ -44,9 +37,6 @@ class BubbleDialogRenderer(
     var taskBoardController: BubbleTaskBoardController? = null
 ) {
 
-    /**
-     * Renders local note cards extracted from the user's device into the target notes container.
-     */
     fun renderLocalNoteCardsInBubble(container: LinearLayout?, notes: List<SharedNoteEntity>) {
         if (container == null || notes.isEmpty()) return
         container.removeAllViews()
@@ -82,7 +72,6 @@ class BubbleDialogRenderer(
                 }
             }
 
-            // Note title row
             val titleRow = LinearLayout(context).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
@@ -124,7 +113,6 @@ class BubbleDialogRenderer(
 
             card.addView(titleRow)
 
-            // Content
             if (note.content.isNotBlank()) {
                 val contentTv = TextView(context).apply {
                     text = note.content
@@ -136,7 +124,6 @@ class BubbleDialogRenderer(
                 card.addView(contentTv)
             }
 
-            // Time footer
             val timeStr = try { dateFormat.format(Date(note.updatedAt)) } catch (_: Exception) { "" }
             if (timeStr.isNotBlank()) {
                 val timeTv = TextView(context).apply {
@@ -152,9 +139,6 @@ class BubbleDialogRenderer(
         }
     }
 
-    /**
-     * Displays a floating modal confirmation dialog (e.g. mic permission, task uncomplete, task restore).
-     */
     fun showFloatingConfirmationDialog(
         title: String,
         message: String,
@@ -275,17 +259,13 @@ class BubbleDialogRenderer(
             root.removeView(modalScrim)
             onCancel?.invoke()
         }
-        dialogBox.setOnClickListener { /* consume click */ }
+        dialogBox.setOnClickListener {   }
 
         BubblePixelStyleHelper.applyBubbleTypography(dialogBox, context, theme.isPixelNature)
         root.addView(modalScrim)
         modalScrim.bringToFront()
     }
 
-    /**
-     * Displays a floating modal task configuration dialog allowing task pinning, custom alarm timing,
-     * cascade alarm modes, and immediate alarm disarm.
-     */
     fun showFloatingTaskConfigDialog(
         task: TaskItem,
         alarmId: String = "",
@@ -351,7 +331,6 @@ class BubbleDialogRenderer(
             isClickable = true
         }
 
-        // Title Header
         val headerRow = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -385,7 +364,6 @@ class BubbleDialogRenderer(
         headerRow.addView(titleCol)
         dialogContainer.addView(headerRow)
 
-        // Scrollable Body with safe max height constraint
         val bodyScroll = object : ScrollView(context) {
             override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
                 val maxHeight = (context.resources.displayMetrics.heightPixels * 0.60f).toInt().coerceAtMost(dpToPx(480))
@@ -400,7 +378,6 @@ class BubbleDialogRenderer(
             orientation = LinearLayout.VERTICAL
         }
 
-        // Task Pinning Toggle Row
         val togglePinRow = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -466,7 +443,6 @@ class BubbleDialogRenderer(
         }
         bodyLayout.addView(togglePinRow)
 
-        // Section 2: Checkbox Báo Thức
         val toggleAlarmRow = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -510,14 +486,12 @@ class BubbleDialogRenderer(
         toggleAlarmRow.addView(labelCol)
         bodyLayout.addView(toggleAlarmRow)
 
-        // Alarm configuration controls container
         val alarmConfigContainer = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(0, dpToPx(8), 0, 0)
             visibility = if (isAlarmEnabled) View.VISIBLE else View.GONE
         }
 
-        // Time display
         val timeDisplayBox = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
@@ -558,7 +532,6 @@ class BubbleDialogRenderer(
             targetCal.set(Calendar.MILLISECOND, 0)
         }
 
-        // Delta buttons (-15, -5, +5, +15)
         val deltaRow = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
@@ -597,7 +570,6 @@ class BubbleDialogRenderer(
         }
         alarmConfigContainer.addView(deltaRow)
 
-        // Cascade mode selector
         val cascadeLabel = TextView(context).apply {
             text = "CHẾ ĐỘ CHUÔNG BÁO LIÊN TIẾP:"
             setTextColor(theme.emerald)
@@ -656,7 +628,6 @@ class BubbleDialogRenderer(
         }
         alarmConfigContainer.addView(cascadeRow)
 
-        // Smart Alarm customizable interval selection: Options (5m, 10m, 15m default, 30m)
         val intervalLabel = TextView(context).apply {
             text = "KHOẢNG CÁCH GIỮA CÁC LẦN CHUÔNG:"
             setTextColor(theme.accent)
@@ -716,7 +687,6 @@ class BubbleDialogRenderer(
         }
         alarmConfigContainer.addView(intervalRow)
 
-        // Cancel existing alarm button if active
         if (existingAlarm?.status == SmartAlarmStatus.ACTIVE) {
             val cancelAlarmBtn = TextView(context).apply {
                 text = "🗑 Hủy bỏ chuông báo này ngay lập tức"
@@ -781,7 +751,6 @@ class BubbleDialogRenderer(
         bodyScroll.addView(bodyLayout)
         dialogContainer.addView(bodyScroll)
 
-        // Bottom Actions Row (Đóng / Lưu thiết lập)
         val bottomActions = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.END
@@ -908,9 +877,6 @@ class BubbleDialogRenderer(
         modalScrim.bringToFront()
     }
 
-    /**
-     * Dismisses any active modal scrims to ensure zero memory leaks when bubble collapses or closes.
-     */
     fun dismissActiveDialogs() {
         val root = rootViewProvider() ?: return
         root.findViewWithTag<View>("CONFIRM_MODAL_SCRIM")?.let { root.removeView(it) }

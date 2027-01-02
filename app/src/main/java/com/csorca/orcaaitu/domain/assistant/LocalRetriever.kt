@@ -13,17 +13,6 @@ import com.csorca.orcaaitu.domain.notes.SharedNoteRepository
 import com.csorca.orcaaitu.domain.prompt.PromptPersona
 import com.csorca.orcaaitu.ui.locale.AppLanguage
 
-/**
- * Stage 3: LocalRetriever
- *
- * Retrieves local notes, active alarms/tasks, previous session summary, and relevant notifications
- * based on Round 1 routing decisions and unified session engine.
- *
- * STRICT SECURITY INVARIANT (SEALED POINTER):
- * If a note has isPrivate = true, it is represented as a [RetrievedNote.SealedPrivatePointer].
- * Zero bytes of private note content are loaded into memory for network egress.
- * AI receives only a local sealed pointer notice instructing it to use [SHOW_NOTE:id] or [APPEND:id:...].
- */
 class LocalRetriever(
     private val noteRepository: SharedNoteRepository,
     val notificationDao: NotificationDao,
@@ -61,17 +50,14 @@ class LocalRetriever(
         cancelledTasks: List<SmartAlarmEntity> = emptyList(),
         completedTasks: List<SmartAlarmEntity> = emptyList()
     ): RetrievedContext {
-        // 1. Retrieve notes from Room DB
         val retrievedNotes = try {
             noteRepository.retrieveNotesForAi(decision.neededNoteIds)
         } catch (e: Exception) {
             emptyList()
         }
 
-        // 2. Retrieve relevant notifications if sender filters were determined
         val relevantNotifications = retrieveRelevantNotifications(decision.senderFilter, excludedNotificationIds, session)
 
-        // 3. Resolve active smart alarms
         val resolvedAlarms = if (activeAlarms.isNotEmpty()) {
             activeAlarms
         } else {
@@ -82,16 +68,12 @@ class LocalRetriever(
             }
         }
 
-        // 4. Resolve notes catalog (preserving 0-byte private protection)
         val catalogSnippet = buildCatalogSnippet(notesCatalog)
 
-        // 5. Assemble notes snippet (strictly enforcing Sealed Pointer)
         val notesSnippet = buildNotesSnippet(retrievedNotes)
 
-        // 6. Assemble notifications snippet
         val notificationsSnippet = buildNotificationsSnippet(relevantNotifications)
 
-        // 7. Build system instructions and Round 2 prompt
         val systemInstruction = buildSystemInstruction(persona, language)
         val assembledPrompt = buildRound2Prompt(
             userPrompt = userPrompt,

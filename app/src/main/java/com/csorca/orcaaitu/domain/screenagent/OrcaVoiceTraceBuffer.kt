@@ -2,10 +2,6 @@ package com.csorca.orcaaitu.domain.screenagent
 
 import java.util.Locale
 
-/**
- * Bounded, lightweight diagnostic trace buffer for a single Orca wake-word or Skydive
- * command listening window. Observation-only: performs zero allocations on `recordRms`.
- */
 class OrcaVoiceTraceBuffer(
     val mode: String,
     val gen: Long,
@@ -32,7 +28,6 @@ class OrcaVoiceTraceBuffer(
         events.add(line)
     }
 
-    /** Zero-allocation RMS aggregation safe for high-frequency `onRmsChanged` callbacks. */
     fun recordRms(rmsdB: Float) {
         if (flushed || rmsdB.isNaN()) return
         rmsCount++

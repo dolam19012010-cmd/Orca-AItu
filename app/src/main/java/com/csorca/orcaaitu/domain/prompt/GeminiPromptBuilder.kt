@@ -18,11 +18,6 @@ object GeminiPromptBuilder {
     private val EN_DATE_FORMATTER: DateTimeFormatter =
         DateTimeFormatter.ofPattern("EEEE, MMMM dd, yyyy 'at' HH:mm", Locale.US)
 
-    /**
-     * Builds a structured AI prompt supporting dynamic PromptPersonas (Gentle Assistant, Executive Secretary, etc.)
-     * Includes real-time timestamp, custom fixed user context, and optional live interactive user instructions.
-     * Supports both VIETNAMESE and ENGLISH prompt generation and output language enforcement.
-     */
     fun buildSummaryPrompt(
         notifications: List<NotificationEntity>,
         customFixedContext: String = "",
@@ -97,12 +92,10 @@ object GeminiPromptBuilder {
 
         val contentBuilder = StringBuilder()
 
-        // 1. Role & Tone instruction based on Persona
         contentBuilder.append(persona.systemRole).append("\n\n")
         contentBuilder.append("=== NGUYÊN TẮC VĂN PHONG ===\n")
         contentBuilder.append(persona.promptInstructions).append("\n\n")
 
-        // 2. Real-time Anchor & Time Estimation
         contentBuilder.append("=== THỜI GIAN THỰC TẾ & MỐC HẸN ===\n")
         contentBuilder.append("⏰ Thời điểm hiện tại: $nowFormatted (Múi giờ: ${tz.id}, GMT$offsetStr).\n")
         contentBuilder.append("• Đối chiếu mốc thời gian trong tin nhắn với thời điểm hiện tại để tính đúng ngày giờ và ước tính mốc báo thức đề xuất hợp lý.\n")
@@ -113,7 +106,6 @@ object GeminiPromptBuilder {
             contentBuilder.append("• Đối với những việc chưa xong mà đã quá hạn hoặc hoàn thành thụ động theo thời gian: Vẫn giữ lại theo dõi thêm 1 đến 2 phiên sau khi quá hạn, tránh vội vàng xóa bỏ làm trôi việc của người dùng.\n\n")
         }
 
-        // 3. Ngữ cảnh nhiệm vụ dài hạn (Long-term Context & Trạng thái 2 ngày gần nhất)
         val distinctCancelled = cancelledTasks.map { it.taskTitle.trim() }.filter { it.isNotBlank() }.distinct().take(35)
         val distinctCompleted = completedTasks.map { it.taskTitle.trim() }.filter { it.isNotBlank() }.distinct().take(15)
         val hasLongTermData = activeAlarms.isNotEmpty() || distinctCancelled.isNotEmpty() || distinctCompleted.isNotEmpty()
@@ -141,21 +133,18 @@ object GeminiPromptBuilder {
             contentBuilder.append("⚡ Bắt buộc tôn trọng các nhãn trên: Việc có nhãn [ĐÃ HỦY] hoặc [ĐÃ HOÀN THÀNH] thì tuyệt đối không xếp vào mục cần làm (To-Do/Planned). Trạng thái [ĐÃ HỦY] và [ĐÃ HOÀN THÀNH] LUÔN có độ ưu tiên cao hơn [TRÍ NHỚ NGỮ CẢNH GẦN ĐÂY] và [BÁO CÁO CA TRƯỚC]: nếu một việc đã hủy hoặc hoàn thành vẫn xuất hiện ở đó (kể cả khác cách diễn đạt), tuyệt đối bỏ qua và không tạo lại sự kiện cũ đó (chỉ tạo mới nếu tin nhắn MỚI phát sinh mốc ngày/giờ mới).\n\n")
         }
 
-        // 7. Custom User Context
         if (customFixedContext.isNotBlank()) {
             contentBuilder.append("=== BỐI CẢNH CỦA NGƯỜI DÙNG ===\n")
             contentBuilder.append(customFixedContext.trim())
             contentBuilder.append("\n\n")
         }
 
-        // 8. Recent Contextual Memory (condensed digest from recent days)
         if (contextualMemorySnippet.isNotBlank()) {
             contentBuilder.append("=== TRÍ NHỚ NGỮ CẢNH GẦN ĐÂY ===\n")
             contentBuilder.append(contextualMemorySnippet.trim().take(1500))
             contentBuilder.append("\n\n")
         }
 
-        // 9. Previous Summary Context
         if (previousSummary.isNotBlank()) {
             val compactPrev = previousSummary.trim().take(3000)
             contentBuilder.append("=== BÁO CÁO CA TRƯỚC (THAM CHIẾU TIẾN ĐỘ) ===\n")
@@ -163,7 +152,6 @@ object GeminiPromptBuilder {
             contentBuilder.append("\n⚡ Nối tiếp tiến độ từ ca trước; những việc chưa hoàn thành hoặc quá hạn vẫn duy trì trong danh sách thêm 1-2 phiên theo quy tắc trên.\n\n")
         }
 
-        // 9.1. Notes Snippet (Retrieved from Local Note Repository with Sealed Pointer for private notes)
         if (notesSnippet.isNotBlank()) {
             contentBuilder.append("=== KHO GHI CHÚ LIÊN QUAN (TRÍ NHỚ DÀI HẠN) ===\n")
             contentBuilder.append(notesSnippet.trim())
@@ -174,7 +162,6 @@ object GeminiPromptBuilder {
             contentBuilder.append("- Để tạo ghi chú mới: [CREATE:tiêu đề|nội dung]. Để thêm vào ghi chú: [APPEND:id|nội dung].\n\n")
         }
 
-        // 10. Session Instruction + Permanent Fixed User Message Section
         if (sessionInstruction.isNotBlank()) {
             contentBuilder.append("=== CHỈ THỊ RIÊNG CỦA PHIÊN ===\n")
             contentBuilder.append(sessionInstruction.trim())
@@ -189,7 +176,6 @@ object GeminiPromptBuilder {
             contentBuilder.append("(Không có)\n\n")
         }
 
-        // 11. Notifications Data
         contentBuilder.append("=== DỮ LIỆU TIN NHẮN (${notifications.size} tin nhắn) ===\n")
 
         if (notifications.isEmpty()) {
@@ -204,7 +190,6 @@ object GeminiPromptBuilder {
             contentBuilder.append("\n\n")
         }
 
-        // 12. CHỈ THỊ TƯ DUY NỘI BỘ (SYSTEM REASONING GUIDELINES)
         contentBuilder.append("\n=== CHỈ THỊ TƯ DUY NỘI BỘ (SYSTEM REASONING GUIDELINES) ===\n")
         contentBuilder.append("Trước khi xuất bản nội dung báo cáo chính thức, bạn BẮT BUỘC phải tư duy logic ngầm theo đúng 5 bước (TUYỆT ĐỐI KHÔNG in ra thẻ nháp hay bước suy luận, chỉ tính toán nội bộ để xuất thẳng kết quả sạch):\n")
         contentBuilder.append("1. Neo thời gian: Xác định NOW là thời điểm nào (dd/MM/yyyy HH:mm). Liệt kê các mốc thời gian tương đối trong tin nhắn (\"mai\", \"chiều nay\", \"15h\") và quy đổi sang mốc thời gian cụ thể.\n")
@@ -267,12 +252,10 @@ object GeminiPromptBuilder {
 
         val contentBuilder = StringBuilder()
 
-        // 1. Role & Tone instruction based on Persona
         contentBuilder.append(persona.getSystemRole(AppLanguage.ENGLISH)).append("\n\n")
         contentBuilder.append("=== TONE & REASONING PRINCIPLES ===\n")
         contentBuilder.append(persona.getPromptInstructions(AppLanguage.ENGLISH)).append("\n\n")
 
-        // 2. Real-time Anchor & Time Estimation
         contentBuilder.append("=== REAL-TIME ANCHOR & DEADLINE REASONING ===\n")
         contentBuilder.append("⏰ Current Time: $nowFormatted (Timezone: ${tz.id}, GMT$offsetStr).\n")
         contentBuilder.append("• Correlate relative timestamps in messages with current time to accurately compute target dates and sensible alarm trigger proposals.\n")
@@ -283,7 +266,6 @@ object GeminiPromptBuilder {
             contentBuilder.append("• For tasks not yet completed that are overdue or passively finished over time: Retain and track them for 1 to 2 more sessions after passing deadline, avoiding premature removal that could cause user to drop tasks.\n\n")
         }
 
-        // 3. Long-term Context & Task Status (Last 2 Days)
         val distinctCancelled = cancelledTasks.map { it.taskTitle.trim() }.filter { it.isNotBlank() }.distinct().take(35)
         val distinctCompleted = completedTasks.map { it.taskTitle.trim() }.filter { it.isNotBlank() }.distinct().take(15)
         val hasLongTermData = activeAlarms.isNotEmpty() || distinctCancelled.isNotEmpty() || distinctCompleted.isNotEmpty()
@@ -311,21 +293,18 @@ object GeminiPromptBuilder {
             contentBuilder.append("⚡ Strictly respect the above labels: Items with [CANCELLED] or [COMPLETED] MUST NOT be placed into To-Do or Planned tasks. [CANCELLED] and [COMPLETED] statuses ALWAYS override [RECENT CONTEXTUAL MEMORY] and [PREVIOUS SHIFT REPORT]: if a cancelled or completed task still appears there (even with different wording), ignore it and never recreate that old occurrence (only create a new task if NEW messages introduce a genuinely new date/time).\n\n")
         }
 
-        // 7. Custom User Context
         if (customFixedContext.isNotBlank()) {
             contentBuilder.append("=== USER CONTEXT ===\n")
             contentBuilder.append(customFixedContext.trim())
             contentBuilder.append("\n\n")
         }
 
-        // 8. Recent Contextual Memory
         if (contextualMemorySnippet.isNotBlank()) {
             contentBuilder.append("=== RECENT CONTEXTUAL MEMORY ===\n")
             contentBuilder.append(contextualMemorySnippet.trim().take(1500))
             contentBuilder.append("\n\n")
         }
 
-        // 9. Previous Summary Context
         if (previousSummary.isNotBlank()) {
             val compactPrev = previousSummary.trim().take(3000)
             contentBuilder.append("=== PREVIOUS SHIFT REPORT (PROGRESS REFERENCE) ===\n")
@@ -333,7 +312,6 @@ object GeminiPromptBuilder {
             contentBuilder.append("\n⚡ Continue progress from previous shift; incomplete or overdue tasks should be maintained according to rules above.\n\n")
         }
 
-        // 9.1. Notes Snippet (Retrieved from Local Note Repository with Sealed Pointer for private notes)
         if (notesSnippet.isNotBlank()) {
             contentBuilder.append("=== RELEVANT NOTES REPOSITORY (LONG-TERM MEMORY) ===\n")
             contentBuilder.append(notesSnippet.trim())
@@ -344,7 +322,6 @@ object GeminiPromptBuilder {
             contentBuilder.append("- To create a new note: [CREATE:title|content]. To append to a note: [APPEND:id|content].\n\n")
         }
 
-        // 10. Session Instruction + Permanent Fixed User Message Section
         if (sessionInstruction.isNotBlank()) {
             contentBuilder.append("=== SESSION INSTRUCTION ===\n")
             contentBuilder.append(sessionInstruction.trim())
@@ -359,7 +336,6 @@ object GeminiPromptBuilder {
             contentBuilder.append("(None)\n\n")
         }
 
-        // 11. Notifications Data
         contentBuilder.append("=== MESSAGE DATA (${notifications.size} messages) ===\n")
 
         if (notifications.isEmpty()) {
@@ -374,7 +350,6 @@ object GeminiPromptBuilder {
             contentBuilder.append("\n\n")
         }
 
-        // 12. SYSTEM REASONING GUIDELINES (INTERNAL REASONING ONLY - NO SCRATCHPAD TAGS)
         contentBuilder.append("\n=== SYSTEM REASONING GUIDELINES (INTERNAL REASONING ONLY) ===\n")
         contentBuilder.append("Before outputting the official report, you MUST perform logical analysis internally following these 5 steps in English (DO NOT output scratchpad tags or reasoning steps, output directly clean results):\n")
         contentBuilder.append("1. Time Anchor: Determine current time NOW (dd/MM/yyyy HH:mm). Convert relative time expressions (\"tomorrow\", \"this afternoon\", \"3pm\") into concrete dates/times.\n")

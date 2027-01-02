@@ -11,10 +11,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import java.util.Calendar
 
-/**
- * Doze-resilient BroadcastReceiver triggered by AlarmManager for scheduled summary shifts.
- * Re-arms the next occurrence immediately and dispatches an expedited WorkManager run for today's shift.
- */
 class ShiftAlarmReceiver : BroadcastReceiver() {
 
     override fun onReceive(context: Context?, intent: Intent?) {
@@ -42,7 +38,6 @@ class ShiftAlarmReceiver : BroadcastReceiver() {
                     return@launch
                 }
 
-                // Always re-arm tomorrow's alarm cleanly (+60s offset prevents re-firing today if woken ms early)
                 val nextCal = WorkScheduler.calculateTargetCalendar(
                     targetHour = hour,
                     targetMinute = minute,

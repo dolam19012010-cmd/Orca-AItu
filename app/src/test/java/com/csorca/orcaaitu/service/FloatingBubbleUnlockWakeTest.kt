@@ -17,7 +17,6 @@ class FloatingBubbleUnlockWakeTest {
                 isOverlayGranted = true
             )
         )
-        // Tolerate momentary keyguard lock flag lag on OEM devices during USER_PRESENT
         assertTrue(
             FloatingBubbleService.shouldWakeBubbleOnUnlockEvent(
                 action = Intent.ACTION_USER_PRESENT,

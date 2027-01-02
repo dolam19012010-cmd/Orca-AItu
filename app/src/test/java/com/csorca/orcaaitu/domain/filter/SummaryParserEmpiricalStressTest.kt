@@ -6,14 +6,6 @@ import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/**
- * Empirical Adversarial & Stress Tests for [SummaryParser]
- * Focus:
- * 1. Multi-line advice with nested bullets, numbered lists (1., 2., 3., 10.), various symbols (*, -, •).
- * 2. Long Vietnamese text preservation.
- * 3. Invariant: criticalQuestions is ALWAYS empty under all circumstances.
- * 4. Empirical verification of bugs in character regex range and section hijacking.
- */
 class SummaryParserEmpiricalStressTest {
 
     @Test
@@ -79,10 +71,8 @@ class SummaryParserEmpiricalStressTest {
 
         val parsed = SummaryParser.parse(rawAi)
 
-        // 1. Invariant: criticalQuestions must be empty
         assertTrue(parsed.criticalQuestions.isEmpty())
 
-        // 2. Advice must contain all bullet markers and items completely
         val advice = parsed.conciseAdvice
         assertTrue("Must contain first bullet item", advice.contains("Chuẩn bị đầy đủ 2 máy ảnh"))
         assertTrue("Must contain second bullet item (*)", advice.contains("thẻ nhớ tốc độ cao chuẩn UHS-II"))
@@ -92,7 +82,6 @@ class SummaryParserEmpiricalStressTest {
         assertTrue("Must contain step 3", advice.contains("3. Bước 3: Đặt chế độ chụp liên tục"))
         assertTrue("Must contain step 10", advice.contains("10. Bước 10: Sao lưu ngay toàn bộ"))
 
-        // 3. Task section correctly separated
         assertEquals(1, parsed.tasksToDo.size)
         assertEquals("Mua thêm 2 cục pin chính hãng", parsed.tasksToDo[0].title)
     }
@@ -128,40 +117,19 @@ class SummaryParserEmpiricalStressTest {
         assertEquals(2, parsed.tasksToDo.size)
     }
 
-    /**
-     * EMPIRICAL FINDING 1:
-     * Due to `[\\-•*]` in `Regex("""^([\\-•*]\s*|\d+\.\s*)""")`, the pattern forms a character
-     * range from ASCII 92 (`\`) to Unicode 8226 (`•`).
-     * Consequently, any advice line beginning with a lowercase letter (e.g. 'b' in "bạn nên...")
-     * has its first character mistakenly matched as a bullet prefix, causing the first word
-     * to be corrupted (e.g. "bạn" -> "b ạn").
-     */
     @Test
     fun testEmpiricalBug_LeadingLowercaseLetterChoppedDueToUnescapedRegexRange() {
         val line = "bạn nên kiểm tra lại thiết bị trước khi đi làm."
         val cleaned = SummaryParser.cleanAdviceLine(line)
 
-        // The bug causes "bạn" to become "b ạn"
         assertEquals(
             "EMPIRICAL PROOF OF BUG: 'bạn' is corrupted into 'b ạn'",
             "b ạn nên kiểm tra lại thiết bị trước khi đi làm.",
             cleaned
         )
-        // Confirm that it fails to preserve the clean original line
         assertNotEquals(line, cleaned)
     }
 
-    /**
-     * EMPIRICAL FINDING 2:
-     * In `SummaryParser.parse()`, line 180:
-     * `lower.contains("nhiệm vụ phải làm") || (lower.contains("to-do") && !isBullet)`
-     * and line 188:
-     * `lower.contains("kế hoạch dự kiến") || (lower.contains("planned") && !isBullet)`
-     * DO NOT check `!isBullet` for the Vietnamese phrases!
-     * If an advice bullet point in Section 1 mentions "nhiệm vụ phải làm" or "kế hoạch dự kiến",
-     * it prematurely triggers section transition, drops the advice line, and hijacks all
-     * remaining advice into tasks!
-     */
     @Test
     fun testEmpiricalBug_AdviceBulletsHijackedIntoTasksWhenContainingSectionKeywords() {
         val rawAi = """
@@ -176,14 +144,10 @@ class SummaryParserEmpiricalStressTest {
 
         val parsed = SummaryParser.parse(rawAi)
 
-        // PROOF OF BUG:
-        // The bullet "- Kế hoạch dự kiến cần linh hoạt..." triggered section 4 (PLANNED tasks)
-        // causing conciseAdvice to LOSE that bullet and subsequent advice!
         assertFalse(
             "EMPIRICAL PROOF OF BUG: conciseAdvice lost the advice bullet because it was hijacked into Section 4",
             parsed.conciseAdvice.contains("Kế hoạch dự kiến cần linh hoạt")
         )
-        // And the subsequent bullet "- Hãy luôn nhớ kiểm tra góc nhìn trước trận đấu" was converted into a planned task!
         assertTrue(
             "EMPIRICAL PROOF OF BUG: Advice bullet was misclassified as a planned task",
             parsed.tasksPlanned.any { it.title.contains("Hãy luôn nhớ kiểm tra góc nhìn") }

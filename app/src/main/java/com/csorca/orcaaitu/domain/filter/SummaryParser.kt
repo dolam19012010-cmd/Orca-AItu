@@ -31,10 +31,8 @@ data class TaskItem(
 data class ParsedSummary(
     val rawCleanText: String,
     val reasoningNotes: String? = null,
-    // Phần 1: Phản biện & Lời khuyên
     val conciseAdvice: String,
     val criticalQuestions: List<String> = emptyList(),
-    // Phần 2: Bảng nhiệm vụ 3 trạng thái
     val tasksToDo: List<TaskItem>,
     val tasksDone: List<TaskItem>,
     val tasksPlanned: List<TaskItem>
@@ -180,7 +178,6 @@ object SummaryParser {
             .replace(BOLD_STARS_REGEX, "")
             .replace(UNDERLINE_REGEX, "")
             .replace(BACKTICK_REGEX, "")
-            // Only clean question marks if they were used as bullets or stray formatting with leading space
             .replace(QUESTION_BULLET_START_REGEX, "")
             .replace(QUESTION_BULLET_MID_REGEX, "")
             .replace(BRACKET_STRIP_REGEX, "$1")
@@ -192,28 +189,22 @@ object SummaryParser {
         val trimmed = line.trim()
         if (trimmed.isBlank()) return ""
 
-        // Preserve bullet (- , * , • ) or numbered list (1. , 2. ) prefix
         val bulletMatch = ADVICE_BULLET_PREFIX_REGEX.find(trimmed)
         val prefix = bulletMatch?.value ?: ""
         var rest = trimmed.substring(prefix.length).trim()
 
-        // Strip markdown bold wrappers around header label e.g. **Lời khuyên**: or **Lời Nhắn**:
         rest = rest.replace(ADVICE_BOLD_HEADER_REGEX, "$1: ")
 
-        // Strip bracketed headers e.g. [Nhẹ Nhàng], [Lời Nhắn], [Persona]
         rest = rest.replace(ADVICE_BRACKETED_HEADER_REGEX, "")
         rest = rest.replace(ADVICE_PARENTHESIZED_HEADER_REGEX, "")
 
-        // Strip trailing bracket persona leftovers e.g. "Nhẹ Nhàng]:", "Cố Vấn]:"
         rest = rest.replace(ADVICE_PERSONA_LEFTOVERS_REGEX, "")
 
-        // Strip label prefixes e.g. "Lời khuyên:", "Lời nhắn:", "Lưu ý tinh tế:"
         rest = rest.replace(
             ADVICE_LABEL_PREFIXES_REGEX,
             ""
         )
 
-        // Strip markdown header symbols like # or > from the beginning of rest
         rest = rest.replace(ADVICE_HEADER_SYMBOLS_REGEX, "").trim()
 
         val cleanedRest = cleanMarkdown(rest)
@@ -227,11 +218,6 @@ object SummaryParser {
         }
     }
 
-    /**
-     * Cleans advice/greeting text by stripping persona tags (e.g. "[Nhẹ Nhàng]:", "Nhẹ Nhàng]:")
-     * and boilerplate label prefixes like "Lời nhắn:", "Lời khuyên:".
-     * Preserves bullet markers and numbered list prefixes intact across lines.
-     */
     fun cleanAdviceText(text: String): String {
         if (text.isBlank()) return ""
         val lines = text.lines()
@@ -297,10 +283,6 @@ object SummaryParser {
         }
     }
 
-    /**
-     * Produces a clean live preview during SSE streaming by stripping scratchpad/reasoning blocks,
-     * Part 1 headers, and hiding raw Part 2 markdown task markup once task extraction begins.
-     */
     fun extractLiveAdvicePreview(rawText: String, isEnglish: Boolean = false): String {
         val cleaned = ScratchpadExtractor.stripReasoning(rawText)
         if (cleaned.isBlank()) return ""
@@ -335,9 +317,6 @@ object SummaryParser {
         return if (advice.isNotBlank()) "$advice\n\n$status" else status
     }
 
-    /**
-     * Formats a [ParsedSummary] into human-readable plain text for clipboard sharing without raw XML/markdown tags.
-     */
     fun formatForClipboard(parsed: ParsedSummary, isEnglish: Boolean = false): String {
         val sb = StringBuilder()
         val advice = cleanAdviceText(parsed.conciseAdvice).ifBlank { parsed.conciseAdvice }.trim()
@@ -367,11 +346,6 @@ object SummaryParser {
         return sb.toString().trim().ifBlank { parsed.rawCleanText.trim() }
     }
 
-    /**
-     * Parses the AI response into 2 distinct executive sections:
-     * Section 1: Critical Thinking, Doubts, Contradictions, and Concise Advice.
-     * Section 2: Task Dispatch Board (To-Do, Done, Planned) with clear deadlines.
-     */
     fun parse(rawText: String): ParsedSummary {
         val reasoning = ScratchpadExtractor.extractReasoning(rawText)
         val cleaned = ScratchpadExtractor.stripReasoning(rawText)
@@ -381,7 +355,7 @@ object SummaryParser {
         val tasksDone = mutableListOf<TaskItem>()
         val tasksPlanned = mutableListOf<TaskItem>()
 
-        var currentSection = 0 // 1: Advice/Questions, 2: To-Do, 3: Done, 4: Planned
+        var currentSection = 0
 
         val lines = cleaned.lines()
         for (line in lines) {
@@ -391,7 +365,6 @@ object SummaryParser {
 
             val isBullet = isBulletLine(trimmed)
 
-            // Section Heading checks (Must not be a bullet item)
             when {
                 isPart1Header(lower, isBullet) -> {
                     currentSection = 1
@@ -415,9 +388,7 @@ object SummaryParser {
                 }
             }
 
-            // Section 1 parsing: Advice / Gentle message / Bullet points / Numbered lists / Paragraphs
             if (currentSection in 0..1) {
-                // Skip standalone label lines that are solely a header without content
                 val isStandaloneHeader = !isBullet && lower in STANDALONE_ADVICE_HEADERS
                 if (isStandaloneHeader) {
                     currentSection = 1
@@ -431,7 +402,6 @@ object SummaryParser {
                 }
             }
 
-            // Section 2, 3, 4: Tasks parsing
             if (currentSection in 2..4) {
                 if (trimmed.startsWith("-") || trimmed.startsWith("•") || trimmed.startsWith("*") || trimmed.startsWith("[") || trimmed.matches(NUMBERED_LIST_ITEM_REGEX) || isStructuredNonBulletTaskLine(trimmed)) {
                     val taskItem = parseTaskLine(trimmed, when (currentSection) {
@@ -449,7 +419,6 @@ object SummaryParser {
                 } else if (trimmed.startsWith("Hạn:") || trimmed.startsWith("Hạn chót:") || trimmed.startsWith("Nguồn:") || trimmed.startsWith("Thời gian:") ||
                     trimmed.startsWith("Due:") || trimmed.startsWith("Deadline:") || trimmed.startsWith("Source:") || trimmed.startsWith("Time:") ||
                     trimmed.startsWith("Target:") || trimmed.startsWith("Goal:")) {
-                    // This was a sub-line attached to the previous task
                     val targetList = when (currentSection) {
                         2 -> tasksToDo
                         3 -> tasksDone
@@ -486,7 +455,6 @@ object SummaryParser {
             cleaned.lines().firstOrNull { it.isNotBlank() }?.let { cleanMarkdown(it) }.orEmpty()
         }
 
-        // Deduplicate tasks to avoid repeated items
         val distinctToDo = tasksToDo.distinctBy { it.title.lowercase().trim() }
         val distinctDone = tasksDone.distinctBy { it.title.lowercase().trim() }
         val distinctPlanned = tasksPlanned.distinctBy { it.title.lowercase().trim() }
@@ -509,10 +477,8 @@ object SummaryParser {
         val chatRefId = refMatch?.groupValues?.get(1)?.lowercase()
         val cleanLineWithoutRef = line.replace(CHAT_REF_ID_REGEX, "").trim().trim('|').trim()
 
-        // Format expected: [Title] | Nguồn: [Source] | Hạn chót: [Deadline]
         val parts = cleanLineWithoutRef.split("|").map { it.trim() }
         var rawTitle = parts.getOrNull(0) ?: cleanLineWithoutRef
-        // Strip leading emoji markers, bullet / number prefix, and markdown checkboxes
         rawTitle = rawTitle.replace(TASK_LEADING_EMOJI_REGEX, "")
         rawTitle = rawTitle.replace(TASK_LINE_PREFIX_REGEX, "")
         rawTitle = rawTitle.replace(TASK_LINE_CHECKBOX_REGEX, "")

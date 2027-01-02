@@ -164,7 +164,6 @@ class AppThemeAndColorTest {
         assertTrue(pixelOrb.usePixelPoppyUnreadBadge)
         assertFalse(pixelOrb.hasSpecularArc)
 
-        // Custom Liquid Glass wallpaper keeps the default black-white orb regardless of underlying preset
         AppThemePreset.entries.forEach { preset ->
             val customOrb = resolveBubbleThemeColors(preset, useCustomWallpaper = true).collapsedOrb
             assertEquals("Custom wallpaper on $preset should keep default orb", obsidianOrb, customOrb)
@@ -178,12 +177,10 @@ class AppThemeAndColorTest {
     fun `pixelMeadowOrbArt generates 64x64 Q4-B meadow orb and 16x16 scarlet poppy badge with transparent margins`() {
         val orb = PixelMeadowOrbArt.buildMeadowOrbPixels()
         assertEquals(64 * 64, orb.size)
-        // Outer corners stay transparent so overhanging foliage/wood keep a natural silhouette
         assertEquals(0, orb[0])
         assertEquals(0, orb[63])
         assertEquals(0, orb[63 * 64])
         assertEquals(0, orb[63 * 64 + 63])
-        // Center contains meadow/water sky pixels and overhanging top-left canopy / bottom-right oak branch
         assertTrue(orb.any { it == 0xFF4ADE80.toInt() || it == 0xFFBEF264.toInt() })
         assertTrue(orb.any { it == 0xFF3E2718.toInt() || it == 0xFF966A47.toInt() })
 

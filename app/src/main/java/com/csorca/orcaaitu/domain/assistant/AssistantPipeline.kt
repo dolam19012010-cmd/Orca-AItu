@@ -36,23 +36,6 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-/**
- * 5-Stage Orchestrator for Assistant Interactions ("Trợ lý của trợ lý").
- *
- * Runs completely independent of SequentialAiQueue.executionMutex to guarantee
- * that user-facing chat interactions are never blocked by background notification summaries.
- *
- * STAGES:
- * 1. ContextPacker: Lightweight index packing (id, title, isPrivate, updatedAt + 24h message overview).
- *    Zero bytes of private note content are accessed or emitted.
- * 2. Round1Router: Sub-ground lightweight model call completely hidden from the UI.
- *    Parses needed noteIds and sender filters with intelligent keyword fallback.
- * 3. LocalRetriever: Retrieves local Room DB data, strictly enforcing Sealed Pointer
- *    (0 byte egress for private notes).
- * 4. StreamingAiClient: Round 2 model streams answer directly to UI with real-time command tag stripping.
- * 5. Post-Processing: Background execution of note commands (SHOW_NOTE, CREATE, APPEND, UPDATE, DELETE).
- *    Strictly rejects UPDATE/DELETE on private notes via repository security checks.
- */
 class AssistantPipeline(
     private val context: Context? = null,
     private val noteRepository: SharedNoteRepository,
@@ -97,9 +80,6 @@ class AssistantPipeline(
     companion object {
         private const val TAG = "AssistantPipeline"
 
-        /**
-         * Convenience factory using Android Context and Room DB singleton.
-         */
         fun create(context: Context): AssistantPipeline {
             val db = AppDatabase.getDatabase(context)
             val noteRepo = SharedNoteRepositoryImpl(db.sharedNoteDao())
@@ -135,10 +115,6 @@ class AssistantPipeline(
             )
         }
 
-        /**
-         * Static helper matching PROJECT.md interface contract:
-         * AssistantPipeline.askStreaming(userPrompt: String, context: Context, sessionId: String? = null): Flow<AssistantUiState>
-         */
         fun askStreaming(userPrompt: String, context: Context, sessionId: String? = null): Flow<AssistantUiState> {
             return create(context).askStreaming(userPrompt, sessionId)
         }
@@ -148,16 +124,9 @@ class AssistantPipeline(
         }
     }
 
-    /**
-     * Long-based overload for backward/numeric compatibility.
-     */
     fun askStreaming(userPrompt: String, sessionId: Long?): Flow<AssistantUiState> =
         askStreaming(userPrompt, sessionId?.toString())
 
-    /**
-     * Executes the 5-stage pipeline as an asynchronous Flow.
-     * Guarantees clean cancellation when the user dismisses the chat sheet.
-     */
     fun askStreaming(userPrompt: String, sessionId: String? = null): Flow<AssistantUiState> = flow {
         if (userPrompt.isBlank()) {
             emit(
@@ -241,9 +210,6 @@ class AssistantPipeline(
                 keyPool
             }
 
-            // =========================================================================
-            // GIAI ĐOẠN 1: Đóng gói mục lục nhẹ (ContextPacker)
-            // =========================================================================
             emit(
                 AssistantUiState(
                     step = AssistantStep.STAGE_1_PACKING_INDEX,
@@ -256,9 +222,6 @@ class AssistantPipeline(
                 language = effectiveLanguage
             )
 
-            // =========================================================================
-            // GIAI ĐOẠN 2: Điều hướng ngầm Vòng 1 (Round1Router)
-            // =========================================================================
             emit(
                 AssistantUiState(
                     step = AssistantStep.STAGE_2_ROUND_1_ROUTING,
@@ -273,9 +236,6 @@ class AssistantPipeline(
                 proxyRoundContext = proxyRoundContext
             )
 
-            // =========================================================================
-            // Xử lý xóa tin nhắn rác (Spam Deletion) phát hiện từ Vòng 1
-            // =========================================================================
             val deleteSpamTickets = routerDecision.deleteSpamTicketIds
             val realIdsToDelete = if (deleteSpamTickets.isNotEmpty()) {
                 deleteSpamTickets.mapNotNull { packagedContext.ticketMap[it] }.distinct()
@@ -292,9 +252,6 @@ class AssistantPipeline(
                 }
             }
 
-            // =========================================================================
-            // GIAI ĐOẠN 3: Truy xuất Room DB & Thực thi Sealed Pointer (LocalRetriever)
-            // =========================================================================
             emit(
                 AssistantUiState(
                     step = AssistantStep.STAGE_3_LOCAL_RETRIEVAL,
@@ -380,9 +337,6 @@ class AssistantPipeline(
                 completedTasks = completedTasks
             )
 
-            // =========================================================================
-            // GIAI ĐOẠN 4: Vòng 2 Stream qua SSE ra UI (StreamingAiClient)
-            // =========================================================================
             emit(
                 AssistantUiState(
                     step = AssistantStep.STAGE_4_STREAMING_ANSWER,
@@ -495,12 +449,8 @@ class AssistantPipeline(
                 }
             }
 
-            // Final clean text without any trailing partial command syntax
             val finalCleanContent = CommandStripper.cleanFinal(rawContentAcc.toString())
 
-            // =========================================================================
-            // GIAI ĐOẠN 5: Hậu kỳ thực thi lệnh ghi chú (Post-processing)
-            // =========================================================================
             emit(
                 AssistantUiState(
                     step = AssistantStep.STAGE_5_EXECUTING_ACTIONS,
@@ -515,7 +465,6 @@ class AssistantPipeline(
             val executedResults = mutableListOf<NoteCommandResult>()
             val shownCards = mutableListOf<SharedNoteEntity>()
 
-            // Execute each command exactly once in background
             for (cmd in commands) {
                 try {
                     val result = noteRepository.executeAiCommand(cmd)
@@ -531,7 +480,6 @@ class AssistantPipeline(
                                 )
                             )
                             if (result.payload != null) {
-                                // Add to cards if SHOW_NOTE or CREATE
                                 val existingIndex = shownCards.indexOfFirst { it.id == result.payload.id }
                                 if (existingIndex >= 0) {
                                     shownCards[existingIndex] = result.payload
@@ -590,9 +538,6 @@ class AssistantPipeline(
                 }
             }
 
-            // =========================================================================
-            // HOÀN TẤT
-            // =========================================================================
             emit(
                 AssistantUiState(
                     step = AssistantStep.COMPLETED,
@@ -606,9 +551,7 @@ class AssistantPipeline(
                 )
             )
 
-            // Tự động lưu lịch sử phiên tương tác vào Tóm Tắt Ca để người dùng xem lại được trong Trí Nhớ AI
             // Do NOT insert ad-hoc conversational chat responses into summary_history as fake ca summaries.
-            // Summary history is strictly reserved for authoritative session summaries produced by LiveAiChatHelper.
             Log.d(TAG, "AssistantPipeline streaming completed successfully without polluting summary_history.")
 
         } catch (e: CancellationException) {
@@ -627,51 +570,32 @@ class AssistantPipeline(
     }
 }
 
-/**
- * CommandStripper:
- * Responsible for live real-time command stripping, final text cleaning,
- * and robust extraction of note command tags.
- */
 object CommandStripper {
 
-    // Regex for fully closed commands: [SHOW_NOTE:1], [CREATE:t:c], [APPEND:1:t], [UPDATE:1:t], [DELETE:1], [DELETE_MSG:1]
     private val completedCommandRegex = Regex(
         """\[(SHOW_NOTE|CREATE|APPEND|UPDATE|DELETE|DELETE_MSG)\s*[:|](.*?)\]""",
         setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL)
     )
 
-    // Regex for pending/partial command tag or dangling '[' at the tail of a streaming string
     private val pendingTailCommandRegex = Regex(
         """\[\s*(?:$|(?:SHOW_NOTE|CREATE|APPEND|UPDATE|DELETE|DELETE_MSG|SHOW|CREA|APP|UPD|DEL|[SCAUD])[^\]]*$)""",
         RegexOption.IGNORE_CASE
     )
 
-    // Regex for completed ChatRefId tag: [#z4k9m]
     private val completedChatRefRegex = Regex("""\[#[ztmo][0-9a-z]{4}\]""", RegexOption.IGNORE_CASE)
 
-    // Regex for pending/partial ChatRefId at the tail of a streaming string: [# or [#z or [#z4k9m
     private val pendingTailChatRefRegex = Regex("""\[#(?:[ztmo][0-9a-z]{0,4})?$""", RegexOption.IGNORE_CASE)
     private val MULTI_NEWLINE_REGEX = Regex("""\n{3,}""")
     private val DIGITS_REGEX = Regex("""\d+""")
 
-    /**
-     * Strips fully completed command tags AND temporarily suppresses unclosed trailing command tags
-     * so that raw syntax does not flicker on the UI while being streamed.
-     */
     fun cleanLive(raw: String): String {
         if (raw.isBlank()) return ""
-        // 1. Strip completed command tags and completed chat ref IDs
         var stripped = completedCommandRegex.replace(raw, "")
         stripped = completedChatRefRegex.replace(stripped, "")
-        // 2. Suppress unclosed trailing command prefix (including dangling '[') and partial chat refs
         val cleanTail = pendingTailCommandRegex.replace(stripped, "")
         return pendingTailChatRefRegex.replace(cleanTail, "").trimEnd()
     }
 
-    /**
-     * Strips all completed command tags from final completed text, normalizing excessive whitespace.
-     * Also cleans any dangling incomplete command tags if stream was cut off.
-     */
     fun cleanFinal(raw: String): String {
         if (raw.isBlank()) return ""
         var stripped = completedCommandRegex.replace(raw, "")
@@ -681,9 +605,6 @@ object CommandStripper {
         return cleanRefTail.replace(MULTI_NEWLINE_REGEX, "\n\n").trim()
     }
 
-    /**
-     * Extracts structured [NoteCommand] list from raw model output.
-     */
     fun extractCommands(raw: String): List<NoteCommand> {
         if (raw.isBlank()) return emptyList()
         val commands = mutableListOf<NoteCommand>()
@@ -741,7 +662,6 @@ object CommandStripper {
     private fun parseCreateParameters(body: String): NoteCommand.Create? {
         if (body.isBlank()) return null
 
-        // 1. Prioritize '|' delimiter with limit = 3
         if (body.contains('|')) {
             val parts = body.split('|', limit = 3)
             if (parts.size < 2) return null
@@ -780,7 +700,6 @@ object CommandStripper {
             )
         }
 
-        // 2. Backward compatibility fallback for ':' delimiter
         val firstSplitIndex = body.indexOf(':')
         if (firstSplitIndex == -1) return null
 
@@ -813,7 +732,6 @@ object CommandStripper {
     private fun parseAppendParameters(body: String): NoteCommand.Append? {
         if (body.isBlank()) return null
 
-        // 1. Prioritize '|' delimiter with limit = 2
         if (body.contains('|')) {
             val parts = body.split('|', limit = 2)
             if (parts.size < 2) return null
@@ -824,7 +742,6 @@ object CommandStripper {
             return NoteCommand.Append(id, textToAppend)
         }
 
-        // 2. Backward compatibility fallback for ':' delimiter
         val splitIndex = body.indexOf(':')
         if (splitIndex == -1) return null
 
@@ -839,7 +756,6 @@ object CommandStripper {
     private fun parseUpdateParameters(body: String): NoteCommand.Update? {
         if (body.isBlank()) return null
 
-        // 1. Prioritize '|' delimiter with limit = 2
         if (body.contains('|')) {
             val parts = body.split('|', limit = 2)
             if (parts.size < 2) return null
@@ -849,7 +765,6 @@ object CommandStripper {
             return NoteCommand.Update(id, newContent)
         }
 
-        // 2. Backward compatibility fallback for ':' delimiter
         val splitIndex = body.indexOf(':')
         if (splitIndex == -1) return null
 

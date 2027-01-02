@@ -18,11 +18,9 @@ class GeminiPromptBuilderTest {
             persona = PromptPersona.GENTLE_ASSISTANT
         )
 
-        // Khẳng định prompt Vòng 2 hoàn toàn không chứa thẻ nháp
         assertFalse("Prompt không được chứa thẻ mở <scratchpad>", prompt.contains("<scratchpad>"))
         assertFalse("Prompt không được chứa thẻ đóng </scratchpad>", prompt.contains("</scratchpad>"))
 
-        // Khẳng định có chỉ thị tư duy nội bộ và yêu cầu xuất trực tiếp 2 phần
         assertTrue("Prompt phải có Chỉ thị tư duy nội bộ", prompt.contains("CHỈ THỊ TƯ DUY NỘI BỘ (SYSTEM REASONING GUIDELINES)"))
         assertTrue("Prompt phải yêu cầu xuất trực tiếp 2 phần", prompt.contains("TRỰC TIẾP XUẤT 2 PHẦN"))
     }
@@ -47,20 +45,15 @@ class GeminiPromptBuilderTest {
             previousSummary = "Ca trước đã chốt đơn thành công"
         )
 
-        // Verify that custom context is injected
         assertTrue(prompt.contains("Tôi là Giám đốc kinh doanh công ty X"))
 
-        // Verify persona instructions
         assertTrue(prompt.contains(PromptPersona.GENTLE_ASSISTANT.systemRole))
 
-        // Verify user interactive query
         assertTrue(prompt.contains("Tập trung vào đơn hàng lớn"))
 
-        // Verify reference to previous summary and overdue task retention
         assertTrue(prompt.contains("Ca trước đã chốt đơn thành công"))
         assertTrue(prompt.contains("thêm 1 đến 2 phiên sau khi quá hạn"))
 
-        // Verify notification content
         assertTrue(prompt.contains("Nguyễn Văn A"))
         assertTrue(prompt.contains("Giao hợp đồng trước 17h"))
     }
@@ -87,18 +80,14 @@ class GeminiPromptBuilderTest {
             notesSnippet = "[MEMORY BANK: User prefers concise bullet points]"
         )
 
-        // Verify no scratchpad tags
         assertFalse("English prompt must not contain <scratchpad>", prompt.contains("<scratchpad>"))
         assertFalse("English prompt must not contain </scratchpad>", prompt.contains("</scratchpad>"))
 
-        // Verify English reasoning guidelines and output format
         assertTrue("English prompt must contain internal reasoning guidelines", prompt.contains("=== SYSTEM REASONING GUIDELINES (INTERNAL REASONING ONLY) ==="))
         assertTrue("English prompt must specify direct 2-part format", prompt.contains("DIRECT 2-PART OUTPUT"))
 
-        // Verify persona English fields
         assertTrue(prompt.contains(PromptPersona.GENTLE_ASSISTANT.getSystemRole(com.csorca.orcaaitu.ui.locale.AppLanguage.ENGLISH)))
 
-        // Verify injected context, user query, previous summary, memory bank, and notifications
         assertTrue(prompt.contains("I am a Product Manager at TechCorp"))
         assertTrue(prompt.contains("Focus on urgent deliverables"))
         assertTrue(prompt.contains("Previous session had 2 pending tickets"))

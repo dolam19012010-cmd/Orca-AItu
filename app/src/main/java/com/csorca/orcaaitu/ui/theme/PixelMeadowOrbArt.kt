@@ -9,12 +9,6 @@ import kotlin.math.pow
 import kotlin.math.roundToInt
 import kotlin.math.sin
 
-/**
- * Pure Kotlin 16-bit pixel-art rasterizer for the PIXEL_NATURE collapsed floating bubble:
- * - 64x64 sunlit meadow orb with Q4-B overhanging oak-leaf canopy (7h30 -> 12h30) and
- *   curved bottom-right oak wood branch & leaves (no outer closed border).
- * - 16x16 crimson Pixel Red Poppy badge replacing the standard unread red dot at 1h30.
- */
 object PixelMeadowOrbArt {
 
     const val ORB_GRID_SIZE = 64
@@ -67,7 +61,6 @@ object PixelMeadowOrbArt {
             }
         }
 
-        // 1. Soft pixel elevation shadow under the unbordered core disc
         for (gy in 0 until n) {
             for (gx in 0 until n) {
                 if (inDisc(gx - 0.5f, gy - 2.0f)) {
@@ -76,7 +69,6 @@ object PixelMeadowOrbArt {
             }
         }
 
-        // 2. Sunlit meadow scene inside the 0px-border circular disc
         for (gy in 0 until n) {
             for (gx in 0 until n) {
                 if (!inDisc(gx.toFloat(), gy.toFloat())) continue
@@ -127,7 +119,6 @@ object PixelMeadowOrbArt {
             }
         }
 
-        // 3. Interior tree & micro wildflowers inside meadow
         val innerRDiscSq = (rDisc - 0.5f) * (rDisc - 0.5f)
         fun stampMicro(points: Array<IntArray>, col: Int) {
             for (pt in points) {
@@ -144,7 +135,6 @@ object PixelMeadowOrbArt {
         stampMicro(arrayOf(intArrayOf(14, 39), intArrayOf(15, 39), intArrayOf(29, 48)), 0xFFF472B6.toInt())
         stampMicro(arrayOf(intArrayOf(22, 42), intArrayOf(22, 43), intArrayOf(12, 42)), 0xFFA78BFA.toInt())
 
-        // 4. Whisper cloud behind upper-left foliage canopy
         for (gy in 7..21) {
             for (gx in 10..36) {
                 val dxC = (gx - 28f) / 7.5f
@@ -155,7 +145,6 @@ object PixelMeadowOrbArt {
             }
         }
 
-        // 5. Q4-B deep forest leaf canopy wrapping 7h30 -> 12h30 (leaving 1h30 clear for Poppy badge)
         val clusters = arrayOf(
             floatArrayOf(9f, 34f, 3.4f, 3.2f),
             floatArrayOf(7f, 29f, 4.6f, 4.0f),
@@ -168,7 +157,6 @@ object PixelMeadowOrbArt {
             floatArrayOf(35f, 9f, 3.4f, 2.8f)
         )
 
-        // Subtle dark-green contact shadow inside disc under canopy
         for (gy in 3..44) {
             for (gx in 2..42) {
                 if (!inDisc(gx.toFloat(), gy.toFloat())) continue
@@ -185,14 +173,12 @@ object PixelMeadowOrbArt {
             }
         }
 
-        // Small rustic twig anchor supporting left drop-leaf at ~7h30
         put(8, 36, 0xFF5C3A21.toInt())
         put(9, 37, 0xFF6E4B32.toInt())
         put(9, 38, 0xFF3E2718.toInt())
         put(10, 38, 0xFF966A47.toInt())
         put(10, 39, 0xFF3E2718.toInt())
 
-        // Layered bumpy foliage pixels
         for (gy in 2..44) {
             for (gx in 1..43) {
                 var f = 0f
@@ -232,7 +218,6 @@ object PixelMeadowOrbArt {
             }
         }
 
-        // Tiny bright meadow blossoms perched cleanly on the canopy
         val canopyFlowers = arrayOf(
             intArrayOf(15, 14, 0xFFFFFFFF.toInt()),
             intArrayOf(16, 14, 0xFFFACC15.toInt()),
@@ -247,7 +232,6 @@ object PixelMeadowOrbArt {
             put(fl[0], fl[1], fl[2])
         }
 
-        // 6. Bottom-right embracing curved oak wood branch with bark striations and leaves
         for (gy in 30 until n) {
             for (gx in 24 until n) {
                 val dx = gx - mid
@@ -303,7 +287,7 @@ object PixelMeadowOrbArt {
 
     fun buildPixelPoppyBadgePixels(): IntArray {
         val n = POPPY_BADGE_GRID_SIZE
-        val center = (n - 1) / 2f // 7.5f so 1px white rim fits cleanly inside 16x16 with zero clipping
+        val center = (n - 1) / 2f
         val buf = IntArray(n * n)
 
         fun poppyRadius(dx: Float, dy: Float): Pair<Float, Float> {
@@ -313,7 +297,6 @@ object PixelMeadowOrbArt {
             return rPoppy to wave
         }
 
-        // Crisp white outer halo for visibility across bright/dark backgrounds
         for (py in 0 until n) {
             for (px in 0 until n) {
                 val dx = px - center
@@ -326,7 +309,6 @@ object PixelMeadowOrbArt {
             }
         }
 
-        // Cupped crimson scarlet poppy petals + plum core + golden pollen flecks
         for (py in 0 until n) {
             for (px in 0 until n) {
                 val dx = px - center

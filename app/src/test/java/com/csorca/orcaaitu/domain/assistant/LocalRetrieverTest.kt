@@ -26,16 +26,6 @@ import org.junit.Before
 import org.junit.Test
 import java.util.concurrent.atomic.AtomicLong
 
-/**
- * Pure JUnit4 Unit Tests for [LocalRetriever] covering Milestone M1:
- * - Injection of activeAlarms into Round 2 prompt.
- * - Fallback to smartAlarmDao when activeAlarms parameter is empty.
- * - Injection of previousSummary into Round 2 prompt.
- * - Inclusion of sessionInfo in Round 2 prompt.
- * - Inclusion of notesCatalog (smart_notes) in Round 2 prompt with 0-byte private note leak.
- * - Task vs Note disambiguation rules & quick action instructions in systemInstruction.
- * - Full backward compatibility when optional parameters take defaults.
- */
 class LocalRetrieverTest {
 
     private lateinit var fakeNoteDao: FakeSharedNoteDao
@@ -115,7 +105,7 @@ class LocalRetrieverTest {
         val context = localRetriever.retrieve(
             userPrompt = "Danh sách việc",
             decision = decision,
-            activeAlarms = emptyList() // Empty: should fallback to smartAlarmDao.getActiveAlarms()
+            activeAlarms = emptyList()
         )
 
         val prompt = context.assembledRound2Prompt
@@ -201,7 +191,7 @@ class LocalRetrieverTest {
         val context = localRetriever.retrieve(
             userPrompt = "Có ghi chú nào trong kho không?",
             decision = decision,
-            notesCatalog = emptyList() // triggers fallback to noteRepository.getCatalogForAi()
+            notesCatalog = emptyList()
         )
 
         val prompt = context.assembledRound2Prompt
@@ -295,9 +285,6 @@ class LocalRetrieverTest {
     }
 }
 
-/**
- * Thread-safe JVM in-memory implementation of [SmartAlarmDao] for unit testing.
- */
 internal class FakeSmartAlarmDao : SmartAlarmDao {
     private val lock = Any()
     private val _alarmsFlow = MutableStateFlow<Map<String, SmartAlarmEntity>>(emptyMap())
@@ -412,9 +399,6 @@ internal class FakeSmartAlarmDao : SmartAlarmDao {
     }
 }
 
-/**
- * Thread-safe JVM in-memory implementation of [SummaryDao] for unit testing.
- */
 internal class FakeSummaryDao : SummaryDao {
     private val lock = Any()
     private val nextId = AtomicLong(1L)

@@ -1,8 +1,5 @@
 package com.csorca.orcaaitu.domain.screenagent
 
-/**
- * Pure JVM representation of an Android UI bounding box in screen pixels.
- */
 data class ScreenBounds(
     val left: Int,
     val top: Int,
@@ -17,9 +14,6 @@ data class ScreenBounds(
     fun isValid(): Boolean = right > left && bottom > top
 }
 
-/**
- * Compact, binder-free UI node captured from AccessibilityService.
- */
 data class ScreenUiNode(
     val id: Int,
     val className: String,
@@ -46,9 +40,6 @@ data class ScreenUiNode(
         }
 }
 
-/**
- * Immutable snapshot of the active foreground app window (excluding OrcaAuto's own overlay).
- */
 data class ScreenSnapshot(
     val packageName: String,
     val activityLabel: String = "",
@@ -89,10 +80,6 @@ data class ScreenSnapshot(
     }
 }
 
-/**
- * Formats [ScreenSnapshot] into a concise numbered accessibility tree for LLMs.
- * Strictly redacts password node values so secrets never leave the device.
- */
 object ScreenTreeFormatter {
     const val PASSWORD_REDACTED = "[MẬT KHẨU ĐÃ ẨN]"
     const val DEFAULT_MAX_NODES = 100

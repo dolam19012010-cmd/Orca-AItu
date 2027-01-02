@@ -68,7 +68,6 @@ fun AppWallpaperBackground(
                             inJustDecodeBounds = true
                         }
                         BitmapFactory.decodeFile(file.absolutePath, opts)
-                        // Downsample high-res camera photos to prevent GPU upload stall on first draw
                         var sample = 1
                         while (opts.outWidth / sample > 1080 || opts.outHeight / sample > 1920) {
                             sample *= 2
@@ -104,7 +103,6 @@ fun AppWallpaperBackground(
                 WallpaperColorExtractor.computeAdaptiveScrimAlphas(wallpaperAvgColor, mode)
             }
 
-            // Render Wallpaper according to selected Mode
             when (mode) {
                 WallpaperMode.CLEAR -> {
                     Image(
@@ -113,7 +111,6 @@ fun AppWallpaperBackground(
                         contentScale = ContentScale.Crop,
                         modifier = Modifier.fillMaxSize()
                     )
-                    // Adaptive translucent scrim (Liquid Glass clear on normal photos, legible on bright ones)
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
@@ -142,7 +139,6 @@ fun AppWallpaperBackground(
                             .fillMaxSize()
                             .then(blurModifier)
                     )
-                    // Frosted glass adaptive overlay
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
@@ -168,7 +164,6 @@ fun AppWallpaperBackground(
             }
         }
 
-        // Child App UI on top (Zero unnecessary recompositions during gyro motion)
         content()
     }
 }
@@ -188,25 +183,20 @@ private fun DynamicWallpaperLayer(
         modifier = Modifier
             .fillMaxSize()
             .graphicsLayer {
-                // Deferred state read inside graphicsLayer phase -> 0 recompositions during gyro motion
                 val smoothTiltX = tiltXState.floatValue
                 val smoothTiltY = tiltYState.floatValue
 
-                // Subtle baseline zoom (1.10x) - fixed scale, zero sudden zoom pop on launch
                 scaleX = 1.10f
                 scaleY = 1.10f
 
-                // Generous 2D translation amplitude (18dp horizontal & vertical) comfortably inside 1.10x margin
                 translationX = smoothTiltX * 18.dp.toPx()
                 translationY = smoothTiltY * 18.dp.toPx()
 
-                // Lively 3D perspective rotation on both axes
                 rotationY = smoothTiltX * 4.2f
                 rotationX = -smoothTiltY * 4.2f
                 cameraDistance = 16f * density
             }
     )
-    // Adaptive translucent gradient scrim
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -263,14 +253,11 @@ private fun rememberGyroscopeTiltStates(enabled: Boolean): Pair<FloatState, Floa
             private val rotationMatrix = FloatArray(9)
             private val orientation = FloatArray(3)
 
-            // Dynamic Continuous Auto-Centering (Quy hồi góc tham chiếu)
             private var hasInit = false
             private var refX = 0f
             private var refY = 0f
 
-            // Sensitivity threshold (~0.22 rad or ~12.6 degrees tilt for full deflection)
             private val maxSpan = 0.22f
-            // Regression rate: continuously pulls reference center towards current holding posture
             private val regressionRate = 0.012f
 
             private fun angleDiff(target: Float, current: Float): Float {
@@ -288,8 +275,8 @@ private fun rememberGyroscopeTiltStates(enabled: Boolean): Pair<FloatState, Floa
                 if (event.sensor.type == Sensor.TYPE_ROTATION_VECTOR) {
                     SensorManager.getRotationMatrixFromVector(rotationMatrix, event.values)
                     SensorManager.getOrientation(rotationMatrix, orientation)
-                    rawX = orientation[2] // roll (radians)
-                    rawY = orientation[1] // pitch (radians)
+                    rawX = orientation[2]
+                    rawY = orientation[1]
                 } else {
                     val ax = event.values[0] / 9.81f
                     val ay = event.values[1] / 9.81f
@@ -333,7 +320,6 @@ private fun rememberGyroscopeTiltStates(enabled: Boolean): Pair<FloatState, Floa
         }
     }
 
-    // Frame-synced 60/120fps Main-thread smoothing eliminates sensor-cadence stair-stepping
     LaunchedEffect(shouldListen) {
         if (!shouldListen) return@LaunchedEffect
         var lastFrameNanos = 0L

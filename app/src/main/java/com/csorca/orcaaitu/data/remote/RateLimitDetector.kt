@@ -2,19 +2,10 @@ package com.csorca.orcaaitu.data.remote
 
 import java.io.IOException
 
-/**
- * Exception thrown when an AI provider returns HTTP 429 or quota exhaustion payloads.
- */
 class RateLimitException(message: String, cause: Throwable? = null) : IOException(message, cause)
 
-/**
- * Utility for detecting rate-limiting (HTTP 429) or quota exhaustion across LLM providers.
- */
 object RateLimitDetector {
 
-    /**
-     * Determines whether an HTTP status code or response body represents rate-limiting / quota exhaustion.
-     */
     fun isRateLimit(httpCode: Int, responseBody: String = ""): Boolean {
         if (httpCode == 429) return true
         val lower = responseBody.lowercase()
@@ -25,9 +16,6 @@ object RateLimitDetector {
                 lower.contains("exhausted your capacity")
     }
 
-    /**
-     * Recursively inspects a Throwable to determine if it represents a rate-limit condition.
-     */
     fun isRateLimit(throwable: Throwable?): Boolean {
         if (throwable == null) return false
         var curr: Throwable? = throwable

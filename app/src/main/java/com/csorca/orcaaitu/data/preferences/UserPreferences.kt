@@ -58,7 +58,6 @@ class UserPreferences private constructor(context: Context) {
         .registerTypeAdapter(SummarySessionConfig::class.java, SummarySessionConfigDeserializer())
         .create()
 
-    // In-memory thread-safe cache for recent senders per package (O(1) lookups, zero disk reads/Gson serialization churn)
     private val _recentSendersCache = ConcurrentHashMap<String, List<String>>()
 
     init {
@@ -209,7 +208,6 @@ class UserPreferences private constructor(context: Context) {
             }
         }
 
-        // Backward compatibility: migrate legacy single key if present
         val legacyKey = try {
             prefs.getString(KEY_GEMINI_API_KEY, "") ?: ""
         } catch (e: Throwable) {
@@ -247,7 +245,6 @@ class UserPreferences private constructor(context: Context) {
         if (trimmed.isBlank()) return null
 
         val currentList = _keyPoolFlow.value.toMutableList()
-        // Prevent duplicate keys
         if (currentList.any { it.rawKey == trimmed }) return null
 
         val newConfig = ApiKeyConfig.fromRawKey(trimmed, customModel)
@@ -1028,7 +1025,6 @@ class UserPreferences private constructor(context: Context) {
         val cleanName = senderName.trim().take(80)
         if (cleanName.isBlank() || cleanName.length < 2) return
 
-        // Fast-path: Check top item from in-memory cache without locking or disk reads
         val currentList = _recentSendersCache[canonical]
         if (currentList != null && currentList.isNotEmpty() && currentList[0].equals(cleanName, ignoreCase = true)) {
             return
@@ -1048,7 +1044,6 @@ class UserPreferences private constructor(context: Context) {
             val immutableList = mutableList.toList()
             _recentSendersCache[canonical] = immutableList
 
-            // Persist updated snapshot asynchronously to SharedPreferences
             try {
                 val snapshot = HashMap<String, List<String>>(_recentSendersCache)
                 prefs.edit().putString(KEY_RECENT_SENDERS, gson.toJson(snapshot)).apply()
@@ -1104,7 +1099,6 @@ class UserPreferences private constructor(context: Context) {
             )
         }
 
-        // Migrate back to preferences if json was missing "aiLanguage" so subsequent reads have modern schema
         if (json != null && !json.contains("\"aiLanguage\"")) {
             try {
                 prefs.edit().putString(KEY_SUMMARY_SESSIONS, gson.toJson(result)).apply()
@@ -1271,10 +1265,6 @@ class UserPreferences private constructor(context: Context) {
         saveAllQueuedPromptsLocked(mutable)
     }
 
-    /**
-     * Removes only the leading [consumedSnapshot] entries so any new deferred prompt added concurrently
-     * while a scheduled shift is executing stays preserved for the subsequent shift.
-     */
     fun consumeQueuedPrompts(sessionId: String, consumedSnapshot: List<String>) = synchronized(queuedPromptsLock) {
         if (consumedSnapshot.isEmpty()) return@synchronized
         val current = _queuedSessionPromptsFlow.value[sessionId].orEmpty()

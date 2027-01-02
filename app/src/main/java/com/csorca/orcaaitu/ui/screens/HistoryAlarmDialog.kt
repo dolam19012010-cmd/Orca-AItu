@@ -187,7 +187,6 @@ fun TaskAlarmConfigDialog(
                 val panelShape8 = aituThemeShape(isPixelNature, 8.dp)
                 val panelShape12 = aituThemeShape(isPixelNature, 12.dp)
                 val panelShape6 = aituThemeShape(isPixelNature, 6.dp)
-                // Section 1: Ghim nhiệm vụ lên đầu bảng
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -233,7 +232,6 @@ fun TaskAlarmConfigDialog(
                     }
                 }
 
-                // Section 2: Checkbox Báo Thức
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -264,10 +262,8 @@ fun TaskAlarmConfigDialog(
                     }
                 }
 
-                // If alarm is enabled: show alarm controls
                 AnimatedVisibility(visible = isAlarmEnabled) {
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        // Large Time Display & Date Label
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -293,7 +289,6 @@ fun TaskAlarmConfigDialog(
                             }
                         }
 
-                        // Far future tip
                         if (parsedDateTime?.isFarFuture == true) {
                             Box(
                                 modifier = Modifier
@@ -330,7 +325,6 @@ fun TaskAlarmConfigDialog(
                             }
                         }
 
-                        // Quick delta adjustment chips
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween
@@ -354,7 +348,6 @@ fun TaskAlarmConfigDialog(
                             }
                         }
 
-                        // Cascade mode selection (x1, x2, x3)
                         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             Text(
                                 text = "CHẾ ĐỘ CHUÔNG BÁO LIÊN TIẾP",
@@ -394,7 +387,6 @@ fun TaskAlarmConfigDialog(
                                 }
                             }
 
-                            // Interval spacing adjustment row: Only shown for x2 and x3
                             if (cascadeMode != AlarmCascadeMode.X1) {
                                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                     Row(
@@ -451,7 +443,6 @@ fun TaskAlarmConfigDialog(
                             }
                         }
 
-                        // Live Preview
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -494,7 +485,6 @@ fun TaskAlarmConfigDialog(
                             }
                         }
 
-                        // If alarm already placed: show instant Delete/Cancel button
                         if (currentAlarmState != null) {
                             Button(
                                 onClick = {
@@ -520,11 +510,9 @@ fun TaskAlarmConfigDialog(
         confirmButton = {
             Button(
                 onClick = {
-                    // 1. Save pin state
                     prefs.setTaskPinned(cleanTitle, isPinned)
                     onPinChanged()
 
-                    // 2. Handle alarm scheduling or cancellation
                     if (isAlarmEnabled) {
                         if (currentAlarmState != null && !currentAlarmId.isNullOrBlank()) {
                             SystemAlarmHelper.disarmAlarmHardwareOnly(context, task.title, currentAlarmId)
@@ -557,7 +545,6 @@ fun TaskAlarmConfigDialog(
                             ).show()
                         }
                     } else {
-                        // Alarm unchecked
                         if (currentAlarmState != null) {
                             SystemAlarmHelper.cancelSmartAlarms(context, task.title, currentAlarmId)
                             onAlarmCancelled()

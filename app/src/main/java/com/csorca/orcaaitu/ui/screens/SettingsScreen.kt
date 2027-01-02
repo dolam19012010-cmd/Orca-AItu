@@ -423,7 +423,6 @@ fun SettingsScreen(
                             stream.copyTo(out)
                         }
                     }
-                    // Clean up previous custom_wallpaper files so cache stays bounded
                     context.filesDir.listFiles { f ->
                         f.name.startsWith("custom_wallpaper") && f.name.endsWith(".jpg") && f.absolutePath != destFile.absolutePath
                     }?.forEach { oldFile ->
@@ -497,7 +496,6 @@ fun SettingsScreen(
         }
     }
 
-    // System Permissions tracking
     var isNotificationAccessGranted by remember { mutableStateOf(false) }
     var isBatteryOptIgnored by remember { mutableStateOf(false) }
     var isOverlayGranted by remember { mutableStateOf(false) }
@@ -590,7 +588,6 @@ fun SettingsScreen(
                     }
                 }
 
-                // Banner: Cấu hình đề xuất (Cấp quyền hệ thống) - Tự ẩn mượt mà khi cấp đủ hoặc khi người dùng bấm ẩn
                 AnimatedVisibility(
                     visible = !allPermissionsGranted && !isBannerDismissed,
             enter = fadeIn(tween(250)) + expandVertically(tween(250)),
@@ -610,7 +607,6 @@ fun SettingsScreen(
             }
         }
 
-        // Top-level Session Switcher Bar (App-Cloning Độc Lập)
         item(key = "session_switcher") {
         val switcherPalette = LocalAituColors.current
         val isPixelNatureSwitcher = !switcherPalette.isCustomWallpaper && switcherPalette.preset == AppThemePreset.PIXEL_NATURE
@@ -747,7 +743,6 @@ fun SettingsScreen(
         }
         }
 
-        // Category 11: Ngôn ngữ (& Múi giờ)
         item(key = "cat_11") {
         SettingsCategoryCard(
             isExpanded = expandedSectionIndex == 11,
@@ -776,7 +771,6 @@ fun SettingsScreen(
         }
         }
 
-        // Category 0: Bộ lọc tin nhắn
         item(key = "cat_0") {
         SettingsCategoryCard(
             isExpanded = expandedSectionIndex == 0,
@@ -811,7 +805,6 @@ fun SettingsScreen(
         }
         }
 
-        // Category 1: Khung giờ tóm tắt
         item(key = "cat_1") {
         SettingsCategoryCard(
             isExpanded = expandedSectionIndex == 1,
@@ -887,7 +880,6 @@ fun SettingsScreen(
         }
         }
 
-        // Category 2: Universal AI Key & Mô hình AI
         item(key = "cat_2") {
         androidx.compose.runtime.LaunchedEffect(expandedSectionIndex, aiSourceMode) {
             if (expandedSectionIndex == 2 && aiSourceMode == AiKeySourceMode.MANAGED_CODE && proxyAccessCode.isNotBlank() && !isCheckingProxyCode) {
@@ -1000,7 +992,6 @@ fun SettingsScreen(
         }
         }
 
-        // Category Quáº£n LÃ½ Äa PhiÃªn (App Cloning)
         item(key = "cat_99") {
         SettingsCategoryCard(
             isExpanded = expandedSectionIndex == 99,
@@ -1047,7 +1038,6 @@ fun SettingsScreen(
         }
         }
 
-        // Category 4: Trí nhớ ngữ cảnh (gộp Văn phong AI vào cùng mục)
         item(key = "cat_4") {
         SettingsCategoryCard(
             isExpanded = expandedSectionIndex == 4,
@@ -1146,7 +1136,6 @@ fun SettingsScreen(
         }
         }
 
-        // Category 5: Hình nền
         item(key = "cat_5") {
         SettingsCategoryCard(
             isExpanded = expandedSectionIndex == 5,
@@ -1183,7 +1172,6 @@ fun SettingsScreen(
         }
         }
 
-        // Category 6: Bong bóng nổi
         item(key = "cat_6") {
         SettingsCategoryCard(
             isExpanded = expandedSectionIndex == 6,
@@ -1236,7 +1224,6 @@ fun SettingsScreen(
         }
         }
 
-        // Category 7: Quyền hệ thống
         item(key = "cat_7") {
         SettingsCategoryCard(
             isExpanded = expandedSectionIndex == 7,
@@ -1255,7 +1242,6 @@ fun SettingsScreen(
         }
         }
 
-        // Category 12: Sao lưu & Dữ liệu (Tách từ Thông tin + Đặt lại dữ liệu)
         item(key = "cat_12") {
         SettingsCategoryCard(
             isExpanded = expandedSectionIndex == 12,
@@ -1286,7 +1272,6 @@ fun SettingsScreen(
         }
         }
 
-        // Category 10: Thông tin về AItu
         item(key = "cat_10") {
         SettingsCategoryCard(
             isExpanded = expandedSectionIndex == 10,
@@ -1323,7 +1308,6 @@ fun SettingsScreen(
         )
     }
 
-    // Modal Dialog: Add New Scheduled Hour
     if (showAddHourDialog) {
         AlertDialog(
             onDismissRequest = { showAddHourDialog = false },
@@ -1384,7 +1368,6 @@ fun SettingsScreen(
         )
     }
 
-    // Modal Dialog: Create New Cloned Session
     if (showCreateSessionDialog) {
         val emojis = listOf("\u26A1", "\uD83D\uDCBC", "\uD83D\uDCDA", "\uD83C\uDFE0", "\uD83C\uDFAF", "\uD83D\uDCAC", "\uD83E\uDD16", "\uD83D\uDD25")
         AlertDialog(
@@ -1481,7 +1464,6 @@ fun SettingsScreen(
         )
     }
 
-    // Modal Dialog: Detailed Test Results for All Keys
     if (showTestDialog && testReports != null) {
         val reports = testReports!!
         val successCount = reports.count { it.isSuccess }
@@ -1540,7 +1522,6 @@ fun SettingsScreen(
         )
     }
 
-    // Modal Dialog: Restore Backup
     if (showRestoreDialog) {
         AlertDialog(
             onDismissRequest = { if (!isRestoring) showRestoreDialog = false },

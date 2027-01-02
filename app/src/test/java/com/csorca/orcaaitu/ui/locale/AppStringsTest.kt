@@ -31,7 +31,6 @@ class AppStringsTest {
         )
 
         for ((vi, en) in pairs) {
-            // Navigation
             assertTrue(vi.navDashboard.isNotBlank())
             assertTrue(en.navDashboard.isNotBlank())
             assertTrue(vi.navHistory.isNotBlank())
@@ -41,7 +40,6 @@ class AppStringsTest {
             assertTrue(vi.navSettings.isNotBlank())
             assertTrue(en.navSettings.isNotBlank())
 
-            // Dashboard
             assertTrue(vi.dashboardTitle.isNotBlank())
             assertTrue(en.dashboardTitle.isNotBlank())
             assertTrue(vi.btnInstantAi.isNotBlank())
@@ -49,7 +47,6 @@ class AppStringsTest {
             assertTrue(vi.btnOpenBubble.isNotBlank())
             assertTrue(en.btnOpenBubble.isNotBlank())
 
-            // History
             assertTrue(vi.tabSummaries.isNotBlank())
             assertTrue(en.tabSummaries.isNotBlank())
             assertTrue(vi.tabRawMessages.isNotBlank())
@@ -59,7 +56,6 @@ class AppStringsTest {
             assertTrue(vi.btnVoiceBriefing.isNotBlank())
             assertTrue(en.btnVoiceBriefing.isNotBlank())
 
-            // Notes
             assertTrue(vi.notesTitle.isNotBlank())
             assertTrue(en.notesTitle.isNotBlank())
             assertTrue(vi.notesSearchPlaceholder.isNotBlank())
@@ -67,7 +63,6 @@ class AppStringsTest {
             assertTrue(vi.notesAssistantButton.isNotBlank())
             assertTrue(en.notesAssistantButton.isNotBlank())
 
-            // Settings & Localization
             assertTrue(vi.settingsTitle.isNotBlank())
             assertTrue(en.settingsTitle.isNotBlank())
             assertTrue(vi.permExactAlarmTitle.isNotBlank())
@@ -83,7 +78,6 @@ class AppStringsTest {
             assertTrue(vi.langAiHint.isNotBlank())
             assertTrue(en.langAiHint.isNotBlank())
 
-            // Floating Bubble
             assertTrue(vi.bubbleAskAi.isNotBlank())
             assertTrue(en.bubbleAskAi.isNotBlank())
             assertTrue(vi.bubbleSend.isNotBlank())

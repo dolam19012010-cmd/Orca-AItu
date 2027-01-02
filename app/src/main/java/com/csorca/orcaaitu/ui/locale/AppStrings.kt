@@ -6,13 +6,11 @@ import com.csorca.orcaaitu.BuildConfig
 data class AppStrings(
     val language: AppLanguage,
 
-    // Navigation
     val navHistory: String,
     val navNotes: String,
     val navDashboard: String,
     val navSettings: String,
 
-    // Common
     val cancel: String,
     val save: String,
     val confirm: String,
@@ -30,7 +28,6 @@ data class AppStrings(
     val on: String,
     val off: String,
 
-    // Dashboard
     val dashboardTitle: String,
     val dashboardSubtitle: String,
     val engineActive: String,
@@ -57,7 +54,6 @@ data class AppStrings(
     val permExactAlarmDesc: String,
     val btnGrant: String,
 
-    // History & Tasks
     val tabSummaries: String,
     val tabRawMessages: String,
     val filterAll: String,
@@ -95,7 +91,6 @@ data class AppStrings(
     val btnVoiceBriefing: String,
     val btnVoiceSpeaking: String,
 
-    // Notes Screen & Assistant Sheet
     val notesTitle: String,
     val notesSubtitle: String,
     val notesSearchPlaceholder: String,
@@ -112,11 +107,9 @@ data class AppStrings(
     val assistantSubtitle: String,
     val assistantInputPlaceholder: String,
 
-    // Settings Categories
     val settingsTitle: String,
     val settingsSubtitle: String,
 
-    // Category: Language & AI Localization
     val catLanguageTitle: String,
     val catLanguageSubtitle: String,
     val labelUiLanguage: String,
@@ -128,7 +121,6 @@ data class AppStrings(
     val langAuto: String,
     val langAiHint: String,
 
-    // Other Settings Categories
     val catApiKeyTitle: String,
     val catApiKeySubtitle: String,
     val catFilterTitle: String,
@@ -150,7 +142,6 @@ data class AppStrings(
     val catAboutTitle: String,
     val catAboutSubtitle: String,
 
-    // Bubble & Overlays
     val bubbleAskAi: String,
     val bubbleSend: String,
     val bubbleThinking: String,

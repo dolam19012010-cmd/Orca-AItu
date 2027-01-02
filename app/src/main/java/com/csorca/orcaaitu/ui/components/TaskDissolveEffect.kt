@@ -222,10 +222,6 @@ fun TaskDissolveContainer(
     }
 }
 
-/**
- * Hardware-accelerated View overlay drawing deterministic dust motes or 16-bit smoke/burn VFX
- * for floating bubble task rows with zero per-frame allocations inside [onDraw].
- */
 class TaskDissolveOverlayView(context: Context) : View(context) {
     init {
         isClickable = false
@@ -248,7 +244,6 @@ class TaskDissolveOverlayView(context: Context) : View(context) {
     private var particles: List<DissolveParticle> = emptyList()
     private var resolvedColors: IntArray = IntArray(0)
 
-    // Pre-allocated randomized Pixel Burn & Pixel Smoke parameters
     private val pocketCount = 5
     private val pocketNx = FloatArray(pocketCount)
     private val pocketNy = FloatArray(pocketCount)

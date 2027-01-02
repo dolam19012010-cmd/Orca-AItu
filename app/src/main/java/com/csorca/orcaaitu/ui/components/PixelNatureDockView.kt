@@ -296,11 +296,6 @@ private class PondRasterBuffer {
     }
 }
 
-/**
- * Unclipped 16-bit Pixel Nature bottom dock visual layer featuring wooden signposts,
- * a curved azure metaball water pond, and a flexible-spine Model C1 Orca with
- * leap cooldown and ODE landing intercept.
- */
 @Composable
 internal fun PixelNatureDockView(
     selectedTabIndex: Int,
@@ -318,7 +313,6 @@ internal fun PixelNatureDockView(
     val engine = remember { PixelNatureDockEngine(initialTab = selectedTabIndex) }
     val animTick = remember { mutableLongStateOf(0L) }
 
-    // Pre-allocated buffers for zero-GC pond rasterization and sprite caching inside Canvas onDraw
     val pondActive = remember { BooleanArray(3) }
     val pondCx = remember { FloatArray(3) }
     val pondInvRx = remember { FloatArray(3) }
@@ -382,7 +376,6 @@ internal fun PixelNatureDockView(
             val surfaceY = h * 0.64f
             val pixP = (2.15f * density).roundToInt().coerceAtLeast(2).toFloat()
 
-            // 1. Curved organic pixel azure pond & rushing suction stream
             val headPx = tabToPx(engine.waterHead)
             val tailPx = tabToPx(engine.waterTail)
             val minSX = min(headPx, tailPx)
@@ -546,7 +539,6 @@ internal fun PixelNatureDockView(
                 }
             }
 
-            // 2. Three wooden pixel signposts shifted closer to column vertical center
             val signPx = 1.65f * density
             val signBaseY = surfaceY + 9f * density
             val signW = (22f * signPx).roundToInt()
@@ -569,7 +561,6 @@ internal fun PixelNatureDockView(
                 )
             }
 
-            // 3. Water splashdown ripples & wake trail
             val leapScale = 42f * density
             for (r in engine.ripples) {
                 if (!r.active) continue
@@ -596,7 +587,6 @@ internal fun PixelNatureDockView(
                 )
             }
 
-            // 4. Flexible-spine Model C1 Orca (columns deform by wave + parabolic leap arch + 3D roll turn)
             val sp = (1.55f * density).roundToInt().coerceAtLeast(2).toFloat()
             val orcaPxX = tabToPx(engine.orcaXTab)
             val orcaPxY = surfaceY + engine.orcaYUnits * leapScale
@@ -608,7 +598,6 @@ internal fun PixelNatureDockView(
                 colDyBuffer = colDyBuffer
             )
 
-            // 5. Crisp pixel splash droplets
             for (d in engine.droplets) {
                 if (!d.active) continue
                 val dx = tabToPx(d.xTab)
@@ -622,7 +611,6 @@ internal fun PixelNatureDockView(
             }
         }
 
-        // Preserve full accessibility semantics & focus order for TalkBack without visual clutter
         Row(modifier = Modifier.fillMaxSize()) {
             for (index in 0..2) {
                 Box(

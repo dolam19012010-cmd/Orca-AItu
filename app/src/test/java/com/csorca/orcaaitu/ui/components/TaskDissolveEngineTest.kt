@@ -110,7 +110,6 @@ class TaskDissolveEngineTest {
         assertEquals(4, corners.size)
         val samples = corners.map { d -> roundedRectBorderPoint(w, h, r, d) }
         assertTrue(samples.all { s -> !s.x.isNaN() && !s.y.isNaN() && s.x in 0f..w && s.y in 0f..h })
-        // TL, TR, BR, BL quadrant ordering
         assertTrue("Top-left corner must be in upper-left quadrant", samples[0].x < w * 0.5f && samples[0].y < h * 0.5f)
         assertTrue("Top-right corner must be in upper-right quadrant", samples[1].x > w * 0.5f && samples[1].y < h * 0.5f)
         assertTrue("Bottom-right corner must be in lower-right quadrant", samples[2].x > w * 0.5f && samples[2].y > h * 0.5f)

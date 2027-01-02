@@ -33,12 +33,6 @@ import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.concurrent.atomic.AtomicLong
 
-/**
- * Manages loading, caching, and applying custom frosted wallpaper backgrounds
- * to the floating card in [FloatingBubbleService].
- *
- * Preserves zero-allocation draw cycles (commit 89f2938) and eliminates View reference leaks.
- */
 class BubbleWallpaperManager(
     context: Context,
     private val serviceScope: CoroutineScope
@@ -270,12 +264,6 @@ class BubbleWallpaperManager(
     }
 }
 
-/**
- * Custom [Drawable] that renders a frosted-glass background using the user's wallpaper.
- *
- * Implements zero-allocation draw cycles (commit 89f2938) by caching [RectF] bounds objects
- * and updating them exclusively in [onBoundsChange].
- */
 internal class FrostedWallpaperDrawable(
     private val bitmap: Bitmap,
     private val cornerRadius: Float,

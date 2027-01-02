@@ -843,10 +843,6 @@ internal fun pixelArtGridFor(kind: AituIconKind): Array<String> = when (kind) {
     AituIconKind.SWIPE -> GRID_SWIPE
 }
 
-/**
- * Renders crisp integer-aligned 16-bit pixel art matrices for all [AituIconKind] entries.
- * Zero per-draw heap allocations.
- */
 internal fun DrawScope.drawPixelArtIcon(
     kind: AituIconKind,
     tint: Color,
@@ -890,10 +886,6 @@ internal fun DrawScope.drawPixelArtIcon(
     }
 }
 
-/**
- * Native Android [Drawable] rendering any [AituIconKind] 12x12 pixel matrix for overlay Views
- * (zero per-draw allocations).
- */
 internal fun createPixelArtIconDrawable(
     context: Context,
     kind: AituIconKind,

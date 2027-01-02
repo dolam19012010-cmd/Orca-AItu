@@ -3,10 +3,6 @@ package com.csorca.orcaaitu.domain.screenagent
 import com.google.gson.JsonArray
 import com.google.gson.JsonObject
 
-/**
- * Standardized Gemini-schema tool declarations shared identically across
- * BYOK Gemini (`gemini-3.5-flash-lite`) and Cloud Proxy (`deepseek-v4.1-flash-1214`).
- */
 object AituToolRegistry {
 
     fun buildToolsJsonArray(): JsonArray {

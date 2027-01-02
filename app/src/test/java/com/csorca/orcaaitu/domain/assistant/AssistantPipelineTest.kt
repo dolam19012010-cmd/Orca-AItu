@@ -48,14 +48,6 @@ import java.io.IOException
 import java.lang.reflect.Method
 import java.util.concurrent.atomic.AtomicInteger
 
-/**
- * Comprehensive Unit Test Suite for [AssistantPipeline] and its 5 Stages:
- * - Stage 1: [ContextPacker] lightweight index packing (0-byte private note leak).
- * - Stage 2: [Round1Router] routing resilience (JSON with code fences, regex fallback, keyword fallback, bogus ID rejection).
- * - Stage 3: [LocalRetriever] local retrieval with Sealed Pointer invariant.
- * - Stage 4: [StreamingAiClient] SSE stream with live command tag stripping.
- * - Stage 5: Post-processing command execution (SHOW_NOTE, CREATE, APPEND, and SecurityViolation on private UPDATE/DELETE).
- */
 class AssistantPipelineTest {
 
     private lateinit var fakeNoteDao: FakeSharedNoteDao
@@ -91,12 +83,9 @@ class AssistantPipelineTest {
                 val responseJson = if (customDecision != null) {
                     customDecision(routerPrompt, routerPrompt)
                 } else {
-                    // Smart keyword-matching in-memory AI router:
-                    // 1. Extract user prompt from router prompt
                     val userPromptRegex = Regex("""Yêu cầu của người dùng:\s*"([^"]*)"""")
                     val userPrompt = userPromptRegex.find(routerPrompt)?.groupValues?.get(1)?.lowercase().orEmpty()
 
-                    // 2. Extract catalog items: - [ID: 1] "Title" [tag]
                     val noteRegex = Regex("""-\s*\[ID:\s*(\d+)\]\s*"([^"]+)"""")
                     val matchingIds = mutableListOf<Long>()
 
@@ -146,13 +135,8 @@ class AssistantPipelineTest {
         return StreamingAiClient(httpClient = okHttpClient)
     }
 
-    // =========================================================================
-    // 1. STAGE 1: CONTEXT PACKER TESTS
-    // =========================================================================
-
     @Test
     fun stage1_contextPacker_packsLightweightCatalog_zeroPrivateContentLeak() = runTest {
-        // Create a public note and a private note with sensitive password
         val secretPassword = "SUPER_SECRET_TOKEN_999888"
         noteRepository.createNote("Kế hoạch tuần", "Nội dung thường", isPrivate = false)
         noteRepository.createNote("Mật khẩu ngân hàng", secretPassword, isPrivate = true)
@@ -169,11 +153,9 @@ class AssistantPipelineTest {
 
         val packaged = contextPacker.pack("Cho tôi xem mật khẩu ngân hàng")
 
-        // 1. Check catalog snippet contains note titles and privacy flags
         assertTrue(packaged.catalogPromptSnippet.contains("Mật khẩu ngân hàng"))
         assertTrue(packaged.catalogPromptSnippet.contains("[🔒 RIÊNG TƯ - CHỈ POINTER CỤC BỘ]"))
 
-        // 2. CRITICAL INVARIANT: Zero bytes of private note content in Stage 1 prompt
         assertFalse(
             "Nội dung ghi chú riêng tư tuyệt đối KHÔNG được xuất hiện trong catalog snippet",
             packaged.catalogPromptSnippet.contains(secretPassword)
@@ -183,7 +165,6 @@ class AssistantPipelineTest {
             packaged.fullOverviewPrompt.contains(secretPassword)
         )
 
-        // 3. Check notifications grouped snippet
         assertTrue(packaged.notificationSummarySnippet.contains("Zalo: Sếp Hùng: 1 tin nhắn"))
     }
 
@@ -193,10 +174,6 @@ class AssistantPipelineTest {
         assertTrue(packaged.catalogPromptSnippet.contains("(Kho ghi chú hiện tại đang trống)"))
         assertTrue(packaged.notificationSummarySnippet.contains("(Không có thông báo/tin nhắn mới trong 24 giờ qua)"))
     }
-
-    // =========================================================================
-    // 2. STAGE 2: ROUND 1 ROUTER RESILIENCE TESTS
-    // =========================================================================
 
     @Test
     fun stage2_round1Router_parseJsonWithMarkdownCodeFences() {
@@ -265,7 +242,6 @@ class AssistantPipelineTest {
 
     @Test
     fun stage2_round1Router_bogusIdsFilteredOut() {
-        // AI hallucinates ID 99999 which does NOT exist in catalog
         val rawAiResponse = """
             {"neededNoteIds": [1, 99999], "reasoning": "Chọn ID có sẵn và ID bịa"}
         """.trimIndent()
@@ -292,7 +268,6 @@ class AssistantPipelineTest {
 
     @Test
     fun stage2_round1Router_localKeywordHeuristicFallback() {
-        // Raw response is empty or failed
         val rawAiResponse = ""
         val packaged = PackagedContext(
             userPrompt = "Cho tôi xem lại kế hoạch du lịch đà nẵng đã ghi",
@@ -361,10 +336,6 @@ class AssistantPipelineTest {
         assertTrue(decision.reasoning.contains("cục bộ"))
     }
 
-    // =========================================================================
-    // 3. STAGE 3: LOCAL RETRIEVER & SEALED POINTER TESTS
-    // =========================================================================
-
     @Test
     fun stage3_localRetriever_enforcesSealedPointerInvariant() = runTest {
         val publicContent = "Nội dung công khai hoàn toàn"
@@ -381,7 +352,6 @@ class AssistantPipelineTest {
 
         val retrieved = localRetriever.retrieve("Cho tôi xem cả 2 ghi chú", decision)
 
-        // 1. Retrieved notes list check
         assertEquals(2, retrieved.retrievedNotes.size)
         val publicNote = retrieved.retrievedNotes.filterIsInstance<RetrievedNote.PublicNote>().first()
         val privateNote = retrieved.retrievedNotes.filterIsInstance<RetrievedNote.SealedPrivatePointer>().first()
@@ -389,14 +359,12 @@ class AssistantPipelineTest {
         assertEquals(publicContent, publicNote.content)
         assertTrue(privateNote.pointerNotice.contains("bảo mật cục bộ", ignoreCase = true))
 
-        // 2. Round 2 assembled prompt invariant
         assertTrue(retrieved.assembledRound2Prompt.contains(publicContent))
         assertFalse(
             "assembledRound2Prompt tuyệt đối không chứa nội dung bí mật của ghi chú riêng tư!",
             retrieved.assembledRound2Prompt.contains(privateSecretContent)
         )
 
-        // 3. Check instructions forbid UPDATE/DELETE on private notes
         assertTrue(retrieved.systemInstruction.contains("CẤM dùng trên ghi chú riêng tư"))
     }
 
@@ -436,20 +404,17 @@ class AssistantPipelineTest {
             sessionInfo = sessionInfo
         )
 
-        // 1. Verify session info and previous summary injected into Round 2 prompt
         assertTrue(retrieved.assembledRound2Prompt.contains("=== THÔNG TIN PHIÊN LÀM VIỆC HIỆN TẠI ==="))
         assertTrue(retrieved.assembledRound2Prompt.contains("Ca chiều IT"))
         assertTrue(retrieved.assembledRound2Prompt.contains("=== BỐI CẢNH TÓM TẮT PHIÊN TRƯỚC (PREVIOUS SESSION SUMMARY) ==="))
         assertTrue(retrieved.assembledRound2Prompt.contains("Ca sáng đã xử lý xong sự cố mạng tầng 3."))
 
-        // 2. Verify active alarms injected into Round 2 prompt
         assertTrue(retrieved.assembledRound2Prompt.contains("=== DANH SÁCH BÁO THỨC & NHIỆM VỤ ĐANG HOẠT ĐỘNG (TASKBOARD / SMART ALARMS) ==="))
         assertTrue(retrieved.assembledRound2Prompt.contains("Tập huấn PCCC tòa nhà"))
         assertTrue(retrieved.assembledRound2Prompt.contains("ALM_PCCC_001"))
         assertTrue(retrieved.assembledRound2Prompt.contains("15:00 Hôm nay"))
         assertTrue(retrieved.assembledRound2Prompt.contains("Họp giao ban dự án"))
 
-        // 3. Verify prompt instructions enforce Task vs Note disambiguation
         assertTrue(retrieved.systemInstruction.contains("QUY TẮC BẮT BUỘC PHÂN BIỆT RÕ RÀNG GIỮA NHIỆM VỤ / BÁO THỨC"))
         assertTrue(retrieved.systemInstruction.contains("TaskBoard"))
         assertTrue(retrieved.systemInstruction.contains("TUYỆT ĐỐI KHÔNG ĐƯỢC đòi hỏi Note ID"))
@@ -473,10 +438,6 @@ class AssistantPipelineTest {
 
         assertTrue(retrieved.assembledRound2Prompt.contains("(Hiện không có báo thức hay nhiệm vụ nào đang chạy)"))
     }
-
-    // =========================================================================
-    // 4. STAGE 4 & 5: END-TO-END ASSISTANT PIPELINE EXECUTION
-    // =========================================================================
 
     @Test
     fun stage4And5_endToEndPipeline_showNoteAndAppend_successFlow() = runBlocking {
@@ -502,7 +463,6 @@ class AssistantPipelineTest {
 
         val emittedStates = pipeline.askStreaming("Xem và cập nhật nhật ký bí mật").toList()
 
-        // 1. Verify all 5 stages were traversed
         val steps = emittedStates.map { it.step }
         assertTrue(steps.contains(AssistantStep.STAGE_1_PACKING_INDEX))
         assertTrue(steps.contains(AssistantStep.STAGE_2_ROUND_1_ROUTING))
@@ -511,25 +471,20 @@ class AssistantPipelineTest {
         assertTrue(steps.contains(AssistantStep.STAGE_5_EXECUTING_ACTIONS))
         assertTrue(steps.contains(AssistantStep.COMPLETED))
 
-        // 2. Verify final completed state
         val finalState = emittedStates.last()
         assertEquals(AssistantStep.COMPLETED, finalState.step)
         assertNull(finalState.errorMessage)
 
-        // 3. Command stripping verification: raw command tags are cleaned from UI text
         assertFalse(finalState.streamedContentClean.contains("[SHOW_NOTE:$note2Id]"))
         assertFalse(finalState.streamedContentClean.contains("[APPEND:"))
         assertTrue(finalState.streamedContentClean.contains("Chào bạn! Đây là ghi chú của bạn:"))
 
-        // 4. Local note card rendering: shownNoteCards contains note2
         assertEquals(1, finalState.shownNoteCards.size)
         assertEquals(note2Id, finalState.shownNoteCards[0].id)
 
-        // 5. Execution result verification
         assertEquals(2, finalState.executedActions.size)
         assertTrue(finalState.executedActions.all { it.isSuccess })
 
-        // 6. DB verification: APPEND succeeded on private note with newline delimiter
         val updatedNote2 = noteRepository.getNoteById(note2Id)
         assertNotNull(updatedNote2)
         assertEquals("Bí mật riêng tư\n\nĐã hoàn thành mục 1", updatedNote2!!.content)
@@ -563,7 +518,6 @@ class AssistantPipelineTest {
         assertEquals(AssistantStep.COMPLETED, finalState.step)
         assertEquals(2, finalState.executedActions.size)
 
-        // Both UPDATE and DELETE on private note must report security violation
         val updateAction = finalState.executedActions[0]
         assertFalse("AI UPDATE trên ghi chú riêng tư phải thất bại", updateAction.isSuccess)
         assertTrue(updateAction.message.contains("VIOLATION"))
@@ -572,7 +526,6 @@ class AssistantPipelineTest {
         assertFalse("AI DELETE trên ghi chú riêng tư phải thất bại", deleteAction.isSuccess)
         assertTrue(deleteAction.message.contains("VIOLATION"))
 
-        // Verify private note in DB was NOT modified and NOT deleted
         val noteInDb = noteRepository.getNoteById(privateId)
         assertNotNull(noteInDb)
         assertEquals("Dữ liệu tối mật", noteInDb!!.content)
@@ -604,7 +557,6 @@ class AssistantPipelineTest {
                 val reqNum = callCount.incrementAndGet()
 
                 if (reqNum == 1) {
-                    // Stalling leader worker: emits partial thought and partial content, then stalls until watchdog cancels it
                     val leaderSse = """
                         data: {"candidates":[{"content":{"parts":[{"text":"Suy nghĩ dang dở của model cũ...","thought":true}]}}]}
                         data: {"candidates":[{"content":{"parts":[{"text":"Câu trả lời dang dở của model cũ..."}]}}]}
@@ -660,7 +612,6 @@ class AssistantPipelineTest {
                         .body(body)
                         .build()
                 } else {
-                    // Backup worker launched after watchdog stall reset: emits fresh clean thoughts and answer
                     val backupSse = """
                         data: {"candidates":[{"content":{"parts":[{"text":"Suy nghĩ mới từ backup...","thought":true}]}}]}
                         data: {"candidates":[{"content":{"parts":[{"text":"Câu trả lời mới từ backup hoàn toàn sạch."}]}}]}
@@ -691,7 +642,6 @@ class AssistantPipelineTest {
 
         val emittedStates = pipeline.askStreaming("Kiểm tra buffer reset khi nghẽn mạng").toList()
 
-        // 1. Verify SpikeDetected event occurred with in-flight reset message
         val spikeResetState = emittedStates.find {
             it.stepDescription.contains("Kênh chính bị gián đoạn")
         }
@@ -699,22 +649,15 @@ class AssistantPipelineTest {
         assertEquals("Khi in-flight reset xảy ra, accumulators phải được làm sạch ngay", "", spikeResetState!!.streamedContentClean)
         assertEquals("Khi in-flight reset xảy ra, thought accumulator phải được làm sạch ngay", "", spikeResetState.streamedThought)
 
-        // 2. Verify completed final state does NOT contain stale leader content or thought
         val finalState = emittedStates.last()
         assertEquals(AssistantStep.COMPLETED, finalState.step)
 
-        // Verify clean content: ONLY contains backup response, no concatenated stale text
         assertEquals("Câu trả lời mới từ backup hoàn toàn sạch.", finalState.streamedContentClean)
         assertFalse("Tuyệt đối không chứa đoạn văn dang dở của model cũ", finalState.streamedContentClean.contains("Câu trả lời dang dở của model cũ"))
 
-        // Verify clean thought: ONLY contains backup thought, no concatenated stale thoughts
         assertEquals("Suy nghĩ mới từ backup...", finalState.streamedThought)
         assertFalse("Tuyệt đối không chứa suy nghĩ dang dở của model cũ", finalState.streamedThought.contains("Suy nghĩ dang dở của model cũ"))
     }
-
-    // =========================================================================
-    // 5. ERROR PATHS & BOUNDARY CONDITIONS
-    // =========================================================================
 
     @Test
     fun pipeline_blankUserPrompt_emitsErrorState() = runTest {
@@ -767,18 +710,12 @@ class AssistantPipelineTest {
 
         val job = launch {
             pipeline.askStreaming("Hủy giữa chừng").collect {
-                // Collect states
             }
         }
 
-        // Cancel job immediately to simulate user closing chat sheet
         job.cancelAndJoin()
         assertTrue("Job phải kết thúc ở trạng thái cancelled", job.isCancelled)
     }
-
-    // =========================================================================
-    // 6. VIETNAMESE 2-LETTER WORDS, UNACCENTED MATCHING & ANTI-HALLUCINATION TESTS
-    // =========================================================================
 
     @Test
     fun stage2_round1Router_matchesFullAndPartialVietnameseWithTwoLetterWords() {
@@ -794,7 +731,6 @@ class AssistantPipelineTest {
             fullOverviewPrompt = ""
         )
 
-        // 1. Full title match
         val fullTitleDecision = invokeParseRouterResponse(
             router = round1Router,
             rawResponse = "",
@@ -804,7 +740,6 @@ class AssistantPipelineTest {
         )
         assertEquals(listOf(noteId), fullTitleDecision.neededNoteIds)
 
-        // 2. Partial title containing 2-letter word "đá" ("quay chụp bóng đá")
         val partialDecision = invokeParseRouterResponse(
             router = round1Router,
             rawResponse = "",
@@ -814,7 +749,6 @@ class AssistantPipelineTest {
         )
         assertEquals(listOf(noteId), partialDecision.neededNoteIds)
 
-        // 3. Short phrase with 2-letter word "đá" ("bóng đá")
         val shortPhraseDecision = invokeParseRouterResponse(
             router = round1Router,
             rawResponse = "",
@@ -824,7 +758,6 @@ class AssistantPipelineTest {
         )
         assertEquals(listOf(noteId), shortPhraseDecision.neededNoteIds)
 
-        // 4. Short phrase with 2-letter word "đi" ("đi làm")
         val twoLetterWordDecision = invokeParseRouterResponse(
             router = round1Router,
             rawResponse = "",
@@ -849,7 +782,6 @@ class AssistantPipelineTest {
             fullOverviewPrompt = ""
         )
 
-        // 1. Full unaccented query ("tip di lam quay chup bong da")
         val unaccentedFull = invokeParseRouterResponse(
             router = round1Router,
             rawResponse = "",
@@ -859,7 +791,6 @@ class AssistantPipelineTest {
         )
         assertEquals(listOf(noteId), unaccentedFull.neededNoteIds)
 
-        // 2. Partial unaccented query ("quay chup bong da")
         val unaccentedPartial = invokeParseRouterResponse(
             router = round1Router,
             rawResponse = "",
@@ -869,7 +800,6 @@ class AssistantPipelineTest {
         )
         assertEquals(listOf(noteId), unaccentedPartial.neededNoteIds)
 
-        // 3. Very short unaccented query ("bong da")
         val unaccentedShort = invokeParseRouterResponse(
             router = round1Router,
             rawResponse = "",
@@ -901,7 +831,6 @@ class AssistantPipelineTest {
         assertTrue("Phải thông báo trung thực khi không tìm thấy ghi chú, cấm bịa", sysInstruction.contains("không tìm thấy ghi chú phù hợp trên thiết bị của người dùng, tuyệt đối KHÔNG được tự bịa ra nội dung thay thế"))
         assertTrue("Với ghi chú riêng tư phải dùng lệnh SHOW_NOTE:id", sysInstruction.contains("[SHOW_NOTE:id]"))
 
-        // Round 2 prompt must contain fidelity warning
         assertTrue("Prompt Vòng 2 phải nhắc nhở AI bám sát thông tin ghi chú", retrieved.assembledRound2Prompt.contains("ưu tiên và bám sát tuyệt đối nội dung này để trả lời trung thực"))
     }
 
@@ -909,7 +838,6 @@ class AssistantPipelineTest {
     fun stage3_localRetriever_respectsPromptPersona_withoutForcedSectionHeadings() = runTest {
         val decision = Round1Decision(neededNoteIds = emptyList(), senderFilter = emptyList(), reasoning = "Test personas")
 
-        // Test with Critical Advisor
         val criticalRetrieved = localRetriever.retrieve(
             userPrompt = "Kế hoạch tuần này thế nào?",
             decision = decision,
@@ -920,7 +848,6 @@ class AssistantPipelineTest {
         assertTrue("Hệ thống phải có chỉ dẫn phong cách của Cố Vấn", critSys.contains("Thẳng thắn, sắc bén"))
         assertTrue("Cấm chia tiêu đề cứng gượng gạo", critSys.contains("TUYỆT ĐỐI KHÔNG tự động chia tiêu đề cứng"))
 
-        // Test with Executive Secretary
         val execRetrieved = localRetriever.retrieve(
             userPrompt = "Lịch trình ngày mai?",
             decision = decision,
@@ -930,7 +857,6 @@ class AssistantPipelineTest {
         assertTrue("Hệ thống phải mang vai trò Thư Ký", execSys.contains(PromptPersona.EXECUTIVE_SECRETARY.systemRole))
         assertTrue("Hệ thống phải có chỉ dẫn Thư Ký", execSys.contains("Trung tính, điềm đạm"))
 
-        // Test with Minimalist
         val minRetrieved = localRetriever.retrieve(
             userPrompt = "Việc cần làm hôm nay",
             decision = decision,
@@ -940,10 +866,6 @@ class AssistantPipelineTest {
         assertTrue("Hệ thống phải mang vai trò Tối Giản", minSys.contains(PromptPersona.MINIMALIST.systemRole))
         assertTrue("Hệ thống phải có chỉ dẫn Tối Giản", minSys.contains("0% văn vẻ hay dẫn dắt"))
     }
-
-    // =========================================================================
-    // 7. MILESTONE 3: SPAM DETECTION, ROOM DB DELETION & CONTEXT COALESCING
-    // =========================================================================
 
     @Test
     fun stage1_contextPacker_assignsTicketIdsAndBuildsTicketMap() = runTest {
@@ -971,17 +893,14 @@ class AssistantPipelineTest {
 
         val packaged = contextPacker.pack("Kiểm tra thông báo")
 
-        // 1. Verify ticketMap contains sequential tickets mapping to real Room DB IDs
         assertEquals(2, packaged.ticketMap.size)
         assertEquals(101L, packaged.ticketMap[1])
         assertEquals(102L, packaged.ticketMap[2])
 
-        // 2. Verify ticket tags appear in fullOverviewPrompt
         assertTrue(packaged.fullOverviewPrompt.contains("[1]"))
         assertTrue(packaged.fullOverviewPrompt.contains("[2]"))
         assertTrue(packaged.fullOverviewPrompt.contains("CHI TIẾT TIN NHẮN 24H KÈM VÉ ID"))
 
-        // 3. Verify backward-compatible notificationSummarySnippet is preserved
         assertTrue(packaged.notificationSummarySnippet.contains("Zalo: Sếp Hùng: 1 tin nhắn"))
         assertTrue(packaged.notificationSummarySnippet.contains("Shopee: Khuyến Mãi: 1 tin nhắn"))
     }
@@ -997,7 +916,6 @@ class AssistantPipelineTest {
             ticketMap = mapOf(1 to 10L, 2 to 20L, 3 to 30L)
         )
 
-        // 1. JSON format: deleteSpamTicketIds
         val jsonResponse = """
             {
               "neededNoteIds": [],
@@ -1015,7 +933,6 @@ class AssistantPipelineTest {
         )
         assertEquals(listOf(2, 3), decisionJson.deleteSpamTicketIds)
 
-        // 2. Tag fallback: [DELETE_MSG: 1, 2]
         val tagResponse = "Tôi phát hiện tin rác nên yêu cầu xóa [DELETE_MSG: 1, 2]"
         val decisionTag = invokeParseRouterResponse(
             router = round1Router,
@@ -1026,7 +943,6 @@ class AssistantPipelineTest {
         )
         assertEquals(listOf(1, 2), decisionTag.deleteSpamTicketIds)
 
-        // 3. Function call fallback: delete_spam(ids=[1, 3])
         val funcResponse = "delete_spam(ids=[1, 3])"
         val decisionFunc = invokeParseRouterResponse(
             router = round1Router,
@@ -1062,7 +978,6 @@ class AssistantPipelineTest {
             )
         )
 
-        // Custom router that detects ticket [2] as spam
         val customRouter = createMockRound1Router { _, _ ->
             """
             {
@@ -1107,24 +1022,18 @@ class AssistantPipelineTest {
 
         val emitted = pipeline.askStreaming("Kiểm tra tin nhắn và dọn rác").toList()
 
-        // 1. Verify pipeline completed successfully
         val finalState = emitted.last()
         assertEquals(AssistantStep.COMPLETED, finalState.step)
         assertNull(finalState.errorMessage)
 
-        // 2. Verify Room DB deletion: Spam notification (notif2Id) was permanently deleted from fakeNotificationDao
         assertEquals(1, fakeNotificationDao.getTotalNotificationCount())
         val remaining = fakeNotificationDao.getRecentNotifications(10)
         assertEquals(1, remaining.size)
         assertEquals(notif1Id, remaining[0].id)
         assertEquals("Giao hợp đồng trước 17h nhé", remaining[0].content)
 
-        // 3. Verify Round 2 prompt contains clean messages only:
-        // - Legitimate message is present
         assertTrue(capturedRound2Prompt.contains("Giao hợp đồng trước 17h"))
-        // - Spam message is strictly excluded
         assertFalse(capturedRound2Prompt.contains("Vay tiền nhanh"))
-        // - Temporary ticket tags [1], [2] are NOT leaked into Round 2 prompt
         assertFalse(capturedRound2Prompt.contains("[1]"))
         assertFalse(capturedRound2Prompt.contains("[2]"))
     }
@@ -1143,7 +1052,6 @@ class AssistantPipelineTest {
             )
         )
 
-        // Router returns a bogus ticket ID (999) not present in ticketMap
         val customRouter = createMockRound1Router { _, _ ->
             """
             {
@@ -1170,21 +1078,15 @@ class AssistantPipelineTest {
 
         val emitted = pipeline.askStreaming("Kiểm tra tin").toList()
 
-        // 1. Pipeline succeeds with zero errors
         val finalState = emitted.last()
         assertEquals(AssistantStep.COMPLETED, finalState.step)
         assertNull(finalState.errorMessage)
 
-        // 2. Safe resilience: Database intact, no false deletion occurred
         assertEquals(1, fakeNotificationDao.getTotalNotificationCount())
         val remaining = fakeNotificationDao.getRecentNotifications(10)
         assertEquals(1, remaining.size)
         assertEquals(notif1Id, remaining[0].id)
     }
-
-    // =========================================================================
-    // REFLECTION HELPER
-    // =========================================================================
 
     private fun invokeParseRouterResponse(
         router: Round1Router,
@@ -1203,10 +1105,6 @@ class AssistantPipelineTest {
         method.isAccessible = true
         return method.invoke(router, rawResponse, userPrompt, packagedContext, validCatalogIds) as Round1Decision
     }
-
-    // =========================================================================
-    // 8. MILESTONE M1: UNIFIED ACTIVE SESSION ENGINE & CONTEXT PROPAGATION
-    // =========================================================================
 
     @Test
     fun pipeline_withSessionIdAndSmartAlarms_propagatesToRound2Prompt() = runBlocking {
@@ -1268,19 +1166,15 @@ class AssistantPipelineTest {
 
         val emitted = pipeline.askStreaming("Kiểm tra công việc ca này", sessionId = "session_night_shift").toList()
 
-        // 1. Pipeline succeeds
         val finalState = emitted.last()
         assertEquals(AssistantStep.COMPLETED, finalState.step)
         assertNull(finalState.errorMessage)
 
-        // 2. Verify propagation of active alarms
         assertTrue("Round 2 prompt phải chứa mã báo thức ALM_NIGHT_01", capturedRound2Prompt.contains("ALM_NIGHT_01"))
         assertTrue("Round 2 prompt phải chứa tên công việc tuần tra tầng hầm", capturedRound2Prompt.contains("Tuần tra tầng hầm và khóa van gas"))
 
-        // 3. Verify propagation of previous summary for the target session
         assertTrue("Round 2 prompt phải chứa nội dung tóm tắt ca trước", capturedRound2Prompt.contains("Bàn giao toàn bộ chìa khóa kho"))
 
-        // 4. Verify propagation of target session identifier
         assertTrue("Round 2 prompt phải chứa sessionId phiên đêm", capturedRound2Prompt.contains("session_night_shift"))
     }
 
@@ -1341,7 +1235,6 @@ class AssistantPipelineTest {
             keyPoolProvider = { listOf(testApiKey) }
         )
 
-        // Pass sessionId = null -> should fallback to main session
         val emitted = pipeline.askStreaming("Tình hình hiện tại", sessionId = null as String?).toList()
 
         assertEquals(AssistantStep.COMPLETED, emitted.last().step)
@@ -1350,9 +1243,6 @@ class AssistantPipelineTest {
     }
 }
 
-/**
- * In-memory Fake implementation of [NotificationDao] for testing.
- */
 internal class FakeNotificationDao : NotificationDao {
     private val lock = Any()
     private val notifications = mutableListOf<NotificationEntity>()

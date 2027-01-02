@@ -7,15 +7,6 @@ import android.os.Bundle
 import android.view.WindowManager
 import android.widget.Toast
 
-/**
- * Translucent foreground trampoline used by notification actions to open or wake
- * [FloatingBubbleService] cleanly on Android 8+ without bringing MainActivity in front
- * of the user's active messaging app or throwing background start exceptions.
- *
- * Also serves as a zero-flash, non-touchable trampoline on Android 14/15 so
- * [FloatingBubbleService] can promote `FOREGROUND_SERVICE_TYPE_MICROPHONE` while the
- * process is momentarily in `PROCESS_STATE_TOP`.
- */
 class BubbleWakeActivity : Activity() {
 
     private var handledMicIntent = false

@@ -10,7 +10,6 @@ import org.junit.Test
 
 class MessageCoalescerTest {
 
-    // 1. Single message creates single turn and single conversation
     @Test
     fun testSingleMessage_createsSingleTurnAndConversation() {
         val notif = NotificationEntity(
@@ -40,7 +39,6 @@ class MessageCoalescerTest {
         assertEquals(100L, turn.messages.first().id)
     }
 
-    // 2. Rapid messages from same sender under 3 minutes coalesce into single turn
     @Test
     fun testRapidMessagesSameSender_under3Minutes_coalescesIntoSingleTurn() {
         val t0 = 1700000000000L
@@ -61,19 +59,16 @@ class MessageCoalescerTest {
         assertEquals(t0 + 120_000L, turn.lastTimestamp)
 
         val prompt = MessageCoalescer.formatForPrompt(result)
-        // Timestamp is shown on turn header, not repeated for each message
         assertTrue(prompt.contains("• ["))
         assertTrue(prompt.contains("Sếp Tuấn:"))
         assertTrue(prompt.contains("  - Alo em"))
         assertTrue(prompt.contains("  - Chiều nay 15h họp nhé"))
         assertTrue(prompt.contains("  - Nhớ mang theo hợp đồng"))
 
-        // Count how many times the timestamp prefix pattern "[HH:mm]" appears
         val timestampMatches = Regex("""\[\d{2}:\d{2}\]""").findAll(prompt).count()
         assertEquals(1, timestampMatches)
     }
 
-    // 3. Silence gap greater than 3 minutes breaks into new turn
     @Test
     fun testSilenceGapGreaterThan3Minutes_breaksIntoNewTurn() {
         val t0 = 1700000000000L
@@ -98,15 +93,12 @@ class MessageCoalescerTest {
         assertEquals("Tin 2 sau hơn 3 phút", turn2.messages[0].content)
     }
 
-    // 4. Exact 3-minute boundary: 180.000 ms coalesces, 180.001 ms breaks
     @Test
     fun testExact3MinuteBoundary() {
         val t0 = 1700000000000L
         val notifications = listOf(
             NotificationEntity(id = 1L, appPackage = "com.zing.zalo", appName = "Zalo", sender = "A", content = "Msg 1", timestamp = t0),
-            // Exactly 180,000 ms later -> should coalesce into turn 1
             NotificationEntity(id = 2L, appPackage = "com.zing.zalo", appName = "Zalo", sender = "A", content = "Msg 2 at 180.000ms", timestamp = t0 + 180_000L),
-            // 180,001 ms after Msg 2 -> should break into turn 2
             NotificationEntity(id = 3L, appPackage = "com.zing.zalo", appName = "Zalo", sender = "A", content = "Msg 3 at 180.001ms gap", timestamp = t0 + 180_000L + 180_001L)
         )
 
@@ -122,7 +114,6 @@ class MessageCoalescerTest {
         assertEquals("Msg 3 at 180.001ms gap", conv.turns[1].messages[0].content)
     }
 
-    // 5. Sender change breaks turn immediately regardless of time gap
     @Test
     fun testSenderChange_breaksTurnImmediatelyRegardlessOfTime() {
         val t0 = 1700000000000L
@@ -141,7 +132,6 @@ class MessageCoalescerTest {
         assertEquals("Lan Trợ Lý", conv.turns[1].speaker)
     }
 
-    // 6. Multi-party dialogue flow preserves chronological order
     @Test
     fun testMultiPartyDialogueFlow() {
         val t0 = 1700000000000L
@@ -167,7 +157,6 @@ class MessageCoalescerTest {
         assertEquals("Ok chốt 11h45", conv.turns[2].messages[0].content)
     }
 
-    // 7. Grouping across multiple applications
     @Test
     fun testMultipleAppsGrouping() {
         val notifications = listOf(
@@ -185,7 +174,6 @@ class MessageCoalescerTest {
         assertTrue(prompt.contains("【 Ứng dụng: Messenger 】"))
     }
 
-    // 8. Multiple conversations within the same application
     @Test
     fun testMultipleConversationsWithinSameApp() {
         val notifications = listOf(
@@ -205,7 +193,6 @@ class MessageCoalescerTest {
         assertTrue(prompt.contains("💬 Hội thoại: Kế toán"))
     }
 
-    // 9. Sequential ephemeral ticket ID assignment
     @Test
     fun testTicketIdAssignmentSequential() {
         val notifications = listOf(
@@ -228,7 +215,6 @@ class MessageCoalescerTest {
         assertEquals(2, firstConv.turns[0].messages[1].ticketId)
     }
 
-    // 10. formatForPrompt with ticket IDs displays [1], [2]...
     @Test
     fun testFormatPromptWithTicketIds() {
         val notifications = listOf(
@@ -243,7 +229,6 @@ class MessageCoalescerTest {
         assertTrue(prompt.contains("  - [2] Tin nhắn test 2"))
     }
 
-    // 11. formatForPrompt without ticket IDs is clean
     @Test
     fun testFormatPromptWithoutTicketIds() {
         val notifications = listOf(
@@ -260,7 +245,6 @@ class MessageCoalescerTest {
         assertFalse(prompt.contains("[2]"))
     }
 
-    // 12. PII masking applied when sanitizePii is true, skipped when false
     @Test
     fun testPiiMaskingApplied() {
         val sensitiveContent = "Chuyển tiền vào STK 1234567890 thẻ 4111 2222 3333 4444 SĐT 0912345678 nhé"
@@ -268,7 +252,6 @@ class MessageCoalescerTest {
             NotificationEntity(id = 1L, appPackage = "com.zing.zalo", appName = "Zalo", sender = "Tuấn", content = sensitiveContent, timestamp = 1000L)
         )
 
-        // With sanitizePii = true
         val resultSanitized = MessageCoalescer.coalesce(notifications, sanitizePii = true)
         val sanitizedContent = resultSanitized.conversations.first().turns.first().messages.first().content
         assertTrue(sanitizedContent.contains("[STK ĐÃ CHE]"))
@@ -276,13 +259,11 @@ class MessageCoalescerTest {
         assertTrue(sanitizedContent.contains("091****678"))
         assertFalse(sanitizedContent.contains("1234567890"))
 
-        // With sanitizePii = false
         val resultRaw = MessageCoalescer.coalesce(notifications, sanitizePii = false)
         val rawContent = resultRaw.conversations.first().turns.first().messages.first().content
         assertEquals(sensitiveContent, rawContent)
     }
 
-    // 13. Multi-line message indentation maintains bullet hierarchy
     @Test
     fun testMultiLineMessageIndentation() {
         val multiLineContent = "Kế hoạch tuần này:\nPhần 1: Khảo sát thị trường\nPhần 2: Báo cáo kết quả"
@@ -298,7 +279,6 @@ class MessageCoalescerTest {
         assertTrue(prompt.contains("    Phần 2: Báo cáo kết quả"))
     }
 
-    // 14. Outdated/unordered timestamps are automatically sorted chronologically
     @Test
     fun testOutdatedTimestampsAutoSorted() {
         val notifications = listOf(
@@ -316,17 +296,14 @@ class MessageCoalescerTest {
         assertEquals("Third", messages[2].content)
     }
 
-    // 15. Empty list and blank sender / appName handling
     @Test
     fun testEmptyAndBlankSenderHandling() {
-        // Empty list
         val emptyResult = MessageCoalescer.coalesce(emptyList())
         assertTrue(emptyResult.conversations.isEmpty())
         assertTrue(emptyResult.ticketMap.isEmpty())
         assertEquals(0, emptyResult.totalMessageCount)
         assertEquals("(Không có tin nhắn liên quan nào)", MessageCoalescer.formatForPrompt(emptyResult))
 
-        // Blank sender and appName fallback
         val blankNotif = NotificationEntity(
             id = 1L,
             appPackage = "com.unknown.app",
@@ -344,10 +321,8 @@ class MessageCoalescerTest {
         assertEquals("Người gửi ẩn danh", conv.turns.first().speaker)
     }
 
-    // Extra: Group chat formats like "Group > Speaker" and group content prefix "Nam: message"
     @Test
     fun testGroupChatPrefixAndArrowFormats() {
-        // Format: "Nhóm Dự Án > Hùng"
         val arrowNotif = NotificationEntity(
             id = 1L,
             appPackage = "com.zing.zalo",
@@ -361,7 +336,6 @@ class MessageCoalescerTest {
         assertEquals("Hùng", arrowResult.conversations.first().turns.first().speaker)
         assertEquals("Tiến độ đạt 80% rồi", arrowResult.conversations.first().turns.first().messages.first().content)
 
-        // Format: Group name in sender, content starts with "Nam: ..."
         val groupContentNotif = NotificationEntity(
             id = 2L,
             appPackage = "com.zing.zalo",
@@ -376,17 +350,10 @@ class MessageCoalescerTest {
         assertEquals("Chiều nay ai rảnh đi cafe không?", groupResult.conversations.first().turns.first().messages.first().content)
     }
 
-    // =========================================================================
-    // 16. TURN DURATION CEILING (MAX_TURN_DURATION_MS = 15 MINUTES) TESTS (R6)
-    // =========================================================================
-
     @Test
     fun turnDurationUnder15Minutes_coalescesIntoSingleTurn() {
         val t0 = 1700000000000L
         val min = 60_000L
-        // Messages at T0, T0+2.5m, T0+5m, T0+7.5m, T0+10m, T0+12.5m, T0+15m
-        // Silence gap is 2.5 minutes (<= COALESCE_WINDOW_MS 3m)
-        // Total duration is exactly 15 minutes (<= MAX_TURN_DURATION_MS 15m)
         val notifications = listOf(
             NotificationEntity(id = 1L, appPackage = "com.zing.zalo", appName = "Zalo", sender = "Sếp Tuấn", content = "Tin 0m", timestamp = t0),
             NotificationEntity(id = 2L, appPackage = "com.zing.zalo", appName = "Zalo", sender = "Sếp Tuấn", content = "Tin 2.5m", timestamp = t0 + (2.5 * min).toLong()),
@@ -414,8 +381,6 @@ class MessageCoalescerTest {
     fun turnDurationExceeds15Minutes_splitsIntoNewTurnAndPrintsTimestamp() {
         val t0 = 1700000000000L
         val min = 60_000L
-        // Messages 2 minutes apart: 0m, 2m, 4m, 6m, 8m, 10m, 12m, 14m (each gap <= 3m)
-        // Then next message at 15m + 1s (gap from 14m is 1m + 1s <= 3m, but duration from start is > 15m)
         val notifications = mutableListOf<NotificationEntity>()
         var idCounter = 1L
         for (m in 0..14 step 2) {
@@ -455,7 +420,6 @@ class MessageCoalescerTest {
         assertEquals(t0 + 15 * min + 1_000L, turn2.startTimestamp)
         assertEquals("Tin 15m01s (vượt trần 15 phút)", turn2.messages[0].content)
 
-        // Verify formatForPrompt prints separate • [HH:mm] headers for both turns
         val prompt = MessageCoalescer.formatForPrompt(result)
         val headerMatches = Regex("""• \[\d{2}:\d{2}\] Sếp Tuấn:""").findAll(prompt).count()
         assertEquals(2, headerMatches)
@@ -465,10 +429,6 @@ class MessageCoalescerTest {
     fun monologueExceeding30Minutes_splitsIntoThreeTurns() {
         val t0 = 1700000000000L
         val min = 60_000L
-        // Continuous monologue with messages 2 minutes apart spanning 32 minutes:
-        // Window 1: 0m, 2m, ..., 14m (Turn 1, duration 14m <= 15m)
-        // Window 2: 16m, 18m, ..., 30m (Turn 2, starts at 16m, duration at 30m is 14m <= 15m)
-        // Window 3: 32m (Turn 3, starts at 32m)
         val notifs = mutableListOf<NotificationEntity>()
         var idCounter = 1L
         for (m in 0..32 step 2) {
@@ -490,15 +450,15 @@ class MessageCoalescerTest {
         assertEquals("Độc thoại 32 phút phải được chia thành 3 turns liên tiếp", 3, conv.turns.size)
 
         val turn1 = conv.turns[0]
-        assertEquals(8, turn1.messages.size) // 0, 2, 4, 6, 8, 10, 12, 14
+        assertEquals(8, turn1.messages.size)
         assertEquals(t0, turn1.startTimestamp)
 
         val turn2 = conv.turns[1]
-        assertEquals(8, turn2.messages.size) // 16, 18, 20, 22, 24, 26, 28, 30
+        assertEquals(8, turn2.messages.size)
         assertEquals(t0 + 16 * min, turn2.startTimestamp)
 
         val turn3 = conv.turns[2]
-        assertEquals(1, turn3.messages.size) // 32
+        assertEquals(1, turn3.messages.size)
         assertEquals(t0 + 32 * min, turn3.startTimestamp)
     }
 
@@ -517,7 +477,6 @@ class MessageCoalescerTest {
 
         assertEquals(2, result.conversations.first().turns.size)
 
-        // Ticket IDs must be [1], [2], [3], [4] sequentially mapped to real IDs
         assertEquals(4, result.ticketMap.size)
         assertEquals(101L, result.ticketMap[1])
         assertEquals(102L, result.ticketMap[2])

@@ -42,7 +42,6 @@ class PiiSanitizerTest {
         assertFalse(maskedReverse.contains("839201"))
         assertTrue(maskedReverse.contains("[MÃ BẢO MẬT ĐÃ CHE]"))
 
-        // False positive guards
         val orderCode = "Mã đơn hàng 849201 đang giao, hẹn họp phòng 1024 lúc 15:30"
         assertEquals(orderCode, PiiSanitizer.sanitize(orderCode))
 

@@ -230,18 +230,11 @@ object WorkScheduler {
         return target
     }
 
-    /**
-     * Calculates delay in milliseconds from [nowMillis] to the next occurrence of [targetHour]:[targetMinute]:00.000.
-     * Guaranteed to anchor to exact wall-clock seconds, eliminating cumulative drift.
-     */
     fun calculateInitialDelay(targetHour: Int, targetMinute: Int, nowMillis: Long = System.currentTimeMillis()): Long {
         val target = calculateTargetCalendar(targetHour, targetMinute, nowMillis)
         return target.timeInMillis - nowMillis
     }
 
-    /**
-     * Calculates delay in milliseconds for the subsequent occurrence of [targetHour]:[targetMinute]:00.000.
-     */
     fun calculateNextOccurrenceDelay(targetHour: Int, targetMinute: Int, nowMillis: Long = System.currentTimeMillis()): Long {
         return calculateInitialDelay(targetHour, targetMinute, nowMillis)
     }
@@ -383,11 +376,6 @@ object WorkScheduler {
         Log.i(TAG, "ShiftAlarmReceiver đã kích hoạt ngay [${formatShiftTag(hour, minute)}] ngày $targetDate")
     }
 
-    /**
-     * Schedules daily summary tasks dynamically based on user-configured hours (UserPreferences),
-     * pairing Doze-resilient AlarmManager wakeups with date-keyed WorkManager backups.
-     * Uses ExistingWorkPolicy.KEEP by default so cold process starts never kill active or retrying shifts.
-     */
     fun scheduleDailySummaries(context: Context, forceReplace: Boolean = false) {
         val workManager = WorkManager.getInstance(context)
         val preferences = com.csorca.orcaaitu.data.preferences.UserPreferences.getInstance(context)
@@ -433,7 +421,6 @@ object WorkScheduler {
             preferences.markSchedulerV3Migrated()
         }
 
-        // Schedule 23:50 Data Lifecycle & Rollup job (+ deterministic per-device jitter)
         val initialDelay2350 = calculateInitialDelay(23, 50, nowMillis) + jitterMs
         val lifecycleConstraints = Constraints.Builder()
             .setRequiredNetworkType(NetworkType.CONNECTED)
@@ -455,10 +442,6 @@ object WorkScheduler {
         )
     }
 
-    /**
-     * Reschedules the next occurrence of a shift after completion of the current worker run.
-     * Date-keyed unique names guarantee tomorrow's work never cancels today's running/retrying work.
-     */
     fun scheduleNextOccurrence(
         context: Context,
         hour: Int,
@@ -496,10 +479,6 @@ object WorkScheduler {
         Log.i(TAG, "Đã lập lịch ca kế tiếp [${formatShiftTag(hour, minute)}] ngày $dateKey sau ${nextDelay}ms (jitter=${jitterMs}ms)")
     }
 
-    /**
-     * Cancels a specific scheduled summary worker ONLY if no active session (Main or Scheduled custom)
-     * still has [hourStr] configured.
-     */
     fun cancelScheduledHour(context: Context, hourStr: String) {
         val preferences = com.csorca.orcaaitu.data.preferences.UserPreferences.getInstance(context)
         val activeHours = (preferences.getScheduledHours() + preferences.loadSessions().filter { it.isScheduled }.flatMap { it.scheduledHours })
@@ -519,10 +498,6 @@ object WorkScheduler {
         }
     }
 
-    /**
-     * Triggers an immediate one-time summary work request
-     * for manual testing and instant report generation.
-     */
     fun triggerImmediateSummary(context: Context) {
         val constraints = Constraints.Builder()
             .setRequiredNetworkType(NetworkType.CONNECTED)

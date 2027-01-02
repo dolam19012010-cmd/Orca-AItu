@@ -11,15 +11,6 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 
-/**
- * Comprehensive Unit Test Suite for [SharedNoteRepository] and [SharedNoteRepositoryImpl].
- *
- * Verifies:
- * 1. Sealed Pointer Security Invariants (zero-byte private content egress, UPDATE/DELETE blocked for AI,
- *    SHOW_NOTE and APPEND permitted).
- * 2. User CRUD and lifecycle operations (create, update, soft-delete, restore, permanent delete, pin, clear trash).
- * 3. Adversarial boundary conditions (colons in title, Vietnamese diacritics, empty catalog, invalid IDs).
- */
 class SharedNoteRepositoryTest {
 
     private lateinit var fakeDao: FakeSharedNoteDao
@@ -31,13 +22,8 @@ class SharedNoteRepositoryTest {
         repository = SharedNoteRepositoryImpl(fakeDao)
     }
 
-    // =========================================================================
-    // 1. SEALED POINTER SECURITY INVARIANTS
-    // =========================================================================
-
     @Test
     fun getCatalogForAi_strictlyZeroBytesContent_andExcludesDeletedNotes() = runTest {
-        // Create public note, private note, and a deleted note
         repository.createNote(
             title = "Kế hoạch tuần",
             content = "Nội dung công khai rất dài cần bảo mật",
@@ -57,7 +43,6 @@ class SharedNoteRepositoryTest {
 
         val catalog = repository.getCatalogForAi()
 
-        // Catalog size should be 2 (deleted note must NOT be in catalog)
         assertEquals(2, catalog.size)
 
         val privateItem = catalog.firstOrNull { it.id == privateId }
@@ -65,14 +50,12 @@ class SharedNoteRepositoryTest {
         assertEquals("Mật khẩu ngân hàng", privateItem!!.title)
         assertTrue("isPrivate cờ phải là true", privateItem.isPrivate)
 
-        // Reflection/structure proof: NoteCatalogItem has NO content property at all
         val fields = NoteCatalogItem::class.java.declaredFields.map { it.name }
         assertFalse("NoteCatalogItem không được chứa trường 'content'", fields.contains("content"))
     }
 
     @Test
     fun getCatalogForAi_preservesIsPinnedAndCreatedAt_sortedPinnedFirst() = runTest {
-        // Insert unpinned note with earlier createdAt and higher updatedAt
         val unpinnedNote = SharedNoteEntity(
             id = 1L,
             title = "Ghi chú thường cập nhật gần nhất",
@@ -84,7 +67,6 @@ class SharedNoteRepositoryTest {
         )
         fakeDao.insert(unpinnedNote)
 
-        // Insert pinned note with later createdAt but lower updatedAt
         val pinnedNote1 = SharedNoteEntity(
             id = 2L,
             title = "Ghi chú ghim 1",
@@ -96,7 +78,6 @@ class SharedNoteRepositoryTest {
         )
         fakeDao.insert(pinnedNote1)
 
-        // Insert another pinned note with higher updatedAt than pinnedNote1
         val pinnedNote2 = SharedNoteEntity(
             id = 3L,
             title = "Ghi chú ghim 2 (mới hơn)",
@@ -110,13 +91,8 @@ class SharedNoteRepositoryTest {
 
         val catalog = repository.getCatalogForAi()
 
-        // 1. Verify size
         assertEquals(3, catalog.size)
 
-        // 2. Verify sorting: Pinned notes first (ordered by updatedAt DESC), then unpinned notes
-        // Index 0: pinnedNote2 (isPinned = true, updatedAt = 400_000)
-        // Index 1: pinnedNote1 (isPinned = true, updatedAt = 300_000)
-        // Index 2: unpinnedNote (isPinned = false, updatedAt = 500_000)
         assertEquals(3L, catalog[0].id)
         assertTrue(catalog[0].isPinned)
         assertEquals(150_000L, catalog[0].createdAt)
@@ -162,7 +138,6 @@ class SharedNoteRepositoryTest {
         assertTrue(privateNote.isPrivate)
         assertTrue(privateNote.pointerNotice.contains("bảo mật cục bộ", ignoreCase = true))
 
-        // Reflection proof: SealedPrivatePointer has NO content field
         val privateFields = RetrievedNote.SealedPrivatePointer::class.java.declaredFields.map { it.name }
         assertFalse("SealedPrivatePointer tuyệt đối không có trường 'content'", privateFields.contains("content"))
     }
@@ -189,7 +164,6 @@ class SharedNoteRepositoryTest {
         val violation = result as CommandResult.SecurityViolation
         assertTrue(violation.violationReason.contains("VIOLATION"))
 
-        // Verify original content was NOT altered
         val noteInDb = repository.getNoteById(privateId)
         assertNotNull(noteInDb)
         assertEquals("9999", noteInDb!!.content)
@@ -212,7 +186,6 @@ class SharedNoteRepositoryTest {
         val violation = result as CommandResult.SecurityViolation
         assertTrue(violation.violationReason.contains("VIOLATION"))
 
-        // Verify note is still active (not soft deleted)
         val noteInDb = repository.getNoteById(privateId)
         assertNotNull(noteInDb)
         assertFalse("Ghi chú riêng tư không được bị xóa", noteInDb!!.isDeleted)
@@ -344,13 +317,8 @@ class SharedNoteRepositoryTest {
         assertTrue("Ghi chú thường phải bị chuyển vào thùng rác", note!!.isDeleted)
     }
 
-    // =========================================================================
-    // 2. USER CRUD & LIFECYCLE MANAGEMENT
-    // =========================================================================
-
     @Test
     fun userCrud_createUpdateSoftDeleteRestorePermanentDelete() = runTest {
-        // 1. Create
         val id = repository.createNote(
             title = "Học tập",
             content = "Học Kotlin Coroutines",
@@ -359,13 +327,11 @@ class SharedNoteRepositoryTest {
         )
         assertTrue(id > 0)
 
-        // 2. Get by ID
         val created = repository.getNoteById(id)
         assertNotNull(created)
         assertEquals("Học tập", created!!.title)
         assertEquals("Học Kotlin Coroutines", created.content)
 
-        // 3. Update
         val updateSuccess = repository.updateNote(
             id = id,
             title = "Học Kotlin & Room",
@@ -380,7 +346,6 @@ class SharedNoteRepositoryTest {
         assertTrue(updated.isPrivate)
         assertTrue(updated.isPinned)
 
-        // 4. Soft Delete
         val deleteSuccess = repository.softDeleteNote(id)
         assertTrue(deleteSuccess)
         val activeNotesAfterDelete = repository.getActiveNotesFlow().first()
@@ -389,13 +354,11 @@ class SharedNoteRepositoryTest {
         val trashNotesAfterDelete = repository.getTrashNotesFlow().first()
         assertTrue(trashNotesAfterDelete.any { it.id == id })
 
-        // 5. Restore
         val restoreSuccess = repository.restoreNote(id)
         assertTrue(restoreSuccess)
         val activeNotesAfterRestore = repository.getActiveNotesFlow().first()
         assertTrue(activeNotesAfterRestore.any { it.id == id })
 
-        // 6. Permanent Delete
         val permDeleteSuccess = repository.permanentDeleteNote(id)
         assertTrue(permDeleteSuccess)
         assertNull(repository.getNoteById(id))
@@ -410,12 +373,10 @@ class SharedNoteRepositoryTest {
             isPinned = false
         )
 
-        // Toggle to pinned
         val pin1 = repository.togglePinNote(id)
         assertTrue(pin1)
         assertTrue(repository.getNoteById(id)!!.isPinned)
 
-        // Toggle back to unpinned
         val pin2 = repository.togglePinNote(id)
         assertTrue(pin2)
         assertFalse(repository.getNoteById(id)!!.isPinned)
@@ -441,10 +402,6 @@ class SharedNoteRepositoryTest {
         assertNotNull("Active 2 vẫn còn", repository.getNoteById(active2))
     }
 
-    // =========================================================================
-    // 3. SEARCH & FLOW EMISSIONS
-    // =========================================================================
-
     @Test
     fun searchNotesFlow_matchesTitleOrContentCaseInsensitively() = runTest {
         repository.createNote("Họp dự án Alpha", "Báo cáo tiến độ", false)
@@ -457,10 +414,6 @@ class SharedNoteRepositoryTest {
         val emptySearch = repository.searchNotesFlow("").first()
         assertEquals(3, emptySearch.size)
     }
-
-    // =========================================================================
-    // 4. ADVERSARIAL EDGE CASES & BOUNDARY CONDITIONS
-    // =========================================================================
 
     @Test
     fun edgeCase_colonsAndVietnameseSpecialCharactersInTitleAndContent() = runTest {

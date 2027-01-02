@@ -8,17 +8,6 @@ import android.util.AttributeSet
 import android.view.View
 import kotlin.math.sin
 
-/**
- * High-performance, zero-allocation sound wave visualizer view.
- *
- * Renders dynamic, vertically symmetrical rounded bars along a horizontal baseline,
- * modulated by an acoustic envelope, idle sine breathing, and incoming speech RMS dB levels.
- *
- * Supports smooth color morphing from the normal Orca palette (Violet -> Cyan -> Pink)
- * towards a warm pastel coral-red on slide-to-cancel gestures.
- *
- * Strictly adheres to GEMINI.md zero-allocation standard during onDraw.
- */
 class SoundWaveVisualizerView @JvmOverloads constructor(
     context: Context,
     attrs: AttributeSet? = null,
@@ -32,23 +21,19 @@ class SoundWaveVisualizerView @JvmOverloads constructor(
         private const val BASE_BAR_WIDTH_DP = 2.5f
         private const val BASE_BAR_SPACING_DP = 2.5f
 
-        // Normal palette stops: Soft Indigo -> Orca Cyan -> Warm Rose Pink
         private const val COLOR_VIOLET = 0xFF818CF8.toInt()
         private const val COLOR_CYAN = 0xFF38BDF8.toInt()
         private const val COLOR_PINK = 0xFFF472B6.toInt()
 
-        // Cancellation warning color: Warm refined pastel coral-red (not harsh neon red)
         private const val WARNING_CORAL_RED = 0xFFF87171.toInt()
     }
 
-    // Triple-crest acoustic envelope mimicking user reference waveform
     private val baseEnvelope = floatArrayOf(
         0.22f, 0.38f, 0.28f, 0.55f, 0.85f, 1.00f, 0.72f, 0.35f,
         0.68f, 0.92f, 0.78f, 0.42f, 0.58f, 0.88f, 0.62f, 0.32f,
         0.72f, 0.96f, 0.82f, 0.48f, 0.32f, 0.20f
     )
 
-    // Pre-allocated arrays and primitives for 100% zero-allocation rendering loop
     private val barPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
         strokeCap = Paint.Cap.ROUND
@@ -65,7 +50,6 @@ class SoundWaveVisualizerView @JvmOverloads constructor(
     private var cancelProgress = 0f
 
     init {
-        // Pre-compute horizontal gradient base colors across all bars
         val half = (BAR_COUNT - 1) / 2f
         for (i in 0 until BAR_COUNT) {
             val base = if (i <= half) {
@@ -80,9 +64,6 @@ class SoundWaveVisualizerView @JvmOverloads constructor(
         }
     }
 
-    /**
-     * Updates RMS dB level from SpeechRecognizer (typically in range [-2f, 10f]).
-     */
     fun setRmsDb(rmsdB: Float) {
         normRms = ((rmsdB + 2f) / 12f).coerceIn(0f, 1f)
         if (!isVisualizing) {
@@ -90,10 +71,6 @@ class SoundWaveVisualizerView @JvmOverloads constructor(
         }
     }
 
-    /**
-     * Updates slide-to-cancel progress ratio in [0f, 1f].
-     * Interpolates all bar colors towards warm coral-red.
-     */
     fun setCancelProgress(progress: Float) {
         val clamped = progress.coerceIn(0f, 1f)
         if (cancelProgress == clamped) return
@@ -104,18 +81,12 @@ class SoundWaveVisualizerView @JvmOverloads constructor(
         postInvalidateOnAnimation()
     }
 
-    /**
-     * Activates continuous wave breathing and dynamic RMS animation.
-     */
     fun startVisualizer() {
         if (isVisualizing) return
         isVisualizing = true
         postInvalidateOnAnimation()
     }
 
-    /**
-     * Stops continuous animation and resets levels.
-     */
     fun stopVisualizer() {
         isVisualizing = false
         normRms = 0f

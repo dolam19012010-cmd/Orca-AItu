@@ -36,14 +36,12 @@ class BootReceiver : BroadcastReceiver() {
             try {
                 CoroutineScope(Dispatchers.IO).launch {
                     try {
-                        // Reschedule WorkManager tasks & exact shift alarms
                         WorkScheduler.scheduleDailySummaries(context, forceReplace = isForceReplaceAction)
                         Log.i(TAG, "Đã lập lịch WorkManager thành công sau tín hiệu $action (forceReplace=$isForceReplaceAction).")
 
                         NotificationMonitorService.requestRebindSafely(context)
                         FloatingBubbleService.restoreIfEnabled(context)
 
-                        // Reschedule only ACTIVE alarms whose target time is in the future
                         val dao = com.csorca.orcaaitu.data.local.AppDatabase.getDatabase(context).smartAlarmDao()
                         val now = System.currentTimeMillis()
                         val activeAlarms = dao.getActiveAlarms().filter { it.targetTimeMillis > now }

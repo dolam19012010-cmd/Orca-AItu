@@ -6,37 +6,8 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/**
- * Empirical Challenge and Stress Harness for Challenger 2:
- * 1. In-Card Action Toolbar:
- *    - Dán (Paste): range replacement vs cursor insertion, safe clipboard coercion, boundary clamping.
- *    - Sao chép (Copy): active range vs fallback all-text copy, inverted selection, empty guards.
- *    - Cắt (Cut): range deletion, cursor update, unselected warning guard, empty guards.
- *    - Chọn tất cả (Select All): selectAll invocation, focus requirement, empty guards.
- * 2. Ghost Handle Prevention and Toolbar Dismissal Lifecycle:
- *    - collapseExpandedCard: clearFocus, Selection.setSelection(text, 0), hideQuickActionBar, hideSoftInput.
- *    - renderSessionChips: session switch cleanup invariants.
- *    - onTextChanged: dismiss toolbar when caret collapses during active typing.
- *    - onFocusChange: dismiss toolbar immediately without animation when focus is lost.
- *    - expandFloatingCard: pre-warmed shell toolbar guaranteed GONE and alpha 0f upon expansion.
- */
 class ToolbarAndGhostHandlesChallengerTest {
 
-    // =========================================================================
-    // 1. DÁN (PASTE) STRESS TESTS
-    // =========================================================================
-
-    /**
-     * Exact replication of paste logic from FloatingBubbleService.kt:
-     *
-     * val rawStart = queryEt.selectionStart.coerceAtLeast(0)
-     * val rawEnd = queryEt.selectionEnd.coerceAtLeast(0)
-     * val start = minOf(rawStart, rawEnd).coerceAtMost(editable.length)
-     * val end = maxOf(rawStart, rawEnd).coerceAtMost(editable.length)
-     * editable.replace(start, end, clipText)
-     * val newCursor = (start + clipText.length).coerceAtMost(editable.length)
-     * queryEt.setSelection(newCursor)
-     */
     private fun simulatePasteAction(
         currentText: String,
         selStart: Int,
@@ -66,19 +37,16 @@ class ToolbarAndGhostHandlesChallengerTest {
 
     @Test
     fun paste_caretInsertion_atStart_inMiddle_atEnd() {
-        // Insertion at start
         val resStart = simulatePasteAction("World", 0, 0, "Hello ")
         assertTrue(resStart.success)
         assertEquals("Hello World", resStart.text)
         assertEquals(6, resStart.newCursor)
 
-        // Insertion in middle
         val resMid = simulatePasteAction("Hello World", 5, 5, ", Cruel")
         assertTrue(resMid.success)
         assertEquals("Hello, Cruel World", resMid.text)
         assertEquals(12, resMid.newCursor)
 
-        // Insertion at end
         val resEnd = simulatePasteAction("Hello", 5, 5, " World")
         assertTrue(resEnd.success)
         assertEquals("Hello World", resEnd.text)
@@ -89,19 +57,16 @@ class ToolbarAndGhostHandlesChallengerTest {
     fun paste_rangeReplacement_forwardAndInvertedRanges() {
         val original = "The quick brown fox"
 
-        // Forward range replacement: "quick" at (4, 9) replaced by "lazy dog and"
         val resFwd = simulatePasteAction(original, 4, 9, "lazy dog and")
         assertTrue(resFwd.success)
         assertEquals("The lazy dog and brown fox", resFwd.text)
         assertEquals(4 + "lazy dog and".length, resFwd.newCursor)
 
-        // Inverted range replacement: backwards drag (9, 4)
         val resInv = simulatePasteAction(original, 9, 4, "super slow")
         assertTrue(resInv.success)
         assertEquals("The super slow brown fox", resInv.text)
         assertEquals(4 + "super slow".length, resInv.newCursor)
 
-        // Complete text replacement: (0, length)
         val resAll = simulatePasteAction(original, 0, original.length, "Brand new prompt")
         assertTrue(resAll.success)
         assertEquals("Brand new prompt", resAll.text)
@@ -112,19 +77,16 @@ class ToolbarAndGhostHandlesChallengerTest {
     fun paste_outOfBoundsCoordinates_safelyClampedWithoutException() {
         val original = "AItuAuto"
 
-        // Negative start index
         val resNeg = simulatePasteAction(original, -10, 4, "Mega")
         assertTrue(resNeg.success)
         assertEquals("MegaAuto", resNeg.text)
         assertEquals(4, resNeg.newCursor)
 
-        // Way beyond text length
         val resHuge = simulatePasteAction(original, 4, 9999, "Power")
         assertTrue(resHuge.success)
         assertEquals("AItuPower", resHuge.text)
         assertEquals(9, resHuge.newCursor)
 
-        // Completely outside negative and positive
         val resBoth = simulatePasteAction(original, -100, 1000, "Clean slate")
         assertTrue(resBoth.success)
         assertEquals("Clean slate", resBoth.text)
@@ -141,13 +103,11 @@ class ToolbarAndGhostHandlesChallengerTest {
 
     @Test
     fun paste_emptyOrNullClipboard_leavesTextUntouched() {
-        // Null clipboard
         val resNull = simulatePasteAction("Existing text", 4, 8, null)
         assertFalse(resNull.success)
         assertEquals("EMPTY_CLIPBOARD", resNull.message)
         assertEquals("Existing text", resNull.text)
 
-        // Empty clipboard string
         val resEmpty = simulatePasteAction("Existing text", 4, 8, "")
         assertFalse(resEmpty.success)
         assertEquals("EMPTY_CLIPBOARD", resEmpty.message)
@@ -174,25 +134,6 @@ class ToolbarAndGhostHandlesChallengerTest {
         assertEquals(6 + emojiClip.length, res.newCursor)
     }
 
-    // =========================================================================
-    // 2. SAO CHÉP (COPY) STRESS TESTS
-    // =========================================================================
-
-    /**
-     * Exact replication of copy logic from FloatingBubbleService.kt:
-     *
-     * val editable = queryEt.text
-     * if (editable.isNullOrEmpty()) { Toast("Không có nội dung để sao chép"); return }
-     * val rawStart = queryEt.selectionStart.coerceAtLeast(0)
-     * val rawEnd = queryEt.selectionEnd.coerceAtLeast(0)
-     * val start = minOf(rawStart, rawEnd).coerceAtMost(editable.length)
-     * val end = maxOf(rawStart, rawEnd).coerceAtMost(editable.length)
-     * val textToCopy = if (start < end) {
-     *     editable.substring(start, end)
-     * } else {
-     *     editable.toString()
-     * }
-     */
     private fun simulateCopyAction(
         text: String?,
         selStart: Int,
@@ -218,7 +159,7 @@ class ToolbarAndGhostHandlesChallengerTest {
     @Test
     fun copy_forwardSelection_extractsExactSlice() {
         val sample = "AItu AI Super Assistant"
-        val res = simulateCopyAction(sample, 5, 7) // "AI"
+        val res = simulateCopyAction(sample, 5, 7)
         assertTrue(res.success)
         assertEquals("AI", res.copiedText)
     }
@@ -226,7 +167,7 @@ class ToolbarAndGhostHandlesChallengerTest {
     @Test
     fun copy_invertedSelection_extractsExactSlice() {
         val sample = "AItu AI Super Assistant"
-        val res = simulateCopyAction(sample, 7, 5) // Inverted drag handle
+        val res = simulateCopyAction(sample, 7, 5)
         assertTrue(res.success)
         assertEquals("AI", res.copiedText)
     }
@@ -234,9 +175,9 @@ class ToolbarAndGhostHandlesChallengerTest {
     @Test
     fun copy_caretCollapsed_fallsBackToCopyEntireText() {
         val sample = "Lập kế hoạch tuần mới"
-        val res = simulateCopyAction(sample, 5, 5) // Caret inside word, no range
+        val res = simulateCopyAction(sample, 5, 5)
         assertTrue(res.success)
-        assertEquals(sample, res.copiedText) // Copies all text
+        assertEquals(sample, res.copiedText)
     }
 
     @Test
@@ -260,29 +201,6 @@ class ToolbarAndGhostHandlesChallengerTest {
         assertEquals("Clamped range", res.copiedText)
     }
 
-    // =========================================================================
-    // 3. CẮT (CUT) STRESS TESTS
-    // =========================================================================
-
-    /**
-     * Exact replication of cut logic from FloatingBubbleService.kt:
-     *
-     * if (!queryEt.isEnabled || isCallingAi) return
-     * val editable = queryEt.text
-     * if (editable.isNullOrEmpty()) { Toast("Không có nội dung để cắt"); return }
-     * val rawStart = queryEt.selectionStart.coerceAtLeast(0)
-     * val rawEnd = queryEt.selectionEnd.coerceAtLeast(0)
-     * val start = minOf(rawStart, rawEnd).coerceAtMost(editable.length)
-     * val end = maxOf(rawStart, rawEnd).coerceAtMost(editable.length)
-     * if (start < end) {
-     *     val textToCut = editable.substring(start, end)
-     *     editable.delete(start, end)
-     *     queryEt.setSelection(start)
-     *     hideQuickActionBar(animated = true)
-     * } else {
-     *     Toast("Chưa chọn đoạn chữ cần cắt")
-     * }
-     */
     private fun simulateCutAction(
         currentText: String?,
         selStart: Int,
@@ -316,7 +234,7 @@ class ToolbarAndGhostHandlesChallengerTest {
     @Test
     fun cut_forwardSelection_cutsSliceAndUpdatesCursor() {
         val sample = "Báo cáo tiến độ hoàn thành"
-        val res = simulateCutAction(sample, 8, 16) // "tiến độ "
+        val res = simulateCutAction(sample, 8, 16)
         assertTrue(res.success)
         assertEquals("CUT", res.message)
         assertEquals("tiến độ ", res.cutText)
@@ -327,7 +245,7 @@ class ToolbarAndGhostHandlesChallengerTest {
     @Test
     fun cut_invertedSelection_cutsSliceAndUpdatesCursor() {
         val sample = "Báo cáo tiến độ hoàn thành"
-        val res = simulateCutAction(sample, 16, 8) // Inverted selection
+        val res = simulateCutAction(sample, 16, 8)
         assertTrue(res.success)
         assertEquals("CUT", res.message)
         assertEquals("tiến độ ", res.cutText)
@@ -337,13 +255,12 @@ class ToolbarAndGhostHandlesChallengerTest {
 
     @Test
     fun cut_caretCollapsed_doesNotCut_returnsNoSelectionWarning() {
-        // Crucial invariant: Cutting without an active selection must NOT wipe all text!
         val sample = "Nội dung quan trọng không được mất"
-        val res = simulateCutAction(sample, 8, 8) // Caret placed, no range selected
+        val res = simulateCutAction(sample, 8, 8)
         assertFalse(res.success)
         assertEquals("NO_SELECTION", res.message)
         assertNull(res.cutText)
-        assertEquals(sample, res.remainingText) // Must remain completely untouched
+        assertEquals(sample, res.remainingText)
         assertEquals(8, res.newCursor)
     }
 
@@ -361,7 +278,7 @@ class ToolbarAndGhostHandlesChallengerTest {
     @Test
     fun cut_outOfBounds_clampedSafely() {
         val sample = "AItuAuto"
-        val res = simulateCutAction(sample, -5, 4) // "-5" clamped to 0 -> cuts "AItu"
+        val res = simulateCutAction(sample, -5, 4)
         assertTrue(res.success)
         assertEquals("AItu", res.cutText)
         assertEquals("Auto", res.remainingText)
@@ -390,22 +307,6 @@ class ToolbarAndGhostHandlesChallengerTest {
         assertEquals("DISABLED", resCalling.message)
     }
 
-    // =========================================================================
-    // 4. CHỌN TẤT CẢ (SELECT ALL) STRESS TESTS
-    // =========================================================================
-
-    /**
-     * Exact replication of selectAll logic from FloatingBubbleService.kt:
-     *
-     * val selectAllPill = createActionPill("🔘", "Chọn tất cả") {
-     *     if (!queryEt.isEnabled || isCallingAi) return
-     *     if (!queryEt.text.isNullOrEmpty()) {
-     *         queryEt.requestFocus()
-     *         queryEt.selectAll()
-     *         queryEt.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
-     *     }
-     * }
-     */
     private fun simulateSelectAll(
         text: String?,
         isEnabled: Boolean = true,
@@ -453,13 +354,6 @@ class ToolbarAndGhostHandlesChallengerTest {
         assertEquals("DISABLED", resCalling.message)
     }
 
-    // =========================================================================
-    // 5. TOOLBAR DISMISSAL & VISIBILITY STATE MACHINE TESTS
-    // =========================================================================
-
-    /**
-     * Models toolbar visibility state machine driven by onSelectionChanged, TextWatcher, and FocusChange.
-     */
     class QuickActionBarStateMachine {
         var isVisible: Boolean = false
         var alpha: Float = 0f
@@ -545,10 +439,6 @@ class ToolbarAndGhostHandlesChallengerTest {
         assertFalse("Hide must be instant without animation during AI execution", sm.isAnimated)
     }
 
-    // =========================================================================
-    // 6. GHOST HANDLES & LIFECYCLE DISCIPLINE INVARIANTS
-    // =========================================================================
-
     data class LifecycleShellState(
         var hasFocus: Boolean,
         var selectionCaret: Int,
@@ -558,13 +448,6 @@ class ToolbarAndGhostHandlesChallengerTest {
     )
 
     private fun simulateLifecycleCleanup(state: LifecycleShellState) {
-        // Contract implemented in collapseExpandedCard and renderSessionChips:
-        // 1. shell.queryEt.clearFocus()
-        // 2. Selection.setSelection(shell.queryEt.text, 0)
-        // 3. shell.quickActionBar.animate().cancel()
-        // 4. shell.quickActionBar.visibility = View.GONE
-        // 5. shell.quickActionBar.alpha = 0f
-        // 6. imm?.hideSoftInputFromWindow(shell.queryEt.windowToken, 0)
         state.hasFocus = false
         state.selectionCaret = 0
         state.toolbarVisible = false
@@ -601,7 +484,6 @@ class ToolbarAndGhostHandlesChallengerTest {
             softKeyboardVisible = true
         )
 
-        // Switching from Session A to Session B
         simulateLifecycleCleanup(sessionAState)
 
         assertFalse("Focus must be cleared when switching sessions", sessionAState.hasFocus)
@@ -613,14 +495,10 @@ class ToolbarAndGhostHandlesChallengerTest {
 
     @Test
     fun ghostHandles_expandFloatingCard_prewarmedShellToolbarInitialStateIsGone() {
-        // Contract: Upon expanding floating card (expandFloatingCard lines 2685-2686):
-        // shell.quickActionBar.visibility = View.GONE
-        // shell.quickActionBar.alpha = 0f
-        var prewarmedToolbarVisibility = -1 // Not GONE
+        var prewarmedToolbarVisibility = -1
         var prewarmedToolbarAlpha = 1f
 
-        // Expansion initialization
-        prewarmedToolbarVisibility = 8 // View.GONE
+        prewarmedToolbarVisibility = 8
         prewarmedToolbarAlpha = 0f
 
         assertEquals(8, prewarmedToolbarVisibility)

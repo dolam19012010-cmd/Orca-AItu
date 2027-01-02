@@ -25,7 +25,7 @@ data class WaterLandingPrediction(
 internal class OrcaSplashDroplet {
     var active: Boolean = false
     var xTab: Float = 0f
-    var ySurfaceOffsetUnits: Float = 0f // negative = above water surface (1 unit == ~48dp leap scale)
+    var ySurfaceOffsetUnits: Float = 0f
     var vxTabPerSec: Float = 0f
     var vyUnitsPerSec: Float = 0f
     var life: Float = 0f
@@ -48,11 +48,6 @@ internal class OrcaRipple {
     var alpha: Float = 0f
 }
 
-/**
- * Shared Model C1 Soft-Ink Pixel Orca (34x17 integer grid).
- * Tokens: '.' transparent, 'K' deep ink #0B1120, 'D' slate rim #273449,
- * 'W' pure white #FFFFFF, 'P' cool silver belly #E2E8F0.
- */
 internal val ORCA_C1_GRID: Array<String> = arrayOf(
     "..............DK..................",
     ".............DKKK.................",
@@ -76,7 +71,6 @@ internal val ORCA_C1_GRID: Array<String> = arrayOf(
 internal const val ORCA_GRID_W = 34
 internal const val ORCA_GRID_H = 17
 
-/** Pre-flattened lookup grid (0=empty, 1=K, 2=D, 3=W, 4=P) for zero-allocation Canvas drawing. */
 internal val ORCA_C1_CELLS: ByteArray = ByteArray(ORCA_GRID_W * ORCA_GRID_H).apply {
     for (y in 0 until ORCA_GRID_H) {
         val row = ORCA_C1_GRID[y]
@@ -92,11 +86,6 @@ internal val ORCA_C1_CELLS: ByteArray = ByteArray(ORCA_GRID_W * ORCA_GRID_H).app
     }
 }
 
-/**
- * Pure unit-testable physics engine for the Pixel Nature dock:
- * dual-spring rushing water stream + 3 tab ponds + flexible Model C1 Orca kinematics
- * with jump cooldown (`FAST_SWIM` fallback) and coupled ODE mid-air intercept solver.
- */
 internal class PixelNatureDockEngine(initialTab: Int = 0) {
     private val clampedInit = initialTab.coerceIn(0, 2)
 
@@ -115,8 +104,6 @@ internal class PixelNatureDockEngine(initialTab: Int = 0) {
     }
     private val pondFillVel = floatArrayOf(0f, 0f, 0f)
 
-    // Orca kinematics in normalized tab coordinates (0f..2f) horizontally and
-    // normalized water-surface vertical coordinates (0f == waterline, negative == high above dock)
     var orcaXTab: Float = clampedInit.toFloat()
     var orcaYUnits: Float = 0.08f
     var orcaVxTabPerSec: Float = 0f
@@ -132,7 +119,6 @@ internal class PixelNatureDockEngine(initialTab: Int = 0) {
     private var patrolPhase: Float = 0f
     private var lastTrailEmitSec: Float = 0f
 
-    // Pre-allocated fixed pools for zero-GC splash, wake trail, ripples, and ODE scratch buffers
     val droplets = Array(28) { OrcaSplashDroplet() }
     val trail = Array(20) { OrcaTrailParticle() }
     val ripples = Array(6) { OrcaRipple() }
@@ -179,7 +165,6 @@ internal class PixelNatureDockEngine(initialTab: Int = 0) {
         if (orcaState == OrcaSwimState.LEAPING) {
             if (clamped != prevTarget) {
                 redirectedMidAir = true
-                // Slight apex extension cushion when redirected mid-flight
                 if (orcaVyUnitsPerSec > -0.7f && orcaYUnits < -0.3f) {
                     orcaVyUnitsPerSec -= 1.0f
                 }
@@ -211,7 +196,6 @@ internal class PixelNatureDockEngine(initialTab: Int = 0) {
             }
             spawnSplash(orcaXTab, count = 16, power = 1.0f)
         } else if (distTabs >= 1.10f && leapCooldownSec > 0f) {
-            // Recently landed -> energetic FAST_SWIM turbo sprint instead of spamming jumps
             waterOmega = 31f
             orcaState = OrcaSwimState.FAST_SWIM
         } else if (clamped != prevTarget) {
@@ -355,11 +339,9 @@ internal class PixelNatureDockEngine(initialTab: Int = 0) {
                 }
             }
 
-            // Smooth 3D bank roll turn (never snaps in 1 frame)
             orcaBankScale += (orcaFacing.toFloat() - orcaBankScale) * min(1f, 18f * sdt)
         }
 
-        // Update droplets, ripples, trail in place (zero allocations)
         for (d in droplets) {
             if (!d.active) continue
             d.life += dt

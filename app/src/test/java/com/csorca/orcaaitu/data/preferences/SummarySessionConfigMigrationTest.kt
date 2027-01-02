@@ -16,7 +16,6 @@ class SummarySessionConfigMigrationTest {
 
     @Test
     fun testDeserializeLegacySessionWithoutAiLanguage() {
-        // Legacy JSON from older versions before aiLanguage was introduced
         val legacyJson = """
             [
                 {
@@ -53,7 +52,6 @@ class SummarySessionConfigMigrationTest {
         assertNotNull(main.banlist)
         assertNotNull(main.keyPriorityIds)
 
-        // Verify calling copy() does NOT throw NullPointerException
         val copied = main.copy(name = "Phiên cập nhật")
         assertEquals("Phiên cập nhật", copied.name)
         assertEquals("auto", copied.aiLanguage)
@@ -99,7 +97,6 @@ class SummarySessionConfigMigrationTest {
         assertTrue(s.whitelist.isEmpty())
         assertTrue(s.banlist.isEmpty())
 
-        // Ensure copy works seamlessly
         val copyResult = s.copy(aiLanguage = "en")
         assertEquals("en", copyResult.aiLanguage)
     }

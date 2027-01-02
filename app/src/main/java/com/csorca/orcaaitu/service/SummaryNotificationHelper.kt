@@ -21,10 +21,6 @@ object SummaryNotificationHelper {
     const val SHIFT_FOREGROUND_NOTIFICATION_ID = 2005
     const val BUBBLE_FOREGROUND_NOTIFICATION_ID = 2006
 
-    /**
-     * Sends a reliable, clean notification report.
-     * Uses setOnlyAlertOnce(true) to completely prevent sound/vibration spamming.
-     */
     fun showSummaryReportNotification(
         context: Context,
         timeSlot: String,
@@ -41,7 +37,6 @@ object SummaryNotificationHelper {
         val urgentCount = parsed.tasksToDo.size
         val title = if (isEn) "🎯 AI Report [$timeSlot]: $urgentCount Tasks To-Do!" else "🎯 Báo Cáo AI [$timeSlot]: $urgentCount Việc Cần Làm!"
 
-        // 1. PendingIntent for opening History in MainActivity
         val contentIntent = Intent(context, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
             putExtra("navigate_to", "history")
@@ -72,7 +67,6 @@ object SummaryNotificationHelper {
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
 
-        // 3. Format clean preview body
         val cleanAdvice = SummaryParser.cleanAdviceText(parsed.conciseAdvice)
         val bigBodyText = buildString {
             if (cleanAdvice.isNotBlank()) {

@@ -29,26 +29,10 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
 
-/**
- * Adversarial Empirical Challenge Test Suite for [StreamingAiClient].
- *
- * Stress-tests:
- * 1. Fragmented byte chunks (byte-by-byte and 2-byte slices across multi-byte UTF-8 sequences).
- * 2. Complex Vietnamese diacritics and 4-byte emojis split across SSE data lines.
- * 3. Rapid token burst delivery (1000 tokens back-to-back without drops or reordering).
- * 4. Anti-buffering headers (Cache-Control: no-cache, X-Accel-Buffering: no, Accept: text/event-stream).
- * 5. Coroutine cancellation mid-stream unblocking socket read thread immediately (< 500ms).
- * 6. Spike Racing loser worker immediate call.cancel() termination.
- */
 class StreamingAiClientEmpiricalChallengeTest {
-
-    // =========================================================================
-    // 1. FRAGMENTED CHUNKS & MULTIBYTE UTF-8 SPLIT STRESS TEST
-    // =========================================================================
 
     @Test
     fun sseStream_fragmentedBytesAcrossMultiByteUtf8_parsedWithoutCorruption() = runBlocking {
-        // Multi-byte Vietnamese text with 3-byte and 4-byte characters
         val fullVietnameseSentence = "Kinh nghiệm quay chụp bóng đá chuyên nghiệp 🎯: ống kính 70-200mm f/2.8, tốc độ 1/1000s, khẩu độ f/2.8, ISO tự động! 🇻🇳"
         
         val ssePayload = buildString {
@@ -57,7 +41,6 @@ class StreamingAiClientEmpiricalChallengeTest {
         }
         val rawBytes = ssePayload.toByteArray(StandardCharsets.UTF_8)
 
-        // Custom Okio Source that emits in tiny 2-byte fragments, deliberately cutting inside UTF-8 multi-byte codes
         val fragmentedSource = object : Source {
             private var offset = 0
             override fun read(sink: Buffer, byteCount: Long): Long {
@@ -108,10 +91,6 @@ class StreamingAiClientEmpiricalChallengeTest {
             fullVietnameseSentence, completeEvent?.fullContent)
     }
 
-    // =========================================================================
-    // 2. RAPID TOKEN DELIVERY BURST (1000 TOKENS)
-    // =========================================================================
-
     @Test
     fun sseStream_rapidTokenDelivery_preservesAllTokensInFifoOrder() = runBlocking {
         val tokenCount = 1000
@@ -161,10 +140,6 @@ class StreamingAiClientEmpiricalChallengeTest {
         val expectedFull = (0 until tokenCount).joinToString("") { "t$it " }
         assertEquals(expectedFull, completeEvent?.fullContent)
     }
-
-    // =========================================================================
-    // 3. ANTI-BUFFERING HEADERS ON ALL ENDPOINTS
-    // =========================================================================
 
     @Test
     fun outgoingRequests_containStrictAntiBufferingHeaders() = runBlocking {
@@ -237,10 +212,6 @@ class StreamingAiClientEmpiricalChallengeTest {
         assertEquals("Bearer openrouter_key", openRouterReq?.header("Authorization"))
     }
 
-    // =========================================================================
-    // 4. NON-BLOCKING COROUTINE CANCELLATION & SOCKET UNBLOCKING
-    // =========================================================================
-
     @Test
     fun streamCancellation_unblocksWaitingThreadImmediatelyUnder500ms() = runBlocking {
         val callCanceledLatch = CountDownLatch(1)
@@ -259,7 +230,6 @@ class StreamingAiClientEmpiricalChallengeTest {
                     sink.write(bytes)
                     return bytes.size.toLong()
                 }
-                // Simulate slow socket: blocks until interrupted or cancelled/closed by call.cancel()
                 val startTime = System.currentTimeMillis()
                 while (!isCallCanceled.get() &&
                     capturedCall.get()?.isCanceled() != true &&
@@ -329,11 +299,9 @@ class StreamingAiClientEmpiricalChallengeTest {
             }
         }
 
-        // Wait until first token is delivered to consumer
         assertTrue(firstTokenReceivedLatch.await(5, TimeUnit.SECONDS))
         assertEquals(1, receivedTokens.size)
 
-        // Cancel mid-stream (equivalent to bubble collapse activeStreamingJob?.cancel())
         val cancelStart = System.currentTimeMillis()
         consumerJob.cancel()
         consumerJob.join()
@@ -342,10 +310,6 @@ class StreamingAiClientEmpiricalChallengeTest {
         assertTrue("Hủy job coroutine phải ngắt socket và giải phóng thread trong vòng dưới 500ms (thực tế: ${cancelDurationMs}ms)",
             cancelDurationMs < 500L)
     }
-
-    // =========================================================================
-    // 5. SPIKE RACING LOSER STREAM IMMEDIATE CALL.CANCEL()
-    // =========================================================================
 
     @Test
     fun spikeRacing_primaryStalls_backupWinsAndPrimaryIsCancelledImmediately() = runBlocking {
@@ -358,7 +322,6 @@ class StreamingAiClientEmpiricalChallengeTest {
                 val isPrimary = request.url.toString().contains("primary")
 
                 if (isPrimary) {
-                    // Primary worker hangs longer than spike threshold
                     val hangingSource = object : Source {
                         override fun read(sink: Buffer, byteCount: Long): Long {
                             try {
@@ -417,7 +380,7 @@ class StreamingAiClientEmpiricalChallengeTest {
         val events = client.streamWithSpikeRacing(
             keyPool = listOf(primaryKey, backupKey),
             prompt = "Race test",
-            spikeThresholdMs = 200L // Fast threshold for unit test
+            spikeThresholdMs = 200L
         ).toList()
 
         assertTrue("Backup worker phải được kích hoạt sau khi primary bị spike", backupCallExecuted.get())
@@ -425,10 +388,6 @@ class StreamingAiClientEmpiricalChallengeTest {
         assertNotNull(complete)
         assertEquals("Backup thắng cuộc!", complete?.fullContent)
     }
-
-    // =========================================================================
-    // 6. PER-KEY TIMEOUT FAILOVER WITH EXPLICIT "Phản hồi chậm" TAG
-    // =========================================================================
 
     @Test
     fun spikeRacing_primaryTimesOut_failsOverToBackupWithExplicitReasonTag() = runBlocking {

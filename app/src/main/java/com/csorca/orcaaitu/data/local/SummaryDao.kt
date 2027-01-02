@@ -58,10 +58,6 @@ interface SummaryDao {
     suspend fun getRecentSummariesForSession(sessionId: String, limit: Int = 10): List<SummaryHistoryEntity>
 }
 
-/**
- * Returns the latest authoritative non-blank summary record for the given session,
- * preserving 0-task updates so the floating bubble, AI context, and History tab remain synced.
- */
 suspend fun SummaryDao.getBestSummaryForSession(sessionId: String): SummaryHistoryEntity? {
     return getRecentSummariesForSession(sessionId, limit = 10)
         .firstOrNull { it.summaryContent.isNotBlank() }

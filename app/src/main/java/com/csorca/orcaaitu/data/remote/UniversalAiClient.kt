@@ -29,10 +29,6 @@ class UniversalAiClient {
     private val httpClient: OkHttpClient get() = sharedHttpClient
     private val gson: Gson get() = sharedGson
 
-    /**
-     * Executes AI summarization with Automatic Failover through the pool of keys.
-     * Supports latest models: Gemini 2.0/2.5 Flash, Groq Llama 3.3 70B, DeepSeek V3/R1, OpenRouter.
-     */
     suspend fun executeWithFailover(
         keyPool: List<ApiKeyConfig>,
         prompt: String
@@ -63,7 +59,6 @@ class UniversalAiClient {
             }
         }
 
-        // All keys in the pool failed
         Result.failure(
             IOException("Toàn bộ ${activeKeys.size} API Key trong danh sách dự phòng đều thất bại:\n" + errors.joinToString("\n"))
         )
@@ -170,7 +165,7 @@ class UniversalAiClient {
                 }
                 if (code == 404 || code == 503 || code == 500 || code == 502 || code == 504 || code == 505) {
                     Log.w(TAG, "Gemini $model gặp sự cố HTTP $code (quá tải spike demand hoặc chưa mở). Tự động chuyển model tiếp theo...")
-                    continue // Thử model tiếp theo trong danh sách dự phòng
+                    continue
                 } else {
                     return Result.failure(IOException(lastError))
                 }
@@ -299,7 +294,6 @@ class UniversalAiClient {
                 .addHeader("Content-Type", "application/json")
                 .post(requestBody)
 
-            // OpenRouter specific headers for unthrottled free tier
             if (config.provider == AiProviderType.OPENROUTER) {
                 requestBuilder.addHeader("HTTP-Referer", "https://github.com/aitu")
                 requestBuilder.addHeader("X-Title", "AItu Android")
@@ -357,7 +351,6 @@ class UniversalAiClient {
             if (choices != null && choices.size() > 0) {
                 val firstChoice = choices.get(0).asJsonObject
                 val message = firstChoice.getAsJsonObject("message")
-                // For DeepSeek R1 or reasoning models, prioritize content
                 val content = message?.get("content")?.asString.orEmpty()
                 if (content.isNotBlank()) {
                     ApiDebugLogManager.log(
@@ -398,10 +391,6 @@ class UniversalAiClient {
     companion object {
         private const val TAG = "UniversalAiClient"
 
-        /**
-         * Shared OkHttpClient singleton with connection pooling.
-         * Reuses TLS sockets and prevents socket leakages.
-         */
         val sharedHttpClient: OkHttpClient by lazy {
             OkHttpClient.Builder()
                 .connectionPool(okhttp3.ConnectionPool(5, 5, TimeUnit.MINUTES))

@@ -49,7 +49,6 @@ class NotificationMonitorService : NotificationListenerService() {
         super.onNotificationPosted(sbn)
         sbn ?: return
 
-        // Check if the notification passes filter criteria
         if (!NotificationFilter.shouldRecord(sbn, preferences)) {
             return
         }
@@ -64,7 +63,6 @@ class NotificationMonitorService : NotificationListenerService() {
 
         val appName = preferences.getTargetAppName(packageName)
 
-        // Phòng thủ an toàn: Loại bỏ ngay lập tức nếu tin nhắn chứa cú pháp lệnh hệ thống hoặc injection
         if (NotificationFilter.containsSystemCommandInjection(content) || NotificationFilter.containsSystemCommandInjection(title)) {
             Log.w(TAG, "⛔ [PHÒNG THỦ LỆNH] Phát hiện và loại bỏ ngay tin nhắn chứa cú pháp lệnh hệ thống hoặc injection: [$appName] $title: ${content.take(40)}")
             return
@@ -72,14 +70,11 @@ class NotificationMonitorService : NotificationListenerService() {
 
         val timestamp = sbn.postTime.takeIf { it > 0 } ?: System.currentTimeMillis()
 
-        // 1. In-memory rapid deduplication (sliding window)
-        // Drops Zalo/Messenger/Telegram reposts synchronously without launching coroutines or hitting disk
         if (isDuplicateNotification(packageName, title, content, timestamp)) {
             Log.d(TAG, "Khử trùng lặp (in-memory LRU): Bỏ qua thông báo lặp từ [$appName] $title: ${content.take(40)}")
             return
         }
 
-        // 1.1. Cache PendingIntent for direct jump to chat (strictly monitored chat apps & non-utility notifications)
         val contentIntent = sbn.notification.contentIntent
         if (contentIntent != null && isCacheableChatNotification(
                 packageName = packageName,
@@ -98,7 +93,6 @@ class NotificationMonitorService : NotificationListenerService() {
 
         serviceScope.launch {
             try {
-                // 2. Database level fallback deduplication (prevents duplicates across service restarts)
                 val eightSecondsAgo = timestamp - DEDUP_WINDOW_MS
                 val duplicates = database.notificationDao().countRecentDuplicates(
                     appPackage = packageName,
@@ -124,19 +118,15 @@ class NotificationMonitorService : NotificationListenerService() {
 
                 val now = System.currentTimeMillis()
 
-                // Periodic maintenance (throttled to once every 15 mins to save battery and flash I/O)
                 if (now - lastMaintenanceTime >= MAINTENANCE_INTERVAL_MS) {
                     lastMaintenanceTime = now
-                    // 1. Maintain 24-hour rolling retention window: purge older notifications & injection attempts
                     val cutoff24h = now - (24 * 60 * 60 * 1000L)
                     database.notificationDao().deleteOldNotifications(cutoff24h)
                     database.notificationDao().purgeCommandInjectionNotifications()
 
-                    // 2. Enforce FIFO Sliding Window (Cap 150 messages, protecting unprocessed items)
                     database.notificationDao().enforceMaxCapacity(maxCapacity = 150)
                 }
 
-                // 3. Auto-Spillover Trigger: skip SQLite COUNT(*) during 15-minute cooldown; CAS prevents burst duplicate triggers
                 val prevBurst = lastBurstTriggerTime.get()
                 if ((now - prevBurst) >= BURST_COOLDOWN_MS) {
                     val unprocessed = database.notificationDao().getUnprocessedCount()
@@ -300,21 +290,15 @@ class NotificationMonitorService : NotificationListenerService() {
             }
         }
         const val DEDUP_WINDOW_MS = 6_000L
-        private const val BURST_UNPROCESSED_THRESHOLD = 80 // When unread messages hit 80 between shifts (max 100)
-        private const val BURST_COOLDOWN_MS = 15 * 60 * 1000L // 15-minute cooldown between auto-burst summaries
-        private const val MAINTENANCE_INTERVAL_MS = 15 * 60 * 1000L // Run DB purge at most once every 15 mins to save battery
+        private const val BURST_UNPROCESSED_THRESHOLD = 80
+        private const val BURST_COOLDOWN_MS = 15 * 60 * 1000L
+        private const val MAINTENANCE_INTERVAL_MS = 15 * 60 * 1000L
         private val lastBurstTriggerTime = AtomicLong(0L)
         @Volatile
         private var lastMaintenanceTime = 0L
 
-        // In-memory O(1) LRU cache for rapid deduplication (sub-millisecond O(1) checks)
-        // Key: packageName|sender|hash(content) -> timestamp
         private val recentNotificationsLruCache = LruCache<String, Long>(128)
 
-        /**
-         * Checks whether an incoming notification is a duplicate within the deduplication window.
-         * Returns true if duplicate (should be dropped), false otherwise.
-         */
         fun isDuplicateNotification(
             packageName: String,
             sender: String,

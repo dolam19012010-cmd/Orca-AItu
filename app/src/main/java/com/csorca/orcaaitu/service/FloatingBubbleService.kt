@@ -163,11 +163,6 @@ import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
 
-/**
- * Custom [EditText] subclass that hooks into [onSelectionChanged] to notify listeners of text
- * selection changes, powering the in-card contextual quick action bar while preserving native
- * AOSP selection mechanics and drag handles.
- */
 open class SelectionAwareEditText @JvmOverloads constructor(
     context: Context,
     attrs: AttributeSet? = null,
@@ -199,7 +194,6 @@ class FloatingBubbleService : Service() {
     private var isExpanded = false
     private var latestSummaryText: String = ""
     private var latestModelInfo: String = ""
-    // In-Memory Hot Cache for instantaneous session switching & bubble expansion (0ms flash bypass)
     private val sessionSummaryCache = ConcurrentHashMap<String, Pair<String, String>>()
     private var activeChatAnswer: String? = null
     private var currentCardLayoutRef: View? = null
@@ -247,7 +241,6 @@ class FloatingBubbleService : Service() {
     private var activeOutsideHoldRunnable: Runnable? = null
     private var cancelActiveVoiceSession: (() -> Unit)? = null
 
-    // One-shake "Orca" Wake-Word & Continuous Hands-Free Skydive Screen Agent state
     private val skydiveOverlay by lazy { SkydiveOverlayController(this, windowManager) }
     private val skydiveSessionGen = AtomicLong(0L)
     private val skydiveSessionMemory = SkydiveSessionMemory()
@@ -399,7 +392,6 @@ class FloatingBubbleService : Service() {
         }
         val remaining = (activeUtteranceStartElapsedMs + MAX_UTTERANCE_CEILING_MS) - now
         if (remaining <= 0L) {
-            // Hard ceiling reached — allow current pending timeout to fire cleanly
             return
         }
         bubbleLifecycleHandler.removeCallbacks(skydiveCmdTimeoutRunnable)
@@ -1020,7 +1012,6 @@ class FloatingBubbleService : Service() {
             return
         }
 
-        // Silent background listening: fade out any prior reply pill, keep cyan bubble aura pulsing
         skydiveOverlay.dismissWithFade()
         updateSkydiveBubbleAura(true)
 
@@ -1582,7 +1573,6 @@ class FloatingBubbleService : Service() {
         val refreshQueuedHint: (() -> Unit)? = null
     )
 
-
     private fun updateSummaryTextAndParseEagerly(newSummary: String, scope: CoroutineScope = serviceScope, preParsed: ParsedSummary? = null) {
         latestSummaryText = newSummary
         val currentGen = summaryParseGen.incrementAndGet()
@@ -1708,11 +1698,10 @@ class FloatingBubbleService : Service() {
         btn.isClickable = true
     }
 
-    // 3-State Lifecycle for Floating Bubble (Chu trình 3 trạng thái duy nhất chuẩn mực)
     enum class BubbleState {
-        STATE_1_ACTIVE,  // Sáng rõ 100%, nhô ra 8dp, scale 1.0f. Tự động sang State 2 sau 1.5s
-        STATE_2_DIMMED,  // Mờ sâu 20%, thụt sâu vào mép (chỉ nhô 12dp), scale 0.85f. Tự động sang State 3 sau 4.0s
-        STATE_3_HIDDEN   // Ẩn hoàn toàn ngoài mép màn hình (alpha 0f, 100% màn hình thông suốt). Lắc nhẹ cổ tay (Shake to Wake) để mở lại State 2
+        STATE_1_ACTIVE,
+        STATE_2_DIMMED,
+        STATE_3_HIDDEN
     }
 
     private var currentBubbleState = BubbleState.STATE_1_ACTIVE
@@ -1764,7 +1753,6 @@ class FloatingBubbleService : Service() {
         }
     }
 
-    // Messenger-Style Drag-to-Dismiss Bottom Target & Outside-Tap Collapse
     private var dismissTargetView: FrameLayout? = null
     private var dismissCircleView: FrameLayout? = null
     private var isOverDismissTarget = false
@@ -1773,7 +1761,6 @@ class FloatingBubbleService : Service() {
     private var lastCollapsedY = 0
     private var isCollapsing = false
 
-    // Shake to Wake Sensor (Chỉ bật khi ở State 3 và màn hình sáng, 100% không che màn hình)
     private var sensorManager: SensorManager? = null
     private var shakeDetector: ShakeDetector? = null
     private var sensorThread: HandlerThread? = null
@@ -1791,7 +1778,6 @@ class FloatingBubbleService : Service() {
         promoteToForegroundSafely()
         windowManager = getSystemService(Context.WINDOW_SERVICE) as WindowManager
 
-        // Setup Shake to Wake Sensor (Chạy trên HandlerThread riêng để bảo vệ 120Hz Main UI)
         sensorManager = getSystemService(Context.SENSOR_SERVICE) as? SensorManager
         val st = HandlerThread("AituShakeSensorThread").apply { start() }
         sensorThread = st
@@ -1820,7 +1806,6 @@ class FloatingBubbleService : Service() {
             }
         }
 
-        // Lắng nghe sự kiện Bật/Tắt màn hình để ngắt cảm biến triệt để (0% pin khi tắt màn hình)
         isScreenOn = (getSystemService(Context.POWER_SERVICE) as? PowerManager)?.isInteractive ?: true
         val filter = IntentFilter().apply {
             addAction(Intent.ACTION_SCREEN_OFF)
@@ -1887,7 +1872,6 @@ class FloatingBubbleService : Service() {
         }
         wallpaperManager.preWarmWallpaper { currentCardLayoutRef ?: prewarmedCardShell?.cardLayout }
 
-        // 1. Reactive DB Flow: Real-time Alarms & Tasks status sync
         serviceScope.launch {
             try {
                 AppDatabase.getDatabase(this@FloatingBubbleService)
@@ -1903,7 +1887,6 @@ class FloatingBubbleService : Service() {
             }
         }
 
-        // 2. Reactive DB Flow: Real-time latest AI summary updates (from Background Worker or App)
         serviceScope.launch {
             try {
                 AppDatabase.getDatabase(this@FloatingBubbleService)
@@ -1926,16 +1909,13 @@ class FloatingBubbleService : Service() {
                             return@collect
                         }
                         if (latest.summaryContent.isNotBlank()) {
-                            // Warm up in-memory cache for this session immediately
                             val sid = latest.sessionId ?: com.csorca.orcaaitu.data.preferences.SummarySessionConfig.MAIN_SESSION_ID
                             sessionSummaryCache[sid] = Pair(latest.summaryContent, latest.modelInfo)
 
-                            // Đảm bảo chỉ xử lý bản ghi thuộc phiên hiện tại (hoặc phiên chính)
                             val isMatchingSession = latest.sessionId == currentSessionId ||
                                     (currentSessionId == com.csorca.orcaaitu.data.preferences.SummarySessionConfig.MAIN_SESSION_ID &&
                                             (latest.sessionId.isNullOrBlank() || latest.sessionId == com.csorca.orcaaitu.data.preferences.SummarySessionConfig.MAIN_SESSION_ID))
                             if (!isMatchingSession) {
-                                // Check if current session's previously active summary was deleted or superseded
                                 val activeBest = AppDatabase.getDatabase(this@FloatingBubbleService)
                                     .summaryDao()
                                     .getBestSummaryForSession(currentSessionId)
@@ -1990,7 +1970,6 @@ class FloatingBubbleService : Service() {
             }
         }
 
-        // 3. Reactive Flow for Unread Red Dot Indicator (Clean Red Dot, no numbers)
         serviceScope.launch {
             try {
                 UserPreferences.getInstance(this@FloatingBubbleService)
@@ -2007,7 +1986,6 @@ class FloatingBubbleService : Service() {
             }
         }
 
-        // 4. Sync deferred queued prompt strip in bubble with UserPreferences flows
         serviceScope.launch {
             try {
                 val prefs = UserPreferences.getInstance(this@FloatingBubbleService)
@@ -2037,7 +2015,6 @@ class FloatingBubbleService : Service() {
             }
         }
 
-        // 5. Immediately sync ShakeDetector and auto-hide behavior when Shake-to-Wake or BubbleDisplayMode changes
         serviceScope.launch {
             try {
                 val prefs = UserPreferences.getInstance(this@FloatingBubbleService)
@@ -2067,7 +2044,6 @@ class FloatingBubbleService : Service() {
             }
         }
 
-        // 6. Reactive theme & wallpaper sync: rebuild prewarmed card shell smoothly when settings change
         serviceScope.launch {
             try {
                 val prefs = UserPreferences.getInstance(this@FloatingBubbleService)
@@ -2145,7 +2121,6 @@ class FloatingBubbleService : Service() {
 
         val prefs = UserPreferences.getInstance(this)
         if (intent == null) {
-            // Restarted by OS via START_STICKY after process kill
             if (!prefs.isFloatingBubbleEnabled()) {
                 stopSelf()
                 return START_NOT_STICKY
@@ -2226,7 +2201,6 @@ class FloatingBubbleService : Service() {
             }
         }
 
-        // Synchronize latest summary strictly for the active session clone
         sessionSwitchJob?.cancel()
         sessionSwitchJob = serviceScope.launch {
             try {
@@ -2503,7 +2477,7 @@ class FloatingBubbleService : Service() {
             PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
-            y = dpToPx(56) // Đẩy nút X tròn lên cao hơn tránh che thanh điều hướng
+            y = dpToPx(56)
         }
 
         val container = FrameLayout(this).apply {
@@ -2629,8 +2603,8 @@ class FloatingBubbleService : Service() {
         val screenWidth = dm.widthPixels
         val screenHeight = dm.heightPixels
         val bubbleSize = collapsedBubbleSizePx(orbStyle)
-        val minY = dpToPx(28) // Giảm bớt giới hạn trên, cho phép kéo lên gần sát thanh trạng thái
-        val maxY = screenHeight - bubbleSize - dpToPx(32) // Giảm bớt giới hạn dưới, cho phép kéo xuống thấp hơn
+        val minY = dpToPx(28)
+        val maxY = screenHeight - bubbleSize - dpToPx(32)
 
         val isLeft = isAttachedLeft
         val halfBubble = bubbleSize / 2
@@ -2675,7 +2649,6 @@ class FloatingBubbleService : Service() {
         }
 
         val borderStrokePx = kotlin.math.round(dpToPxFloat(orbStyle.borderWidthDp)).toInt().coerceAtLeast(1)
-        // Bubble Container: 44dp compact circle (50dp for unclipped PIXEL_NATURE meadow + canopy/branch)
         val bubble = FrameLayout(this).apply {
             alpha = currentAlpha
             scaleX = currentScale
@@ -2748,7 +2721,6 @@ class FloatingBubbleService : Service() {
             updateSkydiveBubbleAura(true)
         }
 
-        // Inner Icon - Sleek AItu Logo (pixel-meadow uses crisp white-rimmed dark ink)
         val iconSize = dpToPx(orbStyle.logoSizeDp)
         val icon = ImageView(this).apply {
             if (orbStyle.usePixelMeadowArt) {
@@ -2769,7 +2741,6 @@ class FloatingBubbleService : Service() {
         }
         bubble.addView(icon)
 
-        // Unread Indicator: Scarlet Pixel Poppy on PIXEL_NATURE, clean red dot on other themes
         val dotSize = if (orbStyle.usePixelPoppyUnreadBadge) dpToPx(14) else dpToPx(10)
         val dotMargin = if (orbStyle.usePixelPoppyUnreadBadge) dpToPx(3) else dpToPx(2)
         val redDot = View(this).apply {
@@ -2801,7 +2772,6 @@ class FloatingBubbleService : Service() {
 
         root.addView(bubble)
 
-        // Touch & Drag Handling with 3-State Lifecycle, Long-Press & Edge-Wakeup
         var initialX = 0
         var initialY = 0
         var initialTouchX = 0f
@@ -2827,7 +2797,6 @@ class FloatingBubbleService : Service() {
                 MotionEvent.ACTION_DOWN -> {
                     velocityTracker = VelocityTracker.obtain()
                     velocityTracker?.addMovement(event)
-                    // Phương án 1: Nếu chuông báo thức đang kêu, chỉ cần chạm vào bóng chat là tắt tiếng ngay lập tức!
                     if (com.csorca.orcaaitu.receiver.AlarmRingtonePlayer.isPlaying) {
                         com.csorca.orcaaitu.receiver.AlarmRingtonePlayer.stop()
                         Toast.makeText(this@FloatingBubbleService, "✓ Đã tắt chuông báo!", Toast.LENGTH_SHORT).show()
@@ -2846,7 +2815,6 @@ class FloatingBubbleService : Service() {
                     isDragging = false
                     isLongPressTriggered = false
 
-                    // Lên lịch kiểm tra Nhấn Giữ 550ms (không rung, thoải mái theo lệnh user)
                     bubbleLifecycleHandler.postDelayed(bubbleLongPressRunnable, bubbleLongPressTimeout)
                     true
                 }
@@ -2879,7 +2847,6 @@ class FloatingBubbleService : Service() {
                             }
                         } catch (_: Exception) {}
 
-                        // Kiểm tra khoảng cách tới nút hủy ở đáy màn hình
                         val bubbleCenterX = p.x + bubbleSize / 2f
                         val bubbleCenterY = p.y + bubbleSize / 2f
                         val targetCenterX = dm.widthPixels / 2f
@@ -2923,7 +2890,6 @@ class FloatingBubbleService : Service() {
                         }
                         when (downBubbleState) {
                             BubbleState.STATE_2_DIMMED -> {
-                                // Đang ở State 2 (mờ nép viền) -> Chạm vào để bung sang State 1 (nhô 8dp, sáng rõ 100%)
                                 transitionToBubbleState(BubbleState.STATE_1_ACTIVE)
                             }
                             BubbleState.STATE_1_ACTIVE -> {
@@ -2936,7 +2902,6 @@ class FloatingBubbleService : Service() {
                             }
                         }
                     } else if (isDragging) {
-                        // Thả tay sau khi kéo -> Snap mượt mà với quán tính vuốt & đàn hồi vật lý
                         val isLeft = if (Math.abs(vx) > 600f) {
                             vx < 0
                         } else {
@@ -3047,9 +3012,6 @@ class FloatingBubbleService : Service() {
         val bubbleView = activeBubbleView ?: bubbleRootView
 
         val halfBubble = bubbleSize / 2
-        // State 1: Nhô hẳn ra ngoài mép 8dp, sáng rõ 100%, scale 1.0f
-        // State 2: Nép đúng 1 nửa hình tròn (bán nguyệt) ra mép, alpha 0.45f, scale 0.95f
-        // State 3: Giấu bóng ngoài mép màn hình, alpha 0.0f, scale 0.85f
         val targetX = when (effectiveState) {
             BubbleState.STATE_1_ACTIVE -> if (isLeft) dpToPx(8) else (screenWidth - bubbleSize - dpToPx(8))
             BubbleState.STATE_2_DIMMED -> if (isLeft) -halfBubble else (screenWidth - halfBubble)
@@ -3100,8 +3062,6 @@ class FloatingBubbleService : Service() {
         }
 
         if (oldState == BubbleState.STATE_3_HIDDEN && effectiveState == BubbleState.STATE_2_DIMMED) {
-            // Đánh thức từ State 3 (Ẩn) sang State 2: set alpha 0.45f, scale 1.0f (giữ sắc nét 100%)
-            // trồi ra vị trí nép của Trạng thái 2 với curve lò xo mềm
             updateShakeDetectorState()
             p.flags = p.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE.inv()
             bubbleView?.alpha = 0.45f
@@ -3139,7 +3099,6 @@ class FloatingBubbleService : Service() {
                         if (isCanceled) return
                         p.x = targetX
                         lastCollapsedX = targetX
-                        // Sau khi trồi ra State 2, bắt đầu đếm 4.0s để tự động lặn về State 3 nếu bật tự ẩn
                         if (shouldAutoHideToState3()) {
                             bubbleLifecycleHandler.postDelayed(toState3Runnable, 4000L)
                         }
@@ -3222,8 +3181,6 @@ class FloatingBubbleService : Service() {
             animator.start()
         }
     }
-
-
 
     private fun cleanupEditorHandlesAndToolbar(shell: CardShellHolder?) {
         shell ?: return
@@ -3343,8 +3300,6 @@ class FloatingBubbleService : Service() {
             .withEndAction { finalizeCollapse() }
             .start()
     }
-
-
 
     @SuppressLint("ClickableViewAccessibility")
     private fun View.addMicroPressEffect() {
@@ -3559,7 +3514,6 @@ class FloatingBubbleService : Service() {
                         prefs.setSelectedSessionId(targetSessionId)
                         cachedParsedSummary = null
 
-                        // Hot Cache Check: RAM hit -> 0ms immediate UI update
                         val cached = sessionSummaryCache[targetSessionId]
                         if (cached != null && cached.first.isNotBlank()) {
                             updateSummaryTextAndParseEagerly(cached.first)
@@ -3823,7 +3777,6 @@ class FloatingBubbleService : Service() {
         }
         sec1Box.addView(adviceTv)
 
-        // R1: Double-tap to Copy Summary with haptic feedback & clean toast
         val copySummaryToClipboard = {
             if (isCallingAi) {
                 val isEn = UserPreferences.getInstance(this@FloatingBubbleService).getAppLanguage() == com.csorca.orcaaitu.ui.locale.AppLanguage.ENGLISH
@@ -4889,7 +4842,6 @@ class FloatingBubbleService : Service() {
                     val r = Runnable {
                         if (isCallingAi) return@Runnable
 
-                        // Check RECORD_AUDIO permission
                         val hasMic = ContextCompat.checkSelfPermission(
                             this@FloatingBubbleService,
                             Manifest.permission.RECORD_AUDIO
@@ -4924,14 +4876,11 @@ class FloatingBubbleService : Service() {
                             return@Runnable
                         }
 
-                        // Checks passed -> Now officially trigger hold-to-talk
                         isHoldTriggered = true
                         v.parent?.requestDisallowInterceptTouchEvent(true)
 
-                        // Trigger haptic feedback
                         sendBtn.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
 
-                        // Morph Send button to Mic
                         sendBtn.text = ""
                         val micDrawable = ContextCompat.getDrawable(this@FloatingBubbleService, R.drawable.ic_mic)?.mutate()?.apply {
                             val size = dpToPx(18)
@@ -4948,7 +4897,6 @@ class FloatingBubbleService : Service() {
                         )
                         sendBtn.animate().scaleX(1.08f).scaleY(1.08f).setDuration(120L).start()
 
-                        // Reveal voice visualizer bubble
                         voiceVisualizerBubble.animate().cancel()
                         voiceVisualizerBubble.visibility = View.VISIBLE
                         voiceVisualizerBubble.alpha = 0f
@@ -5223,7 +5171,6 @@ class FloatingBubbleService : Service() {
         taskBoardController.resetDismissedTasks()
         currentSendBtnState = null
 
-        // Tắt chuông báo thức nếu người dùng mở thẻ AI xem
         com.csorca.orcaaitu.receiver.AlarmRingtonePlayer.stop()
 
         val dm = resources.displayMetrics
@@ -5231,11 +5178,9 @@ class FloatingBubbleService : Service() {
         val screenHeight = dm.heightPixels
         val bubbleSize = collapsedBubbleSizePx()
 
-        // Enlarge expanded card: covers comfortable viewing area (~94% width, ~80% height for keyboard clearance)
         val cardWidth = (screenWidth * 0.94f).toInt().coerceAtMost(dpToPx(500))
         val cardHeight = expandedCardHeightPx(screenHeight)
 
-        // Phase 1 (Frame 0): Keep activeBubbleView in root for continuous visual handoff (70ms fade out, 0 gap)
         activeBubbleView?.let { bubble ->
             val bubbleLp = FrameLayout.LayoutParams(bubbleSize, bubbleSize).apply {
                 gravity = Gravity.TOP or Gravity.START
@@ -5252,7 +5197,6 @@ class FloatingBubbleService : Service() {
                 .start()
         }
 
-        // Expand root window to MATCH_PARENT and configure inset-driven IME resizing
         val p = windowParams
         if (p != null) {
             if (!wasExpanded) {
@@ -5283,13 +5227,11 @@ class FloatingBubbleService : Service() {
         isExpanded = true
         updateShakeDetectorState()
 
-        // Clean transparent backdrop
         root.setBackgroundColor(Color.TRANSPARENT)
         root.isClickable = false
         root.isFocusable = false
         root.alpha = 1.0f
 
-        // Obtain Pre-Warmed Skeleton Shell or build immediately
         val shell = prewarmedCardShell ?: buildCardShell(cardWidth, cardHeight).also { prewarmedCardShell = it }
         val cardLayout = shell.cardLayout
         if (!wasExpanded) {
@@ -5311,9 +5253,6 @@ class FloatingBubbleService : Service() {
         currentCardLayoutRef = cardLayout
         taskBoardController.attachBoard(shell.tasksBoardLayout, cardLayout)
 
-        // Outside-tap detector with long-press abort:
-        // - Closes on finger release (ACTION_UP), not on press-down (ACTION_DOWN)
-        // - Holding down for >= 450ms cancels the close intent (haptic feedback confirms abort)
         val cardRect = Rect()
         var outsideDownStarted = false
         var outsideDownTime = 0L
@@ -5357,7 +5296,6 @@ class FloatingBubbleService : Service() {
                         cardLayout.getGlobalVisibleRect(cardRect)
                         val isInsideCard = cardRect.contains(event.rawX.toInt(), event.rawY.toInt())
                         if (isInsideCard) {
-                            // User dragged finger back into the card -> abort closing
                             isOutsideHoldAborted = true
                             activeOutsideHoldRunnable?.let { bubbleLifecycleHandler.removeCallbacks(it) }
                             activeOutsideHoldRunnable = null
@@ -5409,7 +5347,6 @@ class FloatingBubbleService : Service() {
 
         syncExpandedCardContent(root, shell, populateTasks = !animate)
 
-        // Telemetry onPreDraw listener: tap-to-render latency
         var hasLoggedTelemetry = false
         cardLayout.viewTreeObserver.addOnPreDrawListener(object : ViewTreeObserver.OnPreDrawListener {
             override fun onPreDraw(): Boolean {
@@ -5425,7 +5362,6 @@ class FloatingBubbleService : Service() {
         })
 
         if (animate) {
-            // Immediate Frame 0 reveal (NO post {}, NO alpha = 0f, alpha = 1.0f immediately)
             cardLayout.alpha = 1.0f
             cardLayout.setLayerType(View.LAYER_TYPE_HARDWARE, null)
 
@@ -5436,7 +5372,6 @@ class FloatingBubbleService : Service() {
             cardLayout.scaleX = 0.12f
             cardLayout.scaleY = 0.12f
 
-            // Continuous Morphing: 180ms, PathInterpolator(0.05f, 0.7f, 0.1f, 1.0f)
             cardLayout.animate()
                 .translationX(0f)
                 .translationY(0f)
@@ -5446,7 +5381,6 @@ class FloatingBubbleService : Service() {
                 .setInterpolator(PathInterpolator(0.05f, 0.7f, 0.1f, 1.0f))
                 .withEndAction {
                     cardLayout.setLayerType(View.LAYER_TYPE_NONE, null)
-                    // Phase 2: Post-Animation Mount task rows in withEndAction
                     taskBoardController.populateTaskBoard(shell.tasksBoardLayout, cardLayout, hasAdvice = shell.sec1Box.visibility == View.VISIBLE)
                 }
                 .start()
@@ -5458,12 +5392,6 @@ class FloatingBubbleService : Service() {
             cardLayout.scaleY = 1.0f
         }
     }
-
-
-
-
-
-
 
     private fun showFloatingConfirmationDialog(
         title: String,
@@ -5480,8 +5408,6 @@ class FloatingBubbleService : Service() {
             onConfirm = onConfirm
         )
     }
-
-
 
     private fun getStatusBarFallbackPx(): Int {
         val resId = resources.getIdentifier("status_bar_height", "dimen", "android")
@@ -5808,11 +5734,6 @@ class FloatingBubbleService : Service() {
         )
     }
 
-    /**
-     * Reads clipboard directly for TYPE_APPLICATION_OVERLAY EditText fields, where Android
-     * often suppresses the native Activity-bound floating Paste popup toolbar or throws BadTokenException
-     * on OEM ROMs (Xiaomi/Oppo/Samsung). Performs haptic feedback, cursor insertion, and Toast "✓ Đã dán".
-     */
     private fun pasteFromClipboard(target: EditText): Boolean {
         return try {
             target.requestFocus()
@@ -5941,7 +5862,6 @@ class FloatingBubbleService : Service() {
                 }
             } else false
 
-            // 1. Device is physically offline or DNS failure
             if (isPhysicalNetworkOffline(context, t)) {
                 return if (isEn) {
                     Pair("No network connection", "Device is offline. Tap to retry.")
@@ -5950,7 +5870,6 @@ class FloatingBubbleService : Service() {
                 }
             }
 
-            // 1b. Managed Proxy Code / Service Gate errors (must precede RateLimitDetector)
             var proxyCause: Throwable? = t
             var depth = 0
             while (proxyCause != null && proxyCause !is ProxyServiceException && depth < 10) {
@@ -5989,7 +5908,6 @@ class FloatingBubbleService : Service() {
                 }
             }
 
-            // 2. Rate limit / Quota exhausted
             if (RateLimitDetector.isRateLimit(t)) {
                 return if (isEn) {
                     Pair("AI Quota Exceeded (HTTP 429)", "AI account or all fallback keys have hit the quota limit. Please add a new Key in Settings.")
@@ -6000,7 +5918,6 @@ class FloatingBubbleService : Service() {
 
             val msg = t?.message.orEmpty()
 
-            // 2b. Global timeout ceiling across all failovers (120s)
             if (msg.contains("GLOBAL_REQUEST_TIMEOUT", ignoreCase = true)) {
                 return if (isEn) {
                     Pair("Request timed out (>120s)", "AI session exceeded 120 seconds. Tap to retry.")
@@ -6009,7 +5926,6 @@ class FloatingBubbleService : Service() {
                 }
             }
 
-            // 3. All keys in fallback pool failed
             if (msg.contains("danh sách dự phòng đều thất bại", ignoreCase = true) ||
                 msg.contains("đều phản hồi quá lâu", ignoreCase = true)
             ) {
@@ -6020,7 +5936,6 @@ class FloatingBubbleService : Service() {
                 }
             }
 
-            // 4. In-flight streaming / thinking stall timeout
             if (msg.contains("SSE_STREAM_WATCHDOG_TIMEOUT", ignoreCase = true)) {
                 return if (isEn) {
                     Pair("AI Stream Interrupted", "AI response stream was stalled for too long. Tap to retry.")
@@ -6029,7 +5944,6 @@ class FloatingBubbleService : Service() {
                 }
             }
 
-            // 5. Watchdog connection window timeout (90s)
             if (isWatchdogTimedOut || msg.contains("INITIAL_CONNECTION_TIMEOUT", ignoreCase = true)) {
                 return if (isEn) {
                     Pair("Server response timeout (>90s)", "No response from AI after 90 seconds. Tap to retry.")
@@ -6038,7 +5952,6 @@ class FloatingBubbleService : Service() {
                 }
             }
 
-            // 5b. AI provider timeout / slow response
             if (msg.contains("phản hồi quá lâu", ignoreCase = true)) {
                 return if (isEn) {
                     Pair("Server slow response", "$msg. Tap to retry.")
@@ -6047,7 +5960,6 @@ class FloatingBubbleService : Service() {
                 }
             }
 
-            // 6. HTTP 401 / 403 API Key unauthorized / rejected
             if (msg.contains("401") || msg.contains("403") || msg.contains("Unauthorized", ignoreCase = true) || msg.contains("Forbidden", ignoreCase = true)) {
                 return if (isEn) {
                     Pair("Invalid API Key (401/403)", "API Key was rejected or expired. Please check your key in Settings.")
@@ -6056,7 +5968,6 @@ class FloatingBubbleService : Service() {
                 }
             }
 
-            // 7. HTTP 500 / 502 / 503 / 504 Server Error
             if (msg.contains("500") || msg.contains("502") || msg.contains("503") || msg.contains("504") || msg.contains("Bad Gateway", ignoreCase = true) || msg.contains("Service Unavailable", ignoreCase = true)) {
                 return if (isEn) {
                     Pair("AI Server Overload (50x)", "AI provider is busy or under maintenance. Tap to retry.")
@@ -6065,7 +5976,6 @@ class FloatingBubbleService : Service() {
                 }
             }
 
-            // 8. General AI error with clean extracted message
             val cleanErr = msg.ifBlank { if (isEn) "Unknown error calling AI" else "Lỗi không xác định khi gọi AI" }
             return if (isEn) {
                 Pair("AI Request Error", "$cleanErr. Tap to retry.")
@@ -6100,10 +6010,6 @@ class FloatingBubbleService : Service() {
             return Settings.canDrawOverlays(context)
         }
 
-        /**
-         * Determines whether unlocking or turning on an unlocked screen should wake the bubble
-         * to reveal unread summaries generated while the screen was off or locked.
-         */
         fun shouldWakeBubbleOnUnlockEvent(
             action: String?,
             hasUnreadSummary: Boolean,
@@ -6216,7 +6122,6 @@ class FloatingBubbleService : Service() {
         }
     }
 
-    /** Draws a subtle top-left porcelain specular highlight arc inside the 44dp collapsed orb. */
     private class OrbSpecularHighlightDrawable(
         strokePx: Float,
         private val insetPx: Float

@@ -12,19 +12,6 @@ import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
-/**
- * Multi-step ReAct loop for the "Orca" Skydive screen assistant.
- *
- * Guarantees:
- * - Unlimited steps by default ([maxSteps] <= 0) guarded by a stuck-loop breaker
- *   ([MAX_CONSECUTIVE_STUCK] identical unchanged UI attempts or consecutive tool failures).
- * - Optional global timeout when [globalTimeoutMs] > 0.
- * - Live TOCTOU [ScreenSafetyGate] evaluation (reuses snapshot only if foreground package is unchanged).
- * - Resolves `open_app` target package/label BEFORE safety gating (closes fuzzy bypass).
- * - Echoes `rawModelParts` verbatim (preserving Gemini `thoughtSignature`).
- * - Prunes old `ui_tree` payloads inside BOTH step-0 `contents[0]` AND prior `functionResponse` parts.
- * - Propagates [CancellationException] immediately without swallowing.
- */
 class AgenticToolLoop(
     private val llmGateway: AgenticLlmGateway,
     private val screenController: ScreenController,
@@ -337,7 +324,6 @@ class AgenticToolLoop(
         if (fr in NON_RETRYABLE_FINISH_REASONS) {
             return first
         }
-        // Retry once to survive rare empty HTTP-200 drops (observed on gemini-3.5-flash-lite LOW)
         return llmGateway.generateTurn(contents, systemPrompt, tools)
     }
 

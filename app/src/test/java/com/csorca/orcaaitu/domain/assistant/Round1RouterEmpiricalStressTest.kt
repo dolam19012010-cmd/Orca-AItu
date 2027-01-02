@@ -9,15 +9,6 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/**
- * Empirical Adversarial & Stress Tests for [Round1Router]
- * Focus:
- * 1. Heuristic keyword and phrase matching with Vietnamese 2-letter words ("đá", "đi", "xe", "vé", "ca", "ăn").
- * 2. Exact and partial title matching for target notes (e.g. "Tip đi làm quay chụp bóng đá", "vé xe", "ca", "đi ăn").
- * 3. Unaccented queries (e.g. "tip di lam quay chup bong da", "ve xe", "xe", "ca", "di an").
- * 4. Noisy queries with chatter, filler words, question marks, and punctuation.
- * 5. Correct note ID routing and isolation against false positives.
- */
 class Round1RouterEmpiricalStressTest {
 
     private val testApiKey = ApiKeyConfig(
@@ -117,15 +108,10 @@ class Round1RouterEmpiricalStressTest {
 
     @Test
     fun testTwoLetterVietnameseWords_DiAn_ModifierWordRevealsHeuristicFalseNegative() {
-        // CHALLENGE CASE: When user adds a natural modifier like "quán" ("quán đi ăn"),
-        // the whole phrase is not contained in "địa điểm đi ăn uống cuối tuần".
-        // Match count is 2 ("đi", "ăn") out of 7 title words = 28.5% < 40% threshold.
-        // Thus heuristicMatchNoteIds drops it!
         val router = Round1Router()
         val query = "quán đi ăn"
         val context = createPackagedContext(query)
         val matched = router.heuristicMatchNoteIds(query, context, validCatalogIds)
-        // Document empirical result: false negative in local heuristic fallback
         val isMatched = matched.contains(noteDiAnId)
         assertFalse(
             "EMPIRICAL FINDING: Local heuristic drops 'quán đi ăn' for title 'Địa điểm đi ăn uống cuối tuần' due to 2/7 (28.5% < 40%) threshold",

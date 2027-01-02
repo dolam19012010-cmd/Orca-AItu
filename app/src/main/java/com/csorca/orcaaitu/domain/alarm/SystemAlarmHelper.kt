@@ -56,9 +56,9 @@ data class AlarmScheduleItem(
 @Immutable
 data class ParsedDateTime(
     val calendar: Calendar,
-    val isFarFuture: Boolean, // true if > 28h from now (ngày kia, tuần sau, tháng sau)
-    val dateLabel: String,     // e.g. "Hôm nay", "Ngày mai (31/10)", "Ngày kia (01/11)", "15/11"
-    val timeLabel: String      // e.g. "15:30"
+    val isFarFuture: Boolean,
+    val dateLabel: String,
+    val timeLabel: String
 ) {
     val fullFormatted: String
         get() = "$timeLabel $dateLabel".trim()
@@ -86,10 +86,6 @@ object SystemAlarmHelper {
 
     fun cleanTaskTitle(title: String): String = title.replace(PREFIX_BULLET_NUMBER_REGEX, "").trim()
 
-    /**
-     * Generates a Deterministic ID for a task and its target date/time.
-     * Guaranteed to produce the exact same ID across multiple AI chat sessions.
-     */
     fun generateAlarmId(taskTitle: String, targetCalendar: Calendar): String {
         val cleanTitle = taskTitle.lowercase().replace(NON_ALPHANUMERIC_VI_REGEX, "").take(25)
         val dateKey = String.format(
@@ -105,9 +101,6 @@ object SystemAlarmHelper {
         return "ALM_$hash"
     }
 
-    /**
-     * Normalizes a task title for robust equality matching regardless of casing, accents, or bullet symbols.
-     */
     fun normalizeTitle(title: String): String {
         return title.lowercase()
             .replace(PREFIX_BULLET_NUMBER_REGEX, "")
@@ -115,11 +108,6 @@ object SystemAlarmHelper {
             .trim()
     }
 
-    /**
-     * Checks if two task titles refer to the exact same task.
-     * Uses strict title matching to prevent partial-substring false positives where cancelling
-     * one task would mistakenly mark other tasks as cancelled.
-     */
     fun isTitleMatching(title1: String, title2: String): Boolean {
         val n1 = normalizeTitle(title1)
         val n2 = normalizeTitle(title2)
@@ -133,25 +121,19 @@ object SystemAlarmHelper {
         return false
     }
 
-    /**
-     * Finds the latest matching alarm entity by title in an alarm map, regardless of date-dependent alarmId.
-     * Orders by updatedAt DESC so the most recent user action (e.g. setting an alarm vs cancelling) takes precedence.
-     */
     fun findMatchingAlarm(taskTitle: String, alarmMap: Map<String, SmartAlarmEntity>): SmartAlarmEntity? {
         val norm = normalizeTitle(taskTitle)
         if (norm.isEmpty()) return null
         val now = System.currentTimeMillis()
-        val cutoff = now - CANCELLED_RETENTION_MS // Giữ trạng thái trong 48 giờ (2 ngày) theo chu kỳ dọn tin nhắn 24h
+        val cutoff = now - CANCELLED_RETENTION_MS
 
         val matches = alarmMap.values.filter { isTitleMatching(it.taskTitle, taskTitle) }
         if (matches.isEmpty()) return null
 
-        // 1. Ưu tiên hàng đầu: Báo thức đang ACTIVE (đang hẹn giờ chạy, lấy bản ghi mới nhất)
         val active = matches.filter { it.status == SmartAlarmStatus.ACTIVE && it.targetTimeMillis >= now - 3600_000L }
             .maxByOrNull { it.updatedAt }
         if (active != null) return active
 
-        // 2. Xét các bản ghi trạng thái (CANCELLED, COMPLETED, PROPOSED) trong vòng 48h (2 ngày)
         return matches
             .filter {
                 if (it.status == SmartAlarmStatus.CANCELLED) it.updatedAt >= cutoff
@@ -160,10 +142,6 @@ object SystemAlarmHelper {
             .maxByOrNull { it.updatedAt }
     }
 
-    /**
-     * Builds an O(1) normalized title lookup map from a collection of SmartAlarmEntity.
-     * Selects active alarms first, or the most recently updated status (CANCELLED, COMPLETED, PROPOSED).
-     */
     fun buildNormalizedTitleMap(
         alarms: Collection<SmartAlarmEntity>,
         now: Long = System.currentTimeMillis(),
@@ -190,9 +168,6 @@ object SystemAlarmHelper {
         return result
     }
 
-    /**
-     * O(1) matching against pre-computed normalized title map with fast prefix fallback.
-     */
     fun findMatchingAlarmFast(
         taskTitle: String,
         normalizedMap: Map<String, SmartAlarmEntity>
@@ -228,10 +203,6 @@ object SystemAlarmHelper {
         return matching?.status == SmartAlarmStatus.COMPLETED
     }
 
-    /**
-     * Determines whether a parsed task should be rendered as completed.
-     * Explicit user DB status (PROPOSED / ACTIVE / CANCELLED / COMPLETED) always overrides AI's parsed TaskStatus.DONE.
-     */
     fun isTaskEffectivelyCompleted(
         taskStatus: com.csorca.orcaaitu.domain.filter.TaskStatus,
         alarmStatus: SmartAlarmStatus?
@@ -258,9 +229,6 @@ object SystemAlarmHelper {
         )
     }
 
-    /**
-     * Lọc giữ các việc đã hủy trong vòng 48 giờ kể từ lúc người dùng bấm hủy.
-     */
     fun filterRecentCancelled(
         alarms: List<SmartAlarmEntity>,
         nowMillis: Long = System.currentTimeMillis()
@@ -269,9 +237,6 @@ object SystemAlarmHelper {
         return alarms.filter { it.status == SmartAlarmStatus.CANCELLED && it.updatedAt >= cutoff }
     }
 
-    /**
-     * Lọc các nhiệm vụ theo trạng thái trong cửa sổ [retentionMs] và khử trùng theo tiêu đề chuẩn hóa (giữ bản mới nhất).
-     */
     fun filterRecentByStatus(
         alarms: List<SmartAlarmEntity>,
         status: SmartAlarmStatus,
@@ -291,9 +256,6 @@ object SystemAlarmHelper {
         return byNormTitle.values.toList()
     }
 
-    /**
-     * Loại bỏ các nhiệm vụ đã bị hủy khỏi ParsedSummary để dùng chung cho bong bóng nổi và đọc giọng nói.
-     */
     fun filterOutCancelled(
         parsed: ParsedSummary,
         alarmMap: Map<String, SmartAlarmEntity>
@@ -316,9 +278,6 @@ object SystemAlarmHelper {
         return matching?.status == SmartAlarmStatus.COMPLETED
     }
 
-    /**
-     * Extracts (hour, minute) from a deadline string or natural language text.
-     */
     fun parseTimeFromText(rawText: String): Pair<Int, Int>? {
         if (rawText.isBlank()) return null
         val text = rawText.lowercase().trim()
@@ -326,7 +285,6 @@ object SystemAlarmHelper {
         val isPm = text.contains("chiều") || text.contains("tối") || text.contains("pm")
         val isAm = text.contains("sáng") || text.contains("am")
 
-        // 1. Colon pattern: "15:30", "9:15"
         val colonMatch = TIME_COLON_REGEX.find(text)
         if (colonMatch != null) {
             val (hStr, mStr) = colonMatch.destructured
@@ -337,7 +295,6 @@ object SystemAlarmHelper {
             if (h in 0..23 && m in 0..59) return Pair(h, m)
         }
 
-        // 2. 'h' pattern: "15h30", "15h", "9h45"
         val hMatch = TIME_H_REGEX.find(text)
         if (hMatch != null) {
             val hStr = hMatch.groupValues[1]
@@ -349,7 +306,6 @@ object SystemAlarmHelper {
             if (h in 0..23 && m in 0..59) return Pair(h, m)
         }
 
-        // 3. "giờ" pattern: "15 giờ 30", "3 giờ chiều"
         val gioMatch = TIME_GIO_REGEX.find(text)
         if (gioMatch != null) {
             val hStr = gioMatch.groupValues[1]
@@ -361,7 +317,6 @@ object SystemAlarmHelper {
             if (h in 0..23 && m in 0..59) return Pair(h, m)
         }
 
-        // 4. Natural language approximate time slots
         when {
             text.contains("chiều nay") || text.contains("cuối chiều") -> return Pair(17, 0)
             text.contains("sáng mai") || text.contains("đầu giờ sáng") -> return Pair(9, 0)
@@ -372,13 +327,6 @@ object SystemAlarmHelper {
         return null
     }
 
-    /**
-     * Comprehensive Natural Language Date & Time Parser.
-     * Understands:
-     * - "15:30 ngày mai", "16h ngày kia", "09:00 thứ 6 tuần sau"
-     * - "10:00 ngày 15/11", "14h ngày 05/12/2026", "17h 20 tháng 11"
-     * - "tuần sau", "tháng sau", "hôm nay", "mốt"
-     */
     fun parseDateTimeFromText(rawText: String, baseCal: Calendar = Calendar.getInstance()): ParsedDateTime? {
         if (rawText.isBlank()) return null
         val lower = rawText.lowercase().trim()
@@ -400,7 +348,6 @@ object SystemAlarmHelper {
             set(Calendar.MILLISECOND, 0)
         }
 
-        // A. Specific Date: "dd/MM/yyyy", "dd/MM", "dd-MM"
         val slashDateMatch = DATE_SLASH_REGEX.findAll(lower).firstOrNull { match ->
             val dCheck = match.groupValues[1].toIntOrNull()
             val mCheck = match.groupValues[2].toIntOrNull()
@@ -426,8 +373,6 @@ object SystemAlarmHelper {
                         set(curYear, m - 1, d, timePair.first, timePair.second, 0)
                     }
                     val diffMillis = baseCal.timeInMillis - testCal.timeInMillis
-                    // Only wrap to next year if date is far in the past (> 60 days)
-                    // Recent past dates (e.g. yesterday 31/10 vs today 01/11) must remain in curYear
                     if (diffMillis > 60L * 24 * 3600 * 1000L) curYear + 1 else curYear
                 }
                 targetCal.set(Calendar.YEAR, year)
@@ -450,7 +395,6 @@ object SystemAlarmHelper {
                     targetCal.add(Calendar.MONTH, 1)
                 }
                 lower.contains("tuần sau") -> {
-                    // Check if day of week mentioned (locale-independent ISO week math: Mon=1..Sun=7)
                     val dayOfWeek = when {
                         lower.contains("thứ 2") || lower.contains("thứ hai") -> Calendar.MONDAY
                         lower.contains("thứ 3") || lower.contains("thứ ba") -> Calendar.TUESDAY
@@ -477,10 +421,8 @@ object SystemAlarmHelper {
                     }
                 }
                 lower.contains("hôm nay") || lower.contains("chiều nay") || lower.contains("tối nay") || lower.contains("trưa nay") -> {
-                    // Stays today
                 }
                 else -> {
-                    // If target time today has already passed, schedule for tomorrow
                     if (targetCal.timeInMillis <= baseCal.timeInMillis) {
                         targetCal.add(Calendar.DAY_OF_YEAR, 1)
                     }
@@ -489,9 +431,8 @@ object SystemAlarmHelper {
         }
 
         val diffMillis = targetCal.timeInMillis - baseCal.timeInMillis
-        val isFarFuture = diffMillis > (28 * 3600 * 1000L) // beyond 28 hours (ngày kia, tuần sau...)
+        val isFarFuture = diffMillis > (28 * 3600 * 1000L)
 
-        // Human-friendly date label using midnight-to-midnight diff (handles leap years & DST cleanly)
         val d = targetCal.get(Calendar.DAY_OF_MONTH)
         val m = targetCal.get(Calendar.MONTH) + 1
         val y = targetCal.get(Calendar.YEAR)
@@ -531,9 +472,6 @@ object SystemAlarmHelper {
         )
     }
 
-    /**
-     * Default suggestion: 1 hour from current time rounded to 5 mins.
-     */
     fun getDefaultSuggestedTime(): Pair<Int, Int> {
         val cal = Calendar.getInstance().apply {
             add(Calendar.HOUR_OF_DAY, 1)
@@ -545,9 +483,6 @@ object SystemAlarmHelper {
         return Pair(cal.get(Calendar.HOUR_OF_DAY), cal.get(Calendar.MINUTE))
     }
 
-    /**
-     * Builds list of cascade alarms with absolute timestamps and labels.
-     */
     fun calculateAlarmSchedules(
         taskTitle: String,
         targetCalendar: Calendar,
@@ -591,9 +526,6 @@ object SystemAlarmHelper {
         }.sortedByDescending { it.offsetMinutes }
     }
 
-    /**
-     * Backwards-compatible overload for (hour, minute) target.
-     */
     fun calculateAlarmSchedules(
         taskTitle: String,
         targetHour: Int,
@@ -613,22 +545,10 @@ object SystemAlarmHelper {
         return calculateAlarmSchedules(taskTitle, cal, mode, intervalMinutes)
     }
 
-    /**
-     * Generates a deterministic integer request code for AlarmManager PendingIntents.
-     * Guaranteed to match between schedule and cancel.
-     */
     fun getAlarmRequestCode(alarmId: String, offsetMinutes: Int): Int {
         return ((alarmId.hashCode() * 31) + offsetMinutes) and 0x7FFFFFFF
     }
 
-    /**
-     * Core Precision Alarm Scheduler (100% Controlled via AlarmManager.setAlarmClock):
-     * 1. Saves to Room Database with deterministic alarmId (Single Source of Truth).
-     * 2. Schedules exact AlarmManager wake-up with SmartAlarmReceiver using setAlarmClock.
-     *    - Shows system alarm icon in status bar.
-     *    - Fully immune to Doze mode and manufacturer power savers.
-     *    - Guaranteed programmatically CANCELABLE with zero ghost alarms!
-     */
     fun scheduleSmartAlarms(
         context: Context,
         taskTitle: String,
@@ -648,11 +568,9 @@ object SystemAlarmHelper {
 
             val alarmId = generateAlarmId(cleanTitle, targetCalendar)
 
-            // Cancel any old alarms matching this title/alarmId first to avoid duplicate ghosts!
             cancelAlarmManagerIntents(context, alarmId)
             cancelSinglePendingIntent(context, (alarmId.hashCode() and 0x7FFFFFFF))
 
-            // 1. Persistent Storage in Room Database
             val safeInterval = intervalMinutes.coerceIn(1, 120)
             val entity = SmartAlarmEntity(
                 alarmId = alarmId,
@@ -670,7 +588,6 @@ object SystemAlarmHelper {
             scope.launch {
                 try {
                     val dao = AppDatabase.getDatabase(context).smartAlarmDao()
-                    // Dọn dẹp triệt để các bản ghi cũ trùng tiêu đề nhưng khác alarmId để không bị xung đột trạng thái
                     val oldAlarms = dao.getAllAlarms().filter { isTitleMatching(it.taskTitle, cleanTitle) && it.alarmId != alarmId }
                     for (old in oldAlarms) {
                         cancelAlarmManagerIntents(context, old.alarmId, old.intervalMinutes)
@@ -684,7 +601,6 @@ object SystemAlarmHelper {
                 }
             }
 
-            // 2. Schedule Exact Alarms with AlarmManager.setAlarmClock() for each schedule item!
             for (item in schedules) {
                 val triggerTime = item.triggerTimeMillis
                 if (triggerTime > nowMillis && alarmManager != null) {
@@ -759,9 +675,6 @@ object SystemAlarmHelper {
         }
     }
 
-    /**
-     * Backward-compatible setter.
-     */
     fun setSystemAlarms(
         context: Context,
         taskTitle: String,
@@ -783,28 +696,18 @@ object SystemAlarmHelper {
         return scheduleSmartAlarms(context, taskTitle, cal, mode, intervalMinutes, skipUi)
     }
 
-    /**
-     * Disarms / Toggles Off an active alarm:
-     * 1. Stops any currently ringing alarm audio immediately.
-     * 2. Finds ALL matching records in Room DB (by alarmId, title, or normalized title) and marks them PROPOSED.
-     * 3. Cancels all exact PendingIntents in AlarmManager.
-     * 4. Dispatches best-effort dismissal to native Clock apps for any legacy entries.
-     */
     fun cancelSmartAlarms(context: Context, taskTitle: String, alarmId: String? = null): Boolean {
         val cleanTitle = cleanTaskTitle(taskTitle)
 
-        // Stop any currently playing ringtone audio immediately
         try {
             com.csorca.orcaaitu.receiver.AlarmRingtonePlayer.stop()
         } catch (_: Exception) {}
 
-        // Cancel on calling thread immediately for fast response
         if (alarmId != null) {
             cancelAlarmManagerIntents(context, alarmId)
         }
         cancelAlarmManagerIntentsByTitle(context, cleanTitle)
 
-        // 1. Update Database Status to PROPOSED for ALL matching records
         scope.launch {
             try {
                 val dao = AppDatabase.getDatabase(context).smartAlarmDao()
@@ -912,10 +815,6 @@ object SystemAlarmHelper {
         }
     }
 
-    /**
-     * Periodically cleans up completed/expired alarms to avoid database bloating.
-     * Retains cancelled/completed records for 7 days to preserve AI context across multiple days.
-     */
     fun autoCleanupAlarms(context: Context) {
         scope.launch {
             try {
@@ -931,10 +830,6 @@ object SystemAlarmHelper {
         }
     }
 
-    /**
-     * Dừng âm thanh chuông báo và hủy PendingIntent trên AlarmManager
-     * Tuyệt đối KHÔNG thay đổi trạng thái trong Database (không ghi đè PROPOSED).
-     */
     fun disarmAlarmHardwareOnly(context: Context, taskTitle: String, alarmId: String? = null) {
         val cleanTitle = cleanTaskTitle(taskTitle)
         try {
@@ -946,10 +841,6 @@ object SystemAlarmHelper {
         cancelAlarmManagerIntentsByTitle(context, cleanTitle)
     }
 
-    /**
-     * Disarms hardware alarms and updates Room DB status to PROPOSED strictly inside SystemAlarmHelper's
-     * single-threaded DB coroutine queue so rapid arm/disarm calls never invert write order.
-     */
     fun markTaskProposed(context: Context, taskTitle: String, alarmId: String? = null, extraAlarmId: String? = null) {
         val cleanTitle = cleanTaskTitle(taskTitle)
         disarmAlarmHardwareOnly(context, cleanTitle, alarmId)
@@ -1068,39 +959,22 @@ object SystemAlarmHelper {
         }
     }
 
-    /**
-     * Marks a task as COMPLETED in DB and clears its active alarm hardware triggers.
-     */
     fun markTaskCompleted(context: Context, taskTitle: String, alarmId: String? = null) {
         markTaskResolved(context, taskTitle, alarmId, SmartAlarmStatus.COMPLETED, "Đã xong")
     }
 
-    /**
-     * Marks a task as CANCELLED in DB and ensures AI will never regenerate it.
-     */
     fun markTaskCancelled(context: Context, taskTitle: String, alarmId: String? = null) {
         markTaskResolved(context, taskTitle, alarmId, SmartAlarmStatus.CANCELLED, "Đã hủy")
     }
 
-    /**
-     * Restores a previously cancelled task:
-     * Resets status to PROPOSED in DB so the task reappears in active tasks and floating chat bubble.
-     */
     fun restoreCancelledTask(context: Context, taskTitle: String, alarmId: String? = null) {
         revertTaskToProposed(context, taskTitle, alarmId)
     }
 
-    /**
-     * Reverts a completed task back to active/uncompleted (PROPOSED status):
-     * Allows user to continue tracking tasks they accidentally marked complete.
-     */
     fun uncompleteTask(context: Context, taskTitle: String, alarmId: String? = null) {
         revertTaskToProposed(context, taskTitle, alarmId)
     }
 
-    /**
-     * Staging Checker: checks if any long-term alarms entered the 24h window and schedules them via AlarmManager.
-     */
     suspend fun checkAndStagePendingAlarms(context: Context) {
         try {
             val dao = AppDatabase.getDatabase(context).smartAlarmDao()
@@ -1118,9 +992,6 @@ object SystemAlarmHelper {
         }
     }
 
-    /**
-     * 1-Tap Insert into Google Calendar / Samsung Calendar for long-term events.
-     */
     fun addToGoogleCalendar(
         context: Context,
         taskTitle: String,
@@ -1129,7 +1000,7 @@ object SystemAlarmHelper {
         try {
             val cleanTitle = cleanTaskTitle(taskTitle)
             val startMillis = targetCalendar.timeInMillis
-            val endMillis = startMillis + (30 * 60 * 1000L) // 30 mins
+            val endMillis = startMillis + (30 * 60 * 1000L)
 
             val intent = Intent(Intent.ACTION_INSERT).apply {
                 data = CalendarContract.Events.CONTENT_URI

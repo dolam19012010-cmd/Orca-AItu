@@ -15,11 +15,9 @@ class PixelNatureDockEngineTest {
         val engine = PixelNatureDockEngine(initialTab = 0)
         assertEquals(OrcaSwimState.SWIMMING, engine.orcaState)
 
-        // First far jump (0 -> 2) triggers LEAPING
         engine.onTargetTabChanged(newTab = 2, random01 = 0.5f)
         assertEquals(OrcaSwimState.LEAPING, engine.orcaState)
 
-        // Step until splashdown
         var safety = 0
         while (engine.orcaState == OrcaSwimState.LEAPING && safety < 240) {
             engine.step(dtSec = 1f / 60f)
@@ -28,7 +26,6 @@ class PixelNatureDockEngineTest {
         assertEquals(OrcaSwimState.SWIMMING, engine.orcaState)
         assertTrue("Splashdown must engage leap cooldown", engine.leapCooldownSec > 1.0f)
 
-        // Immediate far jump (2 -> 0) during cooldown must use FAST_SWIM instead of leap spam
         engine.onTargetTabChanged(newTab = 0, random01 = 0.01f)
         assertEquals(OrcaSwimState.FAST_SWIM, engine.orcaState)
     }
@@ -39,7 +36,6 @@ class PixelNatureDockEngineTest {
         engine.onTargetTabChanged(newTab = 2, random01 = 0.5f)
         assertEquals(OrcaSwimState.LEAPING, engine.orcaState)
 
-        // Step partway into the leap, then redirect mid-air to center pond (tab 1)
         repeat(18) { engine.step(dtSec = 1f / 60f) }
         assertTrue("Orca should be airborne before redirect", engine.orcaYUnits < 0f)
         engine.onTargetTabChanged(newTab = 1, random01 = 0.5f)
@@ -67,7 +63,6 @@ class PixelNatureDockEngineTest {
         engineHop.onTargetTabChanged(newTab = 1, random01 = 0.04f)
         assertEquals(OrcaSwimState.LEAPING, engineHop.orcaState)
 
-        // Turning left updates facing immediately while bankScale interpolates smoothly
         engine.onTargetTabChanged(newTab = 2, random01 = 0.80f)
         repeat(15) { engine.step(1f / 60f) }
         engine.onTargetTabChanged(newTab = 0, random01 = 0.80f)

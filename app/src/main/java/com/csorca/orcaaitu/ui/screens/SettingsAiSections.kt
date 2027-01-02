@@ -110,7 +110,6 @@ internal fun AiKeyConfigurationSection(
         modifier = Modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        // 2-Option AI Source Selector
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -212,7 +211,6 @@ private fun ManagedCodeKeyPanel(
         modifier = Modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        // Status Card
         val (statusText, statusColor) = when {
             isCheckingCode -> (if (isEnUi) "Checking access code with server..." else "Đang kiểm tra mã với máy chủ...") to AccentCyan
             savedAccessCode.isBlank() -> (if (isEnUi) "No access code entered yet." else "Chưa nhập mã truy cập.") to TextMutedDark
@@ -392,7 +390,6 @@ internal fun MultiKeyPoolSection(
             color = TextSecondaryDark
         )
 
-            // List of Configured Keys
             if (keyPool.isNotEmpty()) {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     keyPool.forEachIndexed { index, config ->
@@ -423,7 +420,6 @@ internal fun MultiKeyPoolSection(
 
             Spacer(modifier = Modifier.height(4.dp))
 
-            // Input Field for new Key (Only this section recomposes while typing)
             OutlinedTextField(
                 value = inputKey,
                 onValueChange = { inputKey = it },
@@ -454,7 +450,6 @@ internal fun MultiKeyPoolSection(
                 )
             )
 
-            // Detected Provider & Model Selector
             if (detectedConfig != null) {
                 val aiPalette = LocalAituColors.current
                 val isPixelNatureAi = !aiPalette.isCustomWallpaper && aiPalette.preset == AppThemePreset.PIXEL_NATURE
@@ -479,7 +474,6 @@ internal fun MultiKeyPoolSection(
                         }
                     }
 
-                    // Model Selector Dropdown
                     Box {
                         val dropShape = aituThemeShape(isPixelNatureAi, 8.dp)
                         Row(
@@ -534,7 +528,6 @@ internal fun MultiKeyPoolSection(
                 }
             }
 
-            // Action Buttons
             val btnPalette = LocalAituColors.current
             val isPixelNatureBtn = !btnPalette.isCustomWallpaper && btnPalette.preset == AppThemePreset.PIXEL_NATURE
             Row(
@@ -824,7 +817,6 @@ internal fun LanguageConfigSection(
             .padding(top = 8.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        // 1. UI Language Selection
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 AituVectorIcon(
@@ -845,7 +837,6 @@ internal fun LanguageConfigSection(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                // Vietnamese Pill
                 val isViSelected = appLanguage == AppLanguage.VIETNAMESE
                 Box(
                     modifier = Modifier
@@ -876,7 +867,6 @@ internal fun LanguageConfigSection(
                     }
                 }
 
-                // English Pill
                 val isEnSelected = appLanguage == AppLanguage.ENGLISH
                 Box(
                     modifier = Modifier
@@ -911,7 +901,6 @@ internal fun LanguageConfigSection(
 
         HorizontalDivider(color = GlassBorderSubtle)
 
-        // 2. AI Output & Prompt Language Selection
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 AituVectorIcon(

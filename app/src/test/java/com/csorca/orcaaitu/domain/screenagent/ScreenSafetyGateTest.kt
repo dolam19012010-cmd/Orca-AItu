@@ -79,7 +79,6 @@ class ScreenSafetyGateTest {
             val snap = ScreenSnapshot(packageName = pkg, nodes = listOf(node(1, text = "Xác nhận")))
             assertTrue("Expected block on foreground pkg=$pkg", ScreenSafetyGate.evaluate("click_node", mapOf("id" to 1), snap).requiresConfirmation)
             assertTrue("Expected block on scroll pkg=$pkg", ScreenSafetyGate.evaluate("scroll", mapOf("direction" to "DOWN"), snap).requiresConfirmation)
-            // Navigation escape stays allowed
             assertFalse("press_back should stay allowed on $pkg", ScreenSafetyGate.evaluate("press_back", emptyMap(), snap).requiresConfirmation)
             assertFalse("press_home should stay allowed on $pkg", ScreenSafetyGate.evaluate("press_home", emptyMap(), snap).requiresConfirmation)
         }

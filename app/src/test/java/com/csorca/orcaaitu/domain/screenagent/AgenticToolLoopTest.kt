@@ -206,7 +206,6 @@ class AgenticToolLoopTest {
         )
         val gateway = object : AgenticLlmGateway {
             override suspend fun generateTurn(contents: JsonArray, systemInstruction: String, tools: JsonArray): AgentTurnResult {
-                // Simulate banking app popping to foreground while LLM was thinking!
                 controller.snapshot = ScreenSnapshot("com.mservice.momotransfer", nodes = listOf(ScreenUiNode(5, "Button", text = "Chuyển tiền", bounds = ScreenBounds(0, 0, 100, 50), isClickable = true)))
                 return AgentTurnResult("", toolCalls = listOf(AgentToolCall("click_node", mapOf("id" to 5))))
             }
@@ -427,7 +426,6 @@ class AgenticToolLoopTest {
 
     @Test
     fun stuckLoopBreakerStopsOnUnchangedUiButAllowsChangingScrolls() = runBlocking {
-        // 1) Repeated identical action on UNCHANGED UI stops after MAX_CONSECUTIVE_STUCK (4)
         val staticController = FakeScreenController(
             ScreenSnapshot("com.zing.zalo", nodes = listOf(ScreenUiNode(1, "Button", text = "Thử lại", bounds = ScreenBounds(0, 0, 100, 50), isClickable = true)))
         )
@@ -441,7 +439,6 @@ class AgenticToolLoopTest {
         assertEquals(AgenticToolLoop.MAX_CONSECUTIVE_STUCK, staticController.actions.size)
         assertTrue((staticRes as AgentStepUpdate.Completed).message.contains("tạm dừng"))
 
-        // 2) 5 consecutive scrolls where UI fingerprint changes each time must NOT trigger stuck breaker
         var scrollCount = 0
         val movingController = FakeScreenController(
             ScreenSnapshot("com.zing.zalo", nodes = listOf(ScreenUiNode(1, "TextView", text = "Post 0", bounds = ScreenBounds(0, 0, 100, 50))))
@@ -463,7 +460,6 @@ class AgenticToolLoopTest {
         assertEquals(5, movingController.actions.size)
         assertEquals("Thấy bài rồi", (movingRes as AgentStepUpdate.Completed).message)
 
-        // 3) Alternating A -> B -> A -> B on UNCHANGED UI must also trip stuck breaker
         var altStep = 0
         val altController = FakeScreenController(
             ScreenSnapshot(
@@ -540,7 +536,6 @@ class AgenticToolLoopTest {
             override fun openApp(appName: String): ActionOutcome = ActionOutcome(true, "ok")
         }
 
-        // Denied tap_point inside password bounds must NOT execute
         val tapGateway = object : AgenticLlmGateway {
             override suspend fun generateTurn(contents: JsonArray, systemInstruction: String, tools: JsonArray): AgentTurnResult {
                 return AgentTurnResult("", toolCalls = listOf(AgentToolCall("tap_point", mapOf("x" to 250, "y" to 250))))
@@ -555,7 +550,6 @@ class AgenticToolLoopTest {
         assertTrue(confirmSeen)
         assertTrue(!tapped)
 
-        // get_installed_apps returns list cleanly without ui_tree
         var step = 0
         var seenToolResponse = ""
         val appsGateway = object : AgenticLlmGateway {

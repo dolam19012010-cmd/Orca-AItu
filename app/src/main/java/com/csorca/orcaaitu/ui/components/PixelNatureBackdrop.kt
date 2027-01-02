@@ -134,10 +134,6 @@ private val SharedSkyClouds: List<PixelCloudDef> by lazy {
     }
 }
 
-/**
- * Stationary painted 16-bit alpine wildflower meadow backdrop with gentle
- * lifecycle-aware drifting pixel cumulus clouds across the upper sky.
- */
 @Composable
 fun PixelNatureBackdrop(modifier: Modifier = Modifier) {
     val context = LocalContext.current
@@ -200,7 +196,6 @@ fun PixelNatureBackdrop(modifier: Modifier = Modifier) {
             )
         }
 
-        // Drifting cel-shaded pixel cumulus clouds across the upper sky only (zero background sway)
         Canvas(modifier = Modifier.fillMaxWidth().fillMaxHeight(0.36f)) {
             val t = cloudClockSec.floatValue
             val wPx = size.width

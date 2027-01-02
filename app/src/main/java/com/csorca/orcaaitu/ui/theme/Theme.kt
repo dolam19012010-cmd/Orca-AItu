@@ -72,7 +72,6 @@ fun AituTheme(
                     controller.isAppearanceLightNavigationBars = palette.isLight
                 }
             } catch (_: Throwable) {
-                // Ignore window insets styling exceptions on custom ROMs
             }
         }
     }

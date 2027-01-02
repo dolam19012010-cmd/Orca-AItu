@@ -156,7 +156,6 @@ internal fun ScheduledHoursSection(
             }
         }
 
-        // List of hour chips
         if (scheduledHours.isNotEmpty()) {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 scheduledHours.chunked(2).forEach { rowHours ->
@@ -433,7 +432,6 @@ internal fun RecommendedPermissionsBanner(
                 color = TextSecondaryDark
             )
 
-            // Permissions list
             if (!isNotificationAccessGranted) {
                 PermissionActionRow(
                     icon = AituIconKind.NOTIFICATIONS,
@@ -903,7 +901,6 @@ internal fun PermissionsSection(
                 }
             )
         }
-
 
         val oemPalette = LocalAituColors.current
         val isPixelOem = !oemPalette.isCustomWallpaper && oemPalette.preset == AppThemePreset.PIXEL_NATURE
@@ -1618,7 +1615,6 @@ internal fun BubbleConfigSection(
             }
         }
 
-        // Trợ lý màn hình ("Orca" / Skydive Mode)
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -1815,7 +1811,6 @@ internal fun AppInfoSection() {
             modifier = Modifier.padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            // Header: App Logo, Name, Version & Copyright
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically
@@ -1887,7 +1882,6 @@ internal fun AppInfoSection() {
 
             HorizontalDivider(color = GlassBorderSubtle, thickness = 0.8.dp)
 
-            // Technical Specs Grid
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 AppInfoRow(
                     label = "Bản dựng",

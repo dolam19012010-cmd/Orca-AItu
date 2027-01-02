@@ -235,12 +235,10 @@ private fun DrawScope.drawGlyph(
             drawLine(tint, Offset(12f, 4f), Offset(12f, 19.5f), strokeWidth = stroke.width, cap = stroke.cap)
             drawLine(tint, Offset(5f, 7.5f), Offset(19f, 7.5f), strokeWidth = stroke.width, cap = stroke.cap)
             drawLine(tint, Offset(8.5f, 19.5f), Offset(15.5f, 19.5f), strokeWidth = stroke.width, cap = stroke.cap)
-            // Left pan
             path.moveTo(5f, 7.5f)
             path.lineTo(2.8f, 12.7f)
             path.addArc(Rect(2.8f, 10.2f, 7.2f, 15.2f), 180f, -180f)
             path.lineTo(5f, 7.5f)
-            // Right pan
             path.moveTo(19f, 7.5f)
             path.lineTo(16.8f, 12.7f)
             path.addArc(Rect(16.8f, 10.2f, 21.2f, 15.2f), 180f, -180f)
@@ -478,7 +476,6 @@ private fun DrawScope.drawGlyph(
         }
 
         AituIconKind.SUN_CLOUD -> {
-            // Delicate peeking sun arc & minimalist rays at upper-right
             path.addArc(Rect(13.3f, 5.4f, 19.1f, 11.2f), startAngleDegrees = -135f, sweepAngleDegrees = 210f)
             drawPath(path, color = tint, style = stroke)
             drawLine(tint, Offset(16.2f, 3.1f), Offset(16.2f, 4.1f), strokeWidth = stroke.width, cap = stroke.cap)
@@ -489,7 +486,6 @@ private fun DrawScope.drawGlyph(
         }
 
         AituIconKind.MOON_CLOUD -> {
-            // Minimalist crescent moon peeking at upper-right above cloud
             path.moveTo(15.9f, 4.3f)
             path.cubicTo(13.8f, 5.0f, 13.1f, 7.5f, 14.4f, 9.2f)
             path.cubicTo(15.6f, 10.7f, 17.8f, 10.9f, 19.5f, 9.6f)

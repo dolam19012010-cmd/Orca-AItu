@@ -7,9 +7,6 @@ object WallpaperColorExtractor {
 
     private const val FALLBACK_DOMINANT_COLOR = 0xFF64748B.toInt()
 
-    /**
-     * Pure Kotlin RGB average calculation so unit tests can verify color extraction deterministically.
-     */
     fun computeAverageArgb(pixels: IntArray): Int {
         if (pixels.isEmpty()) return FALLBACK_DOMINANT_COLOR
         var sumR = 0L
@@ -62,10 +59,6 @@ object WallpaperColorExtractor {
         }
     }
 
-    /**
-     * Computes top/bottom scrim alpha values scaled to the wallpaper's average luminance
-     * so Liquid Glass stays clear on dark/medium images without losing legibility on bright ones.
-     */
     fun computeAdaptiveScrimAlphas(avgColorArgb: Int, mode: WallpaperMode): Pair<Float, Float> {
         val lum = if (avgColorArgb == 0) {
             0.35f

@@ -35,12 +35,6 @@ data class CachedChatIntent(
     val extractedPhoneOrUsername: String? = null
 )
 
-/**
- * Thread-safe RAM LRU Cache with dual indexing:
- * Primary: refId -> CachedChatTarget
- * Secondary: "$packageName|$normalizedRoomKey" -> refId
- * Capacity: 50, TTL: 12 hours
- */
 class ChatTargetLruCache(
     val capacity: Int = 50,
     val ttlMs: Long = 12 * 3600 * 1000L
@@ -141,11 +135,6 @@ class ChatTargetLruCache(
     }
 }
 
-/**
- * Quản lý bộ nhớ đệm Intent và điều hướng 2 tầng:
- * Tầng 1: PendingIntent (sbn.notification.contentIntent) kèm BAL Opt-in cho Android 14/15
- * Tầng 2: Fallback Native App Launch (getLaunchIntentForPackage) + Toast cảnh báo mất dấu
- */
 object ChatIntentManager {
     private const val TAG = "ChatIntentManager"
 
@@ -155,7 +144,7 @@ object ChatIntentManager {
         FAILED
     }
 
-    const val CACHE_EXPIRY_MS = 12 * 3600 * 1000L // 12 giờ
+    const val CACHE_EXPIRY_MS = 12 * 3600 * 1000L
     const val CACHE_CAPACITY = 50
     val TELEGRAM_PACKAGES = listOf(
         "org.telegram.messenger",
@@ -183,7 +172,6 @@ object ChatIntentManager {
 
     val targetCache = ChatTargetLruCache(capacity = CACHE_CAPACITY, ttlMs = CACHE_EXPIRY_MS)
 
-    // Legacy fallback cache
     private val intentCache = ConcurrentHashMap<String, CachedChatIntent>()
 
     internal val GENERIC_ROOM_KEYS = setOf(
@@ -209,7 +197,6 @@ object ChatIntentManager {
         var title = rawTitle.trim()
         if (title.isBlank()) return ""
 
-        // 0. Unwrap explicit "App - Room" or "App: Room" prefixes when prefixed by app name
         val appPrefixMatch = APP_PREFIX_REGEX.find(title)
         if (appPrefixMatch != null) {
             val remainder = appPrefixMatch.groupValues[2].trim()
@@ -218,10 +205,8 @@ object ChatIntentManager {
             }
         }
 
-        // 1. Strip message count pattern like "(2 tin nhắn)", "(3 msgs)", or "(4)"
         title = COUNT_IN_PAREN_REGEX.replace(title, "").trim()
 
-        // 2. Extract group title if formatted as "Speaker (Group Name)", keeping Speaker when suffix is just an app/generic label
         val parenMatch = SENDER_PAREN_GROUP_REGEX.find(title)
         if (parenMatch != null) {
             val speaker = parenMatch.groupValues[1].trim()
@@ -232,7 +217,6 @@ object ChatIntentManager {
                 title = speaker
             }
         } else {
-            // 3. Extract group title if formatted as "Group Name > Speaker" or "Group Name: Speaker"
             val arrowMatch = GROUP_ARROW_SENDER_REGEX.find(title)
             if (arrowMatch != null) {
                 val group = arrowMatch.groupValues[1].trim()
@@ -386,21 +370,18 @@ object ChatIntentManager {
             normalizeText(it.senderTitle).isNotBlank() && room.isNotBlank() && room !in GENERIC_ROOM_KEYS
         }
 
-        // 1. Exact source/room match first
         if (cleanSource.isNotBlank()) {
             validEntries.firstOrNull { cached ->
                 normalizeText(cached.senderTitle) == cleanSource ||
                     (sourceRoom.isNotBlank() && normalizeRoomKey(cached.senderTitle) == sourceRoom)
             }?.let { return it }
 
-            // 2. Safe token-boundary match on source (with ambiguity protection)
             val sourceMatches = validEntries.filter {
                 isSafePartialRoomMatch(normalizeRoomKey(it.senderTitle), sourceRoom)
             }
             pickUnambiguousIntentMatch(sourceMatches, sourceRoom)?.let { return it }
         }
 
-        // 3. Safe token-boundary match on taskTitle (requires >=2-token room or unambiguous token containment)
         if (cleanTitle.isNotBlank() && titleRoom.isNotBlank()) {
             val normalizedCleanTitle = cleanTitle.replace(NON_WORD_SPACE_REGEX, " ").replace(MULTI_SPACE_REGEX, " ").trim()
             val titleMatches = validEntries.filter { cached ->
@@ -571,11 +552,6 @@ object ChatIntentManager {
         }
     }
 
-    /**
-     * Nhảy vào cuộc trò chuyện 2 tầng:
-     * - Tầng 1: PendingIntent từ cache (theo chatRefId hoặc soft match normalizedRoomKey)
-     * - Tầng 2: Mở App qua launchPackageSafely. Nếu PendingIntent đã chết/mất, Toast thông báo "Đã mất dấu phòng chat, đang mở $appName".
-     */
     fun jumpToChat(
         context: Context,
         chatRefId: String?,
@@ -626,9 +602,6 @@ object ChatIntentManager {
         }
     }
 
-    /**
-     * Backward-compatible overload.
-     */
     fun jumpToChat(
         context: Context,
         sourceText: String,

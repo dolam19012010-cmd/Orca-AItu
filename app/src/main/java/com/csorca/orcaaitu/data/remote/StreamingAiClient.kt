@@ -29,27 +29,10 @@ import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
 
-/**
- * Dedicated streaming AI client with Hedged Requests (Spike Racing).
- *
- * Runs completely independent from UniversalAiClient and SequentialAiQueue.executionMutex,
- * ensuring background summary jobs never block real-time chat interactions.
- *
- * Key features:
- * - Server-Sent Events (SSE) streaming for Google Gemini and OpenAI-compatible endpoints.
- * - Dynamic spike detection via token arrival heartbeats (spikeThresholdMs, stallThresholdMs).
- * - Hedged race: first worker yielding valid stream content becomes Leader; loser streams
- *   are immediately terminated via call.cancel() and coroutine cancellation.
- * - Hard ceiling timeout (hardTimeoutMs, default 120s) with clean socket termination.
- * - Robust OkHttp response cleanup in try-finally blocks.
- */
 class StreamingAiClient(
     private val httpClient: OkHttpClient = defaultStreamingClient
 ) {
 
-    /**
-     * Internal tracking state for an active streaming worker.
-     */
     private class WorkerHandle(
         val workerId: Int,
         val config: ApiKeyConfig,
@@ -66,16 +49,6 @@ class StreamingAiClient(
         }
     }
 
-    /**
-     * Streams responses from AI models with Spike Racing (Hedged Requests).
-     *
-     * @param keyPool List of candidate API keys, ordered by priority.
-     * @param prompt User prompt text.
-     * @param systemInstruction Optional persona or system instruction.
-     * @param spikeThresholdMs Initial wait threshold before failing over to backup worker (default 90s).
-     * @param stallThresholdMs In-flight stall threshold before failing over to backup worker (default 25s).
-     * @param hardTimeoutMs Overall hard timeout limit for the entire streaming flow (default 300s).
-     */
     @OptIn(ExperimentalCoroutinesApi::class)
     fun streamWithSpikeRacing(
         keyPool: List<ApiKeyConfig>,
@@ -154,10 +127,8 @@ class StreamingAiClient(
                     activeWorkers.remove(workerId)
                     if (isCompleted.get()) return@launch
 
-                    // Always mark this key as exhausted for the current request to ensure failover to next key
                     exhaustedKeyIds.add(key.rawKey)
 
-                    // Cancel any active workers that share this failed rawKey
                     val sameKeyWorkers = activeWorkers.filterValues { it.config.rawKey == key.rawKey }
                     for ((id, w) in sameKeyWorkers) {
                         w.cancel()
@@ -166,7 +137,6 @@ class StreamingAiClient(
 
                     val backupKey = findNextAvailableKey()
                     if (backupKey != null) {
-                        // Healthy backup key available -> Failover immediately!
                         val currentLeader = leaderId.get()
                         if (currentLeader == workerId) {
                             leaderId.set(null)
@@ -199,14 +169,10 @@ class StreamingAiClient(
                         launchWorker(backupKey)
                         return@launch
                     } else {
-                        // No unstarted backup key to launch.
-                        // Check if another worker is already actively running (e.g. from spike racing)
                         if (activeWorkers.isNotEmpty()) {
-                            // Another worker is running -> Let it continue without killing it!
                             return@launch
                         }
 
-                        // All workers finished and all keys exhausted -> Terminate cleanly without runaway retries
                         if (!isCompleted.getAndSet(true)) {
                             val isRateLimit = RateLimitDetector.isRateLimit(e)
                             if (isRateLimit) {
@@ -228,11 +194,9 @@ class StreamingAiClient(
             handle.jobRef.set(job)
         }
 
-        // Launch initial primary worker
         val primaryKey = findNextAvailableKey() ?: eligibleKeys.first()
         launchWorker(primaryKey)
 
-        // Watchdog coroutine monitoring token heartbeats for spike & stall detection
         val watchdogJob = launch(Dispatchers.Default) {
             while (!isCompleted.get() && isActive) {
                 delay(300)
@@ -242,7 +206,6 @@ class StreamingAiClient(
                 val currentLeader = leaderId.get()
 
                 if (currentLeader == null) {
-                    // Initial connection spike detected: primary worker took longer than spikeThresholdMs
                     if (timeSinceHeartbeat >= spikeThresholdMs) {
                         val stalledEntries = activeWorkers.entries.toList()
                         val stalledKey = stalledEntries.firstOrNull()?.value?.config
@@ -283,7 +246,6 @@ class StreamingAiClient(
                         }
                     }
                 } else {
-                    // In-flight stall detected: leader stopped yielding tokens for longer than stallThresholdMs
                     if (timeSinceHeartbeat >= stallThresholdMs) {
                         val stalledWorker = activeWorkers[currentLeader]
                         stalledWorker?.let { exhaustedKeyIds.add(it.config.rawKey) }
@@ -322,7 +284,6 @@ class StreamingAiClient(
             }
         }
 
-        // Guard the entire flow with hard timeout ceiling
         try {
             withTimeout(hardTimeoutMs) {
                 completionSignal.await()
@@ -472,9 +433,7 @@ class StreamingAiClient(
                     continue
                 }
 
-                // First worker yielding valid stream content becomes Leader
                 if (leaderId.compareAndSet(null, handle.workerId)) {
-                    // Winner crowned! Immediately cancel all loser streams
                     for ((id, otherHandle) in activeWorkers) {
                         if (id != handle.workerId) {
                             otherHandle.cancel()
@@ -482,22 +441,18 @@ class StreamingAiClient(
                     }
                 }
 
-                // Loser worker check: terminate immediately if another worker won the race
                 if (leaderId.get() != handle.workerId) {
                     handle.cancel()
                     return
                 }
 
-                // Leader emits Started event on first valid output
                 if (!startedEmitted) {
                     send(StreamUiEvent.Started(key.provider, key.modelName))
                     startedEmitted = true
                 }
 
-                // Token arrival updates the liveness heartbeat
                 lastHeartbeat.set(System.currentTimeMillis())
 
-                // Forward incremental tokens to flow
                 for ((text, isThought) in parsedPairs) {
                     if (isThought) {
                         fullThoughtAcc.append(text)
@@ -510,7 +465,6 @@ class StreamingAiClient(
             }
 
             val currentLeader = leaderId.get()
-            // If no worker claimed leadership or this leader finished without emitting visible content
             if (currentLeader == null || (currentLeader == handle.workerId && fullContentAcc.isEmpty())) {
                 throw IOException("Stream ended prematurely without emitting visible content from ${key.provider.displayName}")
             }
@@ -535,7 +489,6 @@ class StreamingAiClient(
                 throw IOException("Phản hồi AI bị cắt ngang do giới hạn độ dài ($lastFinishReason).")
             }
 
-            // Stream completed successfully by the Leader
             if (currentLeader == handle.workerId && !isCompleted.getAndSet(true)) {
                 val totalDuration = System.currentTimeMillis() - totalStartTime
                 val finalContent = fullContentAcc.toString()
@@ -621,7 +574,6 @@ class StreamingAiClient(
                 add("systemInstruction", sysInstructionObj)
             }
 
-            // Include thinking config for Gemini 2.0+ and 3.x models unless retried without it
             if (!model.contains("1.5") && includeThinkingConfig) {
                 val budget = thinkingLevel.geminiBudget
                 val genConfig = JsonObject().apply {
@@ -683,7 +635,6 @@ class StreamingAiClient(
             }
             add("messages", messagesArray)
 
-            // OpenRouter reasoning effort support (low, medium, high)
             if (config.provider == AiProviderType.OPENROUTER) {
                 val reasoningObj = JsonObject().apply {
                     addProperty("effort", thinkingLevel.openRouterEffort)

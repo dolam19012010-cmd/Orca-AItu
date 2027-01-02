@@ -10,8 +10,6 @@ class SharedNoteRepositoryImpl(
     private val dao: SharedNoteDao
 ) : SharedNoteRepository {
 
-    // --- User UI Operations ---
-
     override fun getActiveNotesFlow(): Flow<List<SharedNoteEntity>> {
         return dao.getActiveNotesFlow()
     }
@@ -93,13 +91,6 @@ class SharedNoteRepositoryImpl(
         return dao.clearTrash()
     }
 
-    // --- AI Assistant Operations (Sealed Pointer Enforced) ---
-
-    /**
-     * Phase 1 Catalog Index:
-     * Only retrieves lightweight metadata (id, title, isPrivate, updatedAt).
-     * Note content is never selected or transmitted (0 byte egress).
-     */
     override suspend fun getCatalogForAi(): List<NoteCatalogItem> {
         return dao.getCatalogNotes().map { tuple ->
             NoteCatalogItem(
@@ -113,12 +104,6 @@ class SharedNoteRepositoryImpl(
         }
     }
 
-    /**
-     * Phase 3 Local Retrieval:
-     * - Public notes (isPrivate = false) return [RetrievedNote.PublicNote] with full content.
-     * - Private notes (isPrivate = true) return [RetrievedNote.SealedPrivatePointer] where content
-     *   is physically excluded, guaranteeing 0 bytes of private note content ever reach the network.
-     */
     override suspend fun retrieveNotesForAi(noteIds: List<Long>): List<RetrievedNote> {
         if (noteIds.isEmpty()) return emptyList()
         val entities = dao.getNotesByIds(noteIds)
@@ -143,14 +128,6 @@ class SharedNoteRepositoryImpl(
         }
     }
 
-    /**
-     * Phase 5 Post-Processing Command Execution:
-     * - SHOW_NOTE(id): App resolves note locally from Room DB for UI card rendering.
-     * - CREATE(title, content, isPrivate): Creates new note in Room DB.
-     * - APPEND(id, text): Permitted for BOTH public and private notes.
-     * - UPDATE(id, text): STRICTLY REJECTED for private notes (SecurityViolation).
-     * - DELETE(id): STRICTLY REJECTED for private notes (SecurityViolation).
-     */
     override suspend fun executeAiCommand(command: NoteCommand): CommandResult {
         return when (command) {
             is NoteCommand.Show -> {
@@ -193,7 +170,6 @@ class SharedNoteRepositoryImpl(
                 if (textToAppend.isBlank()) {
                     return CommandResult.Failure("Nội dung nối thêm không được để trống.")
                 }
-                // APPEND is explicitly permitted for both private and public notes
                 val newContent = if (note.content.isBlank()) {
                     textToAppend
                 } else {

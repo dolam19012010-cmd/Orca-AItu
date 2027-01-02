@@ -16,11 +16,11 @@ data class SummaryHistoryEntity(
     @PrimaryKey(autoGenerate = true)
     val id: Long = 0,
     val timestamp: Long = System.currentTimeMillis(),
-    val targetTimeSlot: String, // e.g. "12:00" or "18:00"
+    val targetTimeSlot: String,
     val messageCount: Int,
     val summaryContent: String,
-    val status: String = "SUCCESS", // "SUCCESS", "RETRYING", "FAILED"
-    val modelInfo: String = "", // e.g. "Google Gemini • gemini-3.8-flash"
+    val status: String = "SUCCESS",
+    val modelInfo: String = "",
     val sessionId: String = SummarySessionConfig.MAIN_SESSION_ID,
     val sessionName: String = "Phiên chính"
 )

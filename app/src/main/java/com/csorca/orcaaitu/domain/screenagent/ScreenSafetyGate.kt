@@ -12,20 +12,11 @@ data class SafetyDecision(
     }
 }
 
-/**
- * Targeted Safety Gate matching the user's explicit policy:
- * ONLY pauses for confirmation on:
- *  1) Password / PIN / OTP / CVV fields (including `hintText` and camelCase resource IDs)
- *  2) Banking apps & Vietnamese e-wallets (both foreground and resolved `open_app` targets)
- *
- * All other apps and actions execute immediately without friction.
- */
 object ScreenSafetyGate {
 
     private val MUTATING_SCREEN_TOOLS = setOf("click_node", "type_text", "scroll", "tap_point")
 
     private val SENSITIVE_PACKAGES = setOf(
-        // Vietnamese E-Wallets
         "com.mservice.momotransfer",
         "vn.com.vng.zalopay",
         "com.vnpay.ewallet",
@@ -36,7 +27,6 @@ object ScreenSafetyGate {
         "io.lifestyle.plus",
         "vn.com.airpay",
         "vn.tnex.consumer",
-        // Major Vietnamese Banks & Digital Banks
         "com.VCB",
         "com.vcb",
         "com.techcombank.bb.app",
@@ -100,10 +90,8 @@ object ScreenSafetyGate {
         "mã xác nhận", "ma xac nhan", "mã giao dịch", "ma giao dich"
     )
 
-    // Whole-word match for "otp" avoids false positives like "hotpot"
     private val OTP_WORD_REGEX = Regex("(?<![\\p{L}\\p{N}])otp(?![\\p{L}\\p{N}])", RegexOption.IGNORE_CASE)
 
-    // Matches snake_case & camelCase sensitive IDs while excluding "btn_pin" / "pin_message"
     private val PASSWORD_ID_REGEX = Regex(
         "(?:password|passwd|passcode|pwd|smartotp|softotp|cvv|cvc)" +
             "|(?:(?:^|[_\\-/])(?:et|input|edit|txt|tv|field|box)?otp(?:$|[_\\-/]|input|field|box|code|edit|view))" +
@@ -117,7 +105,6 @@ object ScreenSafetyGate {
         args: Map<String, Any?>,
         snapshot: ScreenSnapshot?
     ): SafetyDecision {
-        // 1) Opening a banking / e-wallet app requires confirmation (checks resolved package + label if provided)
         if (toolName == "open_app") {
             val targetApp = args["app_name"]?.toString().orEmpty().trim()
             val resolvedLabel = args["resolved_label"]?.toString().orEmpty().trim()
@@ -132,13 +119,11 @@ object ScreenSafetyGate {
             return SafetyDecision.ALLOW
         }
 
-        // 2) Active screen belongs to a banking or e-wallet app
         val pkg = snapshot?.packageName.orEmpty().trim()
         if (isSensitivePackage(pkg)) {
             return SafetyDecision.confirm("Đang ở trong ứng dụng ngân hàng/ví ($pkg). Xác nhận cho phép thao tác?")
         }
 
-        // 3) Target node is a password / PIN / OTP / CVV field
         if (toolName == "click_node" || toolName == "type_text") {
             val nodeId = parseNodeId(args["id"])
             val node = if (nodeId != null) snapshot?.findNodeById(nodeId) else null

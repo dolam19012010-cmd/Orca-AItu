@@ -78,7 +78,6 @@ data class ProxyExecutionConfig(
 class ProxyRoundContext(
     val turnId: String = UUID.randomUUID().toString(),
     val roundOverride: String? = null,
-    /** True for scheduled (fixed-hour) shift summaries; false for user-triggered active calls. */
     val isFixedSession: Boolean = false
 ) {
     @Volatile

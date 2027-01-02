@@ -24,7 +24,6 @@ class AituApplication : Application() {
             ApiDebugLogManager.init(this)
         } catch (_: Throwable) {}
 
-        // Global crash guard to prevent silent termination
         val defaultHandler = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { thread, throwable ->
             Log.e(TAG, "FATAL CRASH trên luồng ${thread.name}: ${throwable.message}", throwable)
@@ -48,7 +47,6 @@ class AituApplication : Application() {
             }
         }
 
-        // 1. Initialize Database & Secure Preferences singletons safely
         try {
             AppDatabase.getDatabase(this)
             UserPreferences.getInstance(this)
@@ -57,7 +55,6 @@ class AituApplication : Application() {
             Log.e(TAG, "Lỗi khi khởi tạo Database/Preferences: ${e.message}", e)
         }
 
-        // 2. Schedule summaries lazily via Coroutine so onCreate never blocks or allocates unmanaged OS threads
         CoroutineScope(Dispatchers.Default).launch {
             try {
                 delay(1500)

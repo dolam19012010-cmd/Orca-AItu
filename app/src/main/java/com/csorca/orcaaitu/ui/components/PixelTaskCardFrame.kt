@@ -54,10 +54,6 @@ internal fun resolvePixelTaskVisualState(
     else -> PixelTaskVisualState.UPCOMING
 }
 
-/**
- * Exact arc-length parameterization clockwise from top-left tangent on `[0..w] x [0..h]`
- * with corner radius [r]. Handles degenerate or tiny dimensions cleanly with zero NaN.
- */
 internal fun roundedRectBorderPoint(
     w: Float,
     h: Float,
@@ -182,19 +178,13 @@ internal fun resolvePixelPanelCornerArcDists(w: Float, h: Float, r: Float): Floa
     val arcLen = (PI.toFloat() * 0.5f) * cr
     val total = 2f * straightTop + 2f * straightSide + 4f * arcLen
     return floatArrayOf(
-        total - arcLen * 0.5f,                                         // Top-Left mid
-        straightTop + arcLen * 0.5f,                                   // Top-Right mid
-        straightTop + arcLen + straightSide + arcLen * 0.5f,           // Bottom-Right mid
-        2f * straightTop + 2f * arcLen + straightSide + arcLen * 0.5f  // Bottom-Left mid
+        total - arcLen * 0.5f,
+        straightTop + arcLen * 0.5f,
+        straightTop + arcLen + straightSide + arcLen * 0.5f,
+        2f * straightTop + 2f * arcLen + straightSide + arcLen * 0.5f
     )
 }
 
-/**
- * Lightweight, restrained Pixel Nature panel frame for larger cards/containers
- * (History, Notes, Settings). Keeps interiors spacious & readable while giving
- * cards cohesive 16-bit stepped corners and sunlit sage rim accents.
- * Uses [drawWithCache] so `onDrawWithContent` performs zero per-frame heap allocations.
- */
 fun Modifier.pixelPanelFrame(
     accentColor: Color = Color(0xFF4A8B4B),
     cornerRadiusDp: Dp = 14.dp,
@@ -308,14 +298,12 @@ internal fun Modifier.pixelTaskCardFrame(
         val p = max(2f, (1.9f * density).roundToInt().toFloat())
         val r = cornerRadiusDp.toPx()
 
-        // Inner hairline stone cracks drawn behind task text for Cancelled cards
         if (state == PixelTaskVisualState.CANCELLED) {
             drawCancelledInnerCracks(size.width, size.height, seed, p)
         }
 
         drawContent()
 
-        // Exact-perimeter outer botanical/stone decorator (0px gap against rounded card border)
         when (state) {
             PixelTaskVisualState.UPCOMING -> drawUpcomingSprouts(size.width, size.height, r, seed, p)
             PixelTaskVisualState.IMMINENT -> drawImminentWoodyVine(size.width, size.height, r, seed, p)
@@ -365,7 +353,6 @@ private fun DrawScope.drawUpcomingSprouts(w: Float, h: Float, r: Float, seed: In
     val arcLen = (PI.toFloat() * 0.5f) * cr
     val straightSide = max(0f, h - 2f * cr)
     val total = 2f * straightTop + 2f * straightSide + 4f * arcLen
-    // Rotate corner between TR and BL depending on seed, plus subtle edge offset for variety
     val halfFlip = if ((seed and 1) == 0) 0f else total * 0.5f
     val jitter = (((seed ushr 2) and 3) - 1.5f) * (p * 3f)
     val startD = halfFlip + straightTop * 0.66f + jitter
@@ -395,7 +382,6 @@ private fun DrawScope.drawUpcomingSprouts(w: Float, h: Float, r: Float, seed: In
     val pLeaf2 = roundedRectBorderPoint(w, h, r, startD + straightTop * 0.34f + arcLen + straightSide * 0.25f)
     stampLeaf(LEAF_YOUNG_L, pLeaf2.x - p, pLeaf2.y - p, COL_YOUNG_D, COL_YOUNG_M, COL_YOUNG_L, p)
 
-    // Tiny sunlit morning dewdrop glint
     pxRect(pLeaf1.x + p * 3f, pLeaf1.y - p * 4.5f, COL_DEW_SKY, p, p, p)
     pxRect(pLeaf1.x + p * 4f, pLeaf1.y - p * 4.5f, Color.White, p, p, p)
 }
@@ -412,7 +398,6 @@ private fun DrawScope.drawImminentWoodyVine(w: Float, h: Float, r: Float, seed: 
     val straightSide = max(0f, h - 2f * cr)
     val total = 2f * straightTop + 2f * straightSide + 4f * arcLen
 
-    // Vary primary corner across top-left vs bottom-right + shift along perimeter
     val cornerBase = if ((seed and 1) == 0) 0f else total * 0.5f
     val shift = (((seed ushr 2) and 3) - 1) * (p * 3f)
     val startLeft = cornerBase + total - straightSide * 0.72f + shift
@@ -479,7 +464,6 @@ private fun DrawScope.drawImminentWoodyVine(w: Float, h: Float, r: Float, seed: 
         )
     }
 
-    // Seed-varied tiny wildflowers in bark forks
     val flowerPalIdx = (seed ushr 1) and 3
     val petal1 = when (flowerPalIdx) {
         0 -> Color(0xFFFEF08A)
@@ -585,7 +569,6 @@ private fun DrawScope.drawCompletedMoss(w: Float, h: Float, r: Float, seed: Int,
         t += p
     }
 
-    // Woodland mushrooms anchored snugly onto the top moss curve
     val mShift = baseRot * 0.9f + (((seed ushr 2) and 3) * p * 2f)
     val mushDists = floatArrayOf(straightTop * 0.08f + mShift, straightTop * 0.14f + mShift)
     for (i in 0..1) {
@@ -660,7 +643,6 @@ private fun DrawScope.drawCancelledStoneNotches(w: Float, h: Float, r: Float, se
     val trX = w * (0.64f + variant * 0.05f)
     val blX = w * (0.18f + (3 - variant) * 0.05f)
 
-    // Beveled V-notch stone caps locked strictly onto the top & bottom crack origins
     val pTopCrack = roundedRectBorderPoint(w, h, r, max(p * 4f, trX - cr))
     pxRect(pTopCrack.x - p * 5f, pTopCrack.y - p, COL_STONE_MID, p * 9f, p * 2f, p)
     pxRect(pTopCrack.x - p * 2f, pTopCrack.y - p * 0.5f, COL_STONE_DARK, p * 3f, p * 2f, p)
@@ -672,7 +654,6 @@ private fun DrawScope.drawCancelledStoneNotches(w: Float, h: Float, r: Float, se
     pxRect(pBotCrack.x - p, pBotCrack.y - p, COL_STONE_DARK, p * 3f, p * 2f, p)
     pxRect(pBotCrack.x + p, pBotCrack.y + p * 0.5f, COL_STONE_ALT, p * 3f, p, p)
 
-    // Chipped corner (alternates BR vs TL with seed)
     val chipDist = if ((seed and 4) == 0) {
         straightTop + arcLen * 2f + straightSide
     } else {
@@ -682,7 +663,6 @@ private fun DrawScope.drawCancelledStoneNotches(w: Float, h: Float, r: Float, se
     pxRect(chipPt.x - p * 2.5f, chipPt.y - p * 2.5f, COL_STONE_EDGE, p * 3f, p * 3f, p)
     pxRect(chipPt.x - p * 1.5f, chipPt.y - p * 1.5f, COL_STONE_LIGHT, p * 2f, p, p)
 
-    // Detached 2-tone pixel stone chips resting cleanly just outside the bottom border
     val chips = arrayOf(
         floatArrayOf(blX - 3f * p, h + 2f * p, 3f * p, 2f * p),
         floatArrayOf(blX + 3f * p, h + 4f * p, 2f * p, p),

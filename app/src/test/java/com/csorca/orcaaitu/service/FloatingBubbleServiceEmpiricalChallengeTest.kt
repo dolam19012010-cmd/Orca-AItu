@@ -30,23 +30,10 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 
-/**
- * Empirical Challenge Test Suite for [FloatingBubbleService] logic.
- *
- * Stress-tests:
- * 1. Mid-stream coroutine cancellation when activeStreamingJob?.cancel() is invoked (e.g. bubble collapsed).
- * 2. Verification that when allTasks.isEmpty() and advice/note is present, empty task box is NEVER displayed.
- * 3. Verification of SHOW_NOTE card rendering contracts (private badge, lock icon, title, content, timestamp).
- */
 class FloatingBubbleServiceEmpiricalChallengeTest {
-
-    // =========================================================================
-    // 1. COROUTINE CANCELLATION MID-STREAM (e.g. BUBBLE COLLAPSED / DISMISSED)
-    // =========================================================================
 
     @Test
     fun midStreamCancellation_whenActiveStreamingJobCancelled_cleansUpStateGracefully() = runBlocking {
-        // Models the exact coroutine structure and lifecycle in FloatingBubbleService.executeAiCall
         val testScope = CoroutineScope(Dispatchers.Default)
         var isCallingAi = false
         var activeStreamingJob: Job? = null
@@ -54,7 +41,6 @@ class FloatingBubbleServiceEmpiricalChallengeTest {
         val streamStartedLatch = CountDownLatch(1)
         val cleanupExecuted = AtomicBoolean(false)
 
-        // Mock pipeline streaming flow that yields tokens with a delay
         val mockStreamingFlow = flow {
             emit(AssistantUiState(step = AssistantStep.STAGE_1_PACKING_INDEX, stepDescription = "Đang đóng gói..."))
             emit(AssistantUiState(step = AssistantStep.STAGE_2_ROUND_1_ROUTING, stepDescription = "Đang phân tích..."))
@@ -72,7 +58,6 @@ class FloatingBubbleServiceEmpiricalChallengeTest {
             emit(AssistantUiState(step = AssistantStep.COMPLETED, streamedContentClean = "Completed full answer"))
         }
 
-        // Trigger AI Call
         isCallingAi = true
         activeStreamingJob = testScope.launch {
             try {
@@ -82,44 +67,29 @@ class FloatingBubbleServiceEmpiricalChallengeTest {
                     }
                 }
             } catch (e: CancellationException) {
-                // Expected clean cancellation
             } catch (t: Throwable) {
                 throw AssertionError("Unexpected error: ${t.message}")
             } finally {
-                // Exact cleanup block from FloatingBubbleService line 1718-1730
                 isCallingAi = false
                 activeStreamingJob = null
                 cleanupExecuted.set(true)
             }
         }
 
-        // Wait until at least 1 streaming token is emitted
         assertTrue(streamStartedLatch.await(5, TimeUnit.SECONDS))
         assertTrue("Bong bóng phải nhận được ít nhất 1 token trước khi collapse", emittedTokens.isNotEmpty())
 
-        // Simulate collapseExpandedCard() -> calls activeStreamingJob?.cancel()
         val jobToCancel = activeStreamingJob
         assertNotNull(jobToCancel)
         jobToCancel?.cancel()
         jobToCancel?.join()
 
-        // Verify state after cancellation
         assertFalse("isCallingAi phải được đặt lại false", isCallingAi)
         assertNull("activeStreamingJob phải được đặt lại null", activeStreamingJob)
         assertTrue("Khối finally dọn dẹp phải được thực thi", cleanupExecuted.get())
         assertTrue("Không được nhận đủ 20 tokens do đã hủy giữa chừng", emittedTokens.size < 20)
     }
 
-    // =========================================================================
-    // 2. ADVICE DISPLAY WITHOUT EMPTY TASK BOX WHEN ALLTASKS IS EMPTY
-    // =========================================================================
-
-    /**
-     * Logic oracle replicating FloatingBubbleService line 1434-1523:
-     * - effectiveAdvice calculation
-     * - sec1Box visibility
-     * - emptyBox visibility
-     */
     private data class BubbleDisplayVerdict(
         val effectiveAdvice: String,
         val showAdviceBox: Boolean,
@@ -140,7 +110,6 @@ class FloatingBubbleServiceEmpiricalChallengeTest {
         }
 
         val showAdviceBox = effectiveAdvice.isNotBlank()
-        // R2: Empty TaskBoard suppression: never show empty task box or placeholder
         val showEmptyTaskBox = false
         val showTaskCards = allTasks.isNotEmpty()
 
@@ -154,7 +123,6 @@ class FloatingBubbleServiceEmpiricalChallengeTest {
 
     @Test
     fun bubbleDisplay_whenAdviceOrNoteExistsAndTasksEmpty_hidesEmptyTaskBox() {
-        // Scenario A: AI returns note content or answer advice without any to-dos
         val pureNoteAnswer = """
             - Chuẩn bị ống kính tiêu cự 70-200mm f/2.8 để bắt khoảnh khắc từ xa.
             - Tốc độ màn trập tối thiểu 1/1000s để đóng băng chuyển động của cầu thủ.
@@ -172,7 +140,6 @@ class FloatingBubbleServiceEmpiricalChallengeTest {
 
     @Test
     fun bubbleDisplay_whenNoAdviceAndNoTasks_neverShowsEmptyTaskBox() {
-        // Scenario B: Completely empty summary or initial blank state
         val parsed = ParsedSummary(
             rawCleanText = "",
             conciseAdvice = "",
@@ -189,7 +156,6 @@ class FloatingBubbleServiceEmpiricalChallengeTest {
 
     @Test
     fun bubbleDisplay_whenBothAdviceAndTasksExist_showsBothWithoutEmptyBox() {
-        // Scenario C: Both advice and tasks are present
         val parsed = ParsedSummary(
             rawCleanText = "Kiểm tra kỹ trước khi xuất hành",
             conciseAdvice = "Kiểm tra kỹ trước khi xuất hành",
@@ -203,10 +169,6 @@ class FloatingBubbleServiceEmpiricalChallengeTest {
         assertFalse("Không được hiện ô trống nhiệm vụ vì đã có task thực sự", verdict.showEmptyTaskBox)
         assertTrue("Phải hiện thẻ nhiệm vụ", verdict.showTaskCards)
     }
-
-    // =========================================================================
-    // 3. SHOW_NOTE LOCAL NOTE CARDS RENDERING DATA CONTRACT
-    // =========================================================================
 
     @Test
     fun showNoteCards_contractVerification_rendersBothPublicAndPrivateCardsProperly() {
@@ -228,18 +190,14 @@ class FloatingBubbleServiceEmpiricalChallengeTest {
 
         val notes = listOf(publicNote, privateNote)
 
-        // Verify data model contract for renderLocalNoteCardsInBubble
-        // 1. Container receives 1 label header + 2 cards
         val expectedCardCount = notes.size
         assertEquals(2, expectedCardCount)
 
-        // 2. Public note card checks
         assertEquals("📝 ", if (publicNote.isPrivate) "🔒 " else "📝 ")
         assertFalse(publicNote.isPrivate)
         assertEquals("Tip đi làm quay chụp bóng đá", publicNote.title)
         assertTrue(publicNote.content.isNotBlank())
 
-        // 3. Private note card checks (Sealed Pointer)
         assertEquals("🔒 ", if (privateNote.isPrivate) "🔒 " else "📝 ")
         assertTrue(privateNote.isPrivate)
         assertEquals("Mã PIN két sắt văn phòng", privateNote.title)
@@ -247,14 +205,9 @@ class FloatingBubbleServiceEmpiricalChallengeTest {
         val badgeText = if (privateNote.isPrivate) "Riêng tư" else null
         assertEquals("Riêng tư", badgeText)
 
-        // 4. Empty notes case
         val emptyNotes = emptyList<SharedNoteEntity>()
         assertTrue(emptyNotes.isEmpty())
     }
-
-    // =========================================================================
-    // 4. STREAMING UX: CONNECTING STATUS vs TOKEN STREAMING
-    // =========================================================================
 
     @Test
     fun streamingUX_whenWaitingFirstToken_displaysConnectingStatusInsteadOfNakedCursor() {
@@ -288,7 +241,6 @@ class FloatingBubbleServiceEmpiricalChallengeTest {
 
     @Test
     fun streamingIndicator_displaysConnectingStatusWhileWaitingForFirstToken_coversAllEdgeCases() {
-        // Edge case 1: Completely empty streamed content
         val stateEmpty = AssistantUiState(
             step = AssistantStep.STAGE_4_STREAMING_ANSWER,
             streamedContentClean = ""
@@ -296,7 +248,6 @@ class FloatingBubbleServiceEmpiricalChallengeTest {
         val textEmpty = if (stateEmpty.streamedContentClean.isBlank()) "⏳ Đang kết nối máy chủ AI..." else stateEmpty.streamedContentClean + " ▌"
         assertEquals("⏳ Đang kết nối máy chủ AI...", textEmpty)
 
-        // Edge case 2: Whitespace only streamed content (before first non-whitespace token arrives)
         val stateWhitespace = AssistantUiState(
             step = AssistantStep.STAGE_4_STREAMING_ANSWER,
             streamedContentClean = "   \n\t  "
@@ -304,7 +255,6 @@ class FloatingBubbleServiceEmpiricalChallengeTest {
         val textWhitespace = if (stateWhitespace.streamedContentClean.isBlank()) "⏳ Đang kết nối máy chủ AI..." else stateWhitespace.streamedContentClean + " ▌"
         assertEquals("⏳ Đang kết nối máy chủ AI...", textWhitespace)
 
-        // Edge case 3: First single character token arrives
         val stateFirstChar = AssistantUiState(
             step = AssistantStep.STAGE_4_STREAMING_ANSWER,
             streamedContentClean = "A"
@@ -312,7 +262,6 @@ class FloatingBubbleServiceEmpiricalChallengeTest {
         val textFirstChar = if (stateFirstChar.streamedContentClean.isBlank()) "⏳ Đang kết nối máy chủ AI..." else stateFirstChar.streamedContentClean + " ▌"
         assertEquals("A ▌", textFirstChar)
 
-        // Edge case 4: Multiline streamed content
         val stateMultiline = AssistantUiState(
             step = AssistantStep.STAGE_4_STREAMING_ANSWER,
             streamedContentClean = "Dòng 1\nDòng 2"
@@ -320,10 +269,6 @@ class FloatingBubbleServiceEmpiricalChallengeTest {
         val textMultiline = if (stateMultiline.streamedContentClean.isBlank()) "⏳ Đang kết nối máy chủ AI..." else stateMultiline.streamedContentClean + " ▌"
         assertEquals("Dòng 1\nDòng 2 ▌", textMultiline)
     }
-
-    // =========================================================================
-    // 5. ZERO TASK LOSS: PRESERVING SUMMARY & ROOM DB SMART ALARMS IN TASKBOARD
-    // =========================================================================
 
     @Test
     fun zeroTaskLoss_chatAnswerDoesNotOverwriteSummaryOrDestroyRoomDbTaskBoard() {
@@ -338,7 +283,6 @@ class FloatingBubbleServiceEmpiricalChallengeTest {
         var latestSummaryText = initialSummary
         var activeChatAnswer: String? = null
 
-        // Room DB contains an active task scheduled earlier (e.g. PCCC drill)
         val roomDbAlarm = com.csorca.orcaaitu.data.local.SmartAlarmEntity(
             alarmId = "ALM_pccc_1500",
             taskTitle = "Diễn tập PCCC tòa nhà",
@@ -348,17 +292,13 @@ class FloatingBubbleServiceEmpiricalChallengeTest {
         )
         val alarmDbMap = mapOf(roomDbAlarm.alarmId to roomDbAlarm)
 
-        // Simulate user asking a conversational question in Floating Bubble Chat
         val chatAnswer = "Dạ vâng, tôi đã kiểm tra hệ thống giúp bạn. Mọi thứ hoạt động bình thường."
 
-        // IN AssistantStep.COMPLETED: Chat answer must NOT overwrite latestSummaryText!
         activeChatAnswer = chatAnswer
-        // DO NOT: latestSummaryText = chatAnswer
 
         assertEquals("latestSummaryText phải được giữ nguyên vẹn", initialSummary, latestSummaryText)
         assertEquals("activeChatAnswer lưu trữ câu trả lời chat", chatAnswer, activeChatAnswer)
 
-        // Under R4: TaskBoard strictly renders tasks from AI parsed summary, eliminating DB task injection
         val parsed = SummaryParser.parse(latestSummaryText)
         val speakableParsed = com.csorca.orcaaitu.domain.alarm.SystemAlarmHelper.filterOutCancelled(parsed, alarmDbMap)
 
@@ -395,7 +335,6 @@ class FloatingBubbleServiceEmpiricalChallengeTest {
             )
         )
 
-        // Simulate AssistantStep.COMPLETED with casual chat (no tasks)
         val casualChatReply = "Chào bạn! Thời tiết hôm nay mát mẻ, chúc bạn một ca trực hiệu quả."
         val parsedCasual = SummaryParser.parse(casualChatReply)
         val casualTasks = parsedCasual.tasksToDo + parsedCasual.tasksPlanned + parsedCasual.tasksDone
@@ -404,15 +343,12 @@ class FloatingBubbleServiceEmpiricalChallengeTest {
             latestSummaryText = casualChatReply
             activeChatAnswer = null
         } else {
-            // Casual reply without tasks: DO NOT overwrite latestSummaryText!
             activeChatAnswer = casualChatReply
         }
 
         assertEquals("latestSummaryText không bị đè bẹp bởi câu chat", initialSummary, latestSummaryText)
         assertEquals(casualChatReply, activeChatAnswer)
 
-        // Under R2: AI chat streaming completions (AssistantStep.COMPLETED in executeAiCall)
-        // strictly assign to activeChatAnswer and NEVER overwrite latestSummaryText (even if reply has tasks)
         val chatAnswerWithTasks = """
             - [ ] Đổi mật khẩu định kỳ
             - [ ] Kiểm tra camera giám sát
@@ -422,7 +358,6 @@ class FloatingBubbleServiceEmpiricalChallengeTest {
         assertEquals("latestSummaryText không bị đè bởi câu trả lời chat", initialSummary, latestSummaryText)
         assertEquals(chatAnswerWithTasks, activeChatAnswer)
 
-        // However, when a real new summary arrives from SummaryDao / Background Worker:
         val newSummaryFromDao = """
             ### LỜI KHUYÊN:
             Cập nhật ca trực chiều.
@@ -444,9 +379,6 @@ class FloatingBubbleServiceEmpiricalChallengeTest {
 
     @Test
     fun zeroTaskLoss_onCardReopen_rendersActiveAlarmsFromRoomDbEvenWhenSummaryHasNoTasks() {
-        // Scenario: Floating bubble card is reopened (expandFloatingCard).
-        // latestSummaryText has NO tasks (e.g. empty or pure advice),
-        // but Room DB smart_alarms contains multiple active/proposed/completed alarms.
         val emptyTasksSummary = "Hiện tại chưa có phân tích ca trực mới."
         val parsed = SummaryParser.parse(emptyTasksSummary)
         val existingTasks = parsed.tasksToDo + parsed.tasksPlanned + parsed.tasksDone
@@ -488,7 +420,6 @@ class FloatingBubbleServiceEmpiricalChallengeTest {
             alarm4Cancelled.alarmId to alarm4Cancelled
         )
 
-        // Under R4: TaskBoard takes 100% tasks from AI parse and dismissed filters, with NO Room DB injection
         val speakableParsed = com.csorca.orcaaitu.domain.alarm.SystemAlarmHelper.filterOutCancelled(parsed, alarmDbMap)
         val allTasksToDo = speakableParsed.tasksToDo
         val allTasksPlanned = speakableParsed.tasksPlanned
@@ -498,13 +429,8 @@ class FloatingBubbleServiceEmpiricalChallengeTest {
         assertTrue("Dưới R4: TaskBoard không tự nhồi task từ Room DB khi AI không có task", allTasks.isEmpty())
     }
 
-    // =========================================================================
-    // 6. R1: TASK FILTERING & TWO-LAYER DEDUPLICATION
-    // =========================================================================
-
     @Test
     fun r1_completedTasksFiltering_onlyIncludesTodayOrLast24Hours_andLimitsToAtMost5() {
-        // Under R4: TaskBoard strictly displays AI parsed tasks, completely eliminating Room DB injection
         val summaryWithDone = """
             ### LỜI KHUYÊN:
             Các nhiệm vụ ca trực hôm nay.
@@ -517,7 +443,6 @@ class FloatingBubbleServiceEmpiricalChallengeTest {
         val parsed = SummaryParser.parse(summaryWithDone)
         assertEquals("AI phân giải được 2 việc đã xong", 2, parsed.tasksDone.size)
 
-        // Even if Room DB has 10+ completed alarms from past days/today
         val now = System.currentTimeMillis()
         val manyDbAlarms = (1..10).associate { i ->
             val id = "ALM_db_done_$i"
@@ -533,7 +458,6 @@ class FloatingBubbleServiceEmpiricalChallengeTest {
         val speakableParsed = SystemAlarmHelper.filterOutCancelled(parsed, manyDbAlarms)
         val allTasksDone = speakableParsed.tasksDone
 
-        // R4 Contract: TaskBoard only contains the 2 tasks from AI, zero injection from Room DB
         assertEquals("TaskBoard chỉ chứa đúng 2 việc đã xong từ AI", 2, allTasksDone.size)
         assertTrue(allTasksDone.any { it.title.contains("Bàn giao ca trực sáng") })
         assertTrue(allTasksDone.any { it.title.contains("Kiểm tra sổ nhật ký trực") })
@@ -542,8 +466,6 @@ class FloatingBubbleServiceEmpiricalChallengeTest {
 
     @Test
     fun r1_internalTwoLayerDeduplication_keepsNewestUpdatedAtForMatchingTitles() {
-        // Under R4: TaskBoard eliminates SQLite task injection and duplicate creation.
-        // It reflects AI summary tasks, and uses alarmDbMap purely for status resolution (e.g. isTaskCompleted)
         val summaryWithTasks = """
             ### VIỆC CẦN LÀM NGAY:
             - [ ] Báo cáo doanh thu tháng | Nguồn: Kế toán | Hạn: 10:00
@@ -554,7 +476,6 @@ class FloatingBubbleServiceEmpiricalChallengeTest {
         val parsed = SummaryParser.parse(summaryWithTasks)
         assertEquals(3, parsed.tasksToDo.size)
 
-        // Suppose "Kiểm tra hệ thống PCCC" was completed in alarmDbMap
         val completedPcccAlarm = SmartAlarmEntity(
             alarmId = "ALM_pccc",
             taskTitle = "Kiểm tra hệ thống PCCC",
@@ -565,13 +486,10 @@ class FloatingBubbleServiceEmpiricalChallengeTest {
         )
         val alarmDbMap = mapOf(completedPcccAlarm.alarmId to completedPcccAlarm)
 
-        // In FloatingBubbleService.populateTaskBoard:
-        // Filter out completed tasks from parsed TODO
         val parsedTasksToDo = parsed.tasksToDo.filterNot { task ->
             SystemAlarmHelper.isTaskCompleted(task.title, alarmDbMap)
         }
 
-        // Verify: PCCC is filtered out of ToDo because DB marked it COMPLETED
         assertEquals("Chỉ còn 2 việc ToDo (PCCC đã hoàn thành trong DB được loại khỏi ToDo)", 2, parsedTasksToDo.size)
         assertTrue(parsedTasksToDo.any { it.title.contains("Báo cáo doanh thu") })
         assertTrue(parsedTasksToDo.any { it.title.contains("Gặp đối tác") })
@@ -580,7 +498,6 @@ class FloatingBubbleServiceEmpiricalChallengeTest {
 
     @Test
     fun r1_unfinishedTasks_allRetainedWithout24hCutoffOr5ItemLimit() {
-        // Under R4: TaskBoard faithfully renders 100% of tasks parsed from AI without arbitrary capping or DB injection
         val aiSummaryWith8Tasks = """
             ### VIỆC CẦN LÀM NGAY:
             - [ ] Nhiệm vụ ca trực 1 | Nguồn: Sếp | Hạn: 09:00
@@ -599,16 +516,11 @@ class FloatingBubbleServiceEmpiricalChallengeTest {
         val allTasksToDo = speakableParsed.tasksToDo
         val allTasks = allTasksToDo + speakableParsed.tasksPlanned + speakableParsed.tasksDone
 
-        // Verify all 8 tasks are retained faithfully
         assertEquals("Toàn bộ 8 nhiệm vụ từ AI phải được hiển thị đầy đủ trên TaskBoard", 8, allTasks.size)
         for (i in 1..8) {
             assertTrue("Chứa nhiệm vụ $i", allTasks.any { it.title.contains("Nhiệm vụ ca trực $i") })
         }
     }
-
-    // =========================================================================
-    // 7. R2: UI STABILITY, EMPTY SUPPRESSION & OPTIMISTIC SWIPE
-    // =========================================================================
 
     @Test
     fun r2_aiChatStreamingCompletion_strictlyUpdatesActiveChatAnswer_andNeverOverwritesLatestSummaryText() {
@@ -624,22 +536,17 @@ class FloatingBubbleServiceEmpiricalChallengeTest {
         var latestSummaryText = originalSessionSummary
         var activeChatAnswer: String? = null
 
-        // AI chat streaming response that contains markdown tasks / bullets
         val chatAnswerWithTasks = """
             Dưới đây là một số mẹo an ninh:
             - [ ] Đổi mật khẩu định kỳ 90 ngày
             - [ ] Kiểm tra camera giám sát
         """.trimIndent()
 
-        // Replicating AssistantStep.COMPLETED in FloatingBubbleService:
-        // Strictly record in activeChatAnswer, NEVER overwrite or blank latestSummaryText
         activeChatAnswer = chatAnswerWithTasks
 
-        // Verify invariant
         assertEquals("latestSummaryText TUYỆT ĐỐI không bị ghi đè bởi câu trả lời chat", originalSessionSummary, latestSummaryText)
         assertEquals("activeChatAnswer nhận câu trả lời chat", chatAnswerWithTasks, activeChatAnswer)
 
-        // Verify task board population still uses original session summary
         val parsed = SummaryParser.parse(latestSummaryText)
         val allTasks = parsed.tasksToDo + parsed.tasksPlanned + parsed.tasksDone
         assertEquals("Bảng nhiệm vụ vẫn giữ nguyên 2 nhiệm vụ ban đầu", 2, allTasks.size)
@@ -649,7 +556,6 @@ class FloatingBubbleServiceEmpiricalChallengeTest {
 
     @Test
     fun r2_emptyTaskBoardSuppression_whenAllTasksEmpty_neverShowsEmptyBox() {
-        // When there are no tasks in parsed summary and no tasks in Room DB
         val emptyParsed = ParsedSummary(
             rawCleanText = "Chào buổi sáng!",
             conciseAdvice = "Chào buổi sáng!",
@@ -665,7 +571,7 @@ class FloatingBubbleServiceEmpiricalChallengeTest {
         val allTasks = allTasksToDo + allTasksPlanned + allTasksDone
 
         val isContainerVisible = allTasks.isNotEmpty()
-        val hasEmptyBox = false // Empty box was completely removed
+        val hasEmptyBox = false
 
         assertFalse("Khi không có nhiệm vụ, container phải ở trạng thái GONE", isContainerVisible)
         assertFalse("Tuyệt đối không hiển thị emptyBox khi danh sách rỗng", hasEmptyBox)
@@ -677,22 +583,18 @@ class FloatingBubbleServiceEmpiricalChallengeTest {
         var isSwipeAnimating = false
         val taskTitle = "Gặp khách hàng lúc 10:00"
 
-        // 1. Swipe starts exceeding threshold -> sets animating flag and records dismissed title
         isSwipeAnimating = true
         dismissedTaskTitles.add(taskTitle)
 
         assertTrue("isSwipeAnimating phải là true trong khi diễn ra hoạt ảnh 160ms", isSwipeAnimating)
         assertTrue("dismissedTaskTitles phải ghi nhận nhiệm vụ vừa vuốt", dismissedTaskTitles.contains(taskTitle))
 
-        // 2. While isSwipeAnimating is true, incoming reactive DB flow MUST skip refreshing task board
         val reactiveFlowCollectShouldRefreshBoard = !isSwipeAnimating
         assertFalse("Khi đang vuốt, luồng DB không được phép gọi populateTaskBoard làm gãy animation", reactiveFlowCollectShouldRefreshBoard)
 
-        // 3. At end of 160ms animation: view is hidden locally and isSwipeAnimating reset to false
         isSwipeAnimating = false
         assertFalse("isSwipeAnimating phải được trả về false sau khi kết thúc vuốt", isSwipeAnimating)
 
-        // 4. On next populateTaskBoard, dismissed task is filtered out
         val candidateTasks = listOf(TaskItem(title = taskTitle, deadline = "10:00", status = TaskStatus.TODO))
         val filteredTasks = candidateTasks.filterNot { task ->
             dismissedTaskTitles.any { SystemAlarmHelper.isTitleMatching(task.title, it) }
@@ -717,20 +619,16 @@ class FloatingBubbleServiceEmpiricalChallengeTest {
         val parsed = SummaryParser.parse(mockAiOutput)
         val cleanAdvice = SummaryParser.cleanAdviceText(parsed.conciseAdvice)
 
-        // 1. Verify that advice is extracted correctly and addresses user prompt
         assertTrue("Lời khuyên phải đề cập đến văn nghệ", cleanAdvice.contains("văn nghệ"))
         assertTrue("Lời khuyên phải đề cập đến Speaking Unit 3", cleanAdvice.contains("Speaking Unit 3"))
 
-        // 2. Verify that tasks are NOT zero
         assertTrue("Bảng nhiệm vụ phải có nhiệm vụ TO-DO", parsed.tasksToDo.isNotEmpty())
         assertEquals("Phải có 2 nhiệm vụ TO-DO", 2, parsed.tasksToDo.size)
         assertTrue(parsed.tasksToDo.any { it.title.contains("Speaking Unit 3") })
         assertTrue(parsed.tasksToDo.any { it.title.contains("Hoàn thành BTVN IE08") })
 
-        // 3. Verify that văn nghệ is NOT in TO-DO tasks
         assertFalse(parsed.tasksToDo.any { it.title.contains("tất đen") || it.title.contains("file nhạc") })
 
-        // 4. Verify populateTaskBoard logic accepts this summary as having tasks
         val hasTasks = (parsed.tasksToDo + parsed.tasksPlanned + parsed.tasksDone).isNotEmpty()
         assertTrue("hasTasks phải là true để không bị coi là bản ghi rỗng", hasTasks)
     }
@@ -760,19 +658,16 @@ class FloatingBubbleServiceEmpiricalChallengeTest {
             sessionName = "Phiên chính"
         )
 
-        // Case 1: Both records present -> MUST pick summaryWithTasks (id 1) even if summaryNoTasks is newer (timestamp 2000 > 1000)
         val recents1 = listOf(summaryNoTasks, summaryWithTasks).filter { it.summaryContent.isNotBlank() }
         val best1 = recents1.firstOrNull { SummaryParser.parse(it.summaryContent).totalTaskCount > 0 }
             ?: recents1.firstOrNull()
         assertEquals("Ưu tiên bản ghi có nhiệm vụ để không bị mất việc", 1L, best1?.id)
 
-        // Case 2: Only summaryNoTasks -> Falls back to the latest valid record (id 2)
         val recents2 = listOf(summaryNoTasks).filter { it.summaryContent.isNotBlank() }
         val best2 = recents2.firstOrNull { SummaryParser.parse(it.summaryContent).totalTaskCount > 0 }
             ?: recents2.firstOrNull()
         assertEquals("Fallback an toàn sang bản tóm tắt gần nhất", 2L, best2?.id)
 
-        // Case 3: Empty list -> returns null
         val recents3 = emptyList<com.csorca.orcaaitu.data.local.SummaryHistoryEntity>()
         val best3 = recents3.firstOrNull { SummaryParser.parse(it.summaryContent).totalTaskCount > 0 }
             ?: recents3.firstOrNull()
@@ -781,11 +676,9 @@ class FloatingBubbleServiceEmpiricalChallengeTest {
 
     @Test
     fun latestSummaryTextAssignment_protectsExistingTasks_fromZeroTaskOverwrite() {
-        // Initial state: TaskBoard has tasks from a previous summary
         var latestSummaryText = "=== PHẦN 1: LỜI KHUYÊN ===\nLàm bài\n=== PHẦN 2: BẢNG NHIỆM VỤ ===\n### 🔴 NHIỆM VỤ PHẢI LÀM (TO-DO)\n- Task 1"
         val zeroTaskContent = "=== PHẦN 1: LỜI KHUYÊN ===\nChỉ là lời nhắc thông thường."
 
-        // Simulated Flow arrival of zero-task record
         val parsed = SummaryParser.parse(zeroTaskContent)
         val hasTasks = parsed.totalTaskCount > 0
         val currentHasTasks = latestSummaryText.isNotBlank() && SummaryParser.parse(latestSummaryText).totalTaskCount > 0
@@ -794,7 +687,6 @@ class FloatingBubbleServiceEmpiricalChallengeTest {
             latestSummaryText = zeroTaskContent
         }
 
-        // Must still retain the existing summary with tasks!
         assertTrue("latestSummaryText không được bị đè bởi bản ghi 0 việc", latestSummaryText.contains("Task 1"))
     }
 
@@ -813,7 +705,6 @@ class FloatingBubbleServiceEmpiricalChallengeTest {
                 cancellationRethrown = true
                 throw e
             } catch (e: Exception) {
-                // Should not reach here for cancellation
             }
         }
         delay(50L)
@@ -822,14 +713,10 @@ class FloatingBubbleServiceEmpiricalChallengeTest {
         assertTrue("CancellationException phải được rethrow chuẩn xác", cancellationRethrown)
     }
 
-    // =========================================================================
-    // 6. SSE STREAM WATCHDOG & NETWORK DROP HANDLING (TWO-PHASE DECOUPLED)
-    // =========================================================================
-
     @Test
     fun streamWatchdog_twoPhase_whenConnectionTimeoutExceeded_cancelsJobAndTriggersTimeoutState() = runBlocking {
         val testScope = CoroutineScope(Dispatchers.Default)
-        val initialConnectionTimeoutMs = 150L // Compressed for fast JVM test execution
+        val initialConnectionTimeoutMs = 150L
         val sseWatchdogTimeoutMs = 60L
         val requestStartedAt = System.currentTimeMillis()
         val hasReceivedFirstToken = AtomicBoolean(false)
@@ -865,7 +752,6 @@ class FloatingBubbleServiceEmpiricalChallengeTest {
 
         streamingJob = testScope.launch {
             try {
-                // Simulates a hanging network stream that yields zero tokens
                 streamLatch.countDown()
                 delay(5000L)
             } catch (e: CancellationException) {
@@ -887,10 +773,6 @@ class FloatingBubbleServiceEmpiricalChallengeTest {
 
     @Test
     fun streamWatchdog_twoPhase_allowsPreTokenDelayWithoutTriggeringStallWatchdog() = runBlocking {
-        // Models the exact bug in production: Round 1 routing + remote queuing takes 100ms.
-        // The in-flight stall watchdog is 50ms, but initial connection timeout is 300ms.
-        // In the old buggy code, a 100ms delay before first token triggered the 50ms watchdog!
-        // In the new decoupled code, stall watchdog is forbidden until hasReceivedFirstToken is true.
         val testScope = CoroutineScope(Dispatchers.Default)
         val initialConnectionTimeoutMs = 1000L
         val sseWatchdogTimeoutMs = 50L
@@ -925,14 +807,11 @@ class FloatingBubbleServiceEmpiricalChallengeTest {
 
         streamingJob = testScope.launch {
             try {
-                // Simulate Round 1 Router + remote model queueing taking 100ms (> 50ms stall watchdog)
                 delay(100)
 
-                // First token physically arrives!
                 hasReceivedFirstToken.set(true)
                 lastTokenReceivedAt.set(System.currentTimeMillis())
 
-                // Then in-flight tokens stream smoothly every 15ms (< 50ms stall watchdog)
                 for (i in 2..5) {
                     delay(15)
                     lastTokenReceivedAt.set(System.currentTimeMillis())
@@ -985,12 +864,10 @@ class FloatingBubbleServiceEmpiricalChallengeTest {
 
         streamingJob = testScope.launch {
             try {
-                // First token arrives early at 20ms
                 delay(20)
                 hasReceivedFirstToken.set(true)
                 lastTokenReceivedAt.set(System.currentTimeMillis())
 
-                // Stream suddenly dies/hangs (e.g. WiFi dropped mid-response)
                 delay(5000L)
             } catch (e: CancellationException) {
                 if (isWatchdogTimedOut.get()) {
@@ -1027,7 +904,6 @@ class FloatingBubbleServiceEmpiricalChallengeTest {
         }
 
         jobStarted.await(1, TimeUnit.SECONDS)
-        // User collapses floating bubble
         streamingJob.cancel()
         streamingJob.join()
 
@@ -1043,7 +919,6 @@ class FloatingBubbleServiceEmpiricalChallengeTest {
             retriedPrompt = prompt
         }
 
-        // Simulate user clicking retry
         onRetryMock(originalPrompt)
 
         assertEquals("Prompt truyền vào hàm retry phải khớp chính xác với prompt ban đầu", originalPrompt, retriedPrompt)
@@ -1074,10 +949,6 @@ class FloatingBubbleServiceEmpiricalChallengeTest {
         assertFalse(FloatingBubbleService.isNetworkException(illegalArg))
         assertFalse(FloatingBubbleService.isNetworkException(null))
     }
-
-    // =========================================================================
-    // 7. PRECISE AI ERROR DISAMBIGUATION TESTS (NO FALSE NETWORK DROP LABELS)
-    // =========================================================================
 
     @Test
     fun buildAiErrorMessage_whenPhysicalDnsResolutionFails_returnsTrueNetworkDrop() {
@@ -1133,32 +1004,23 @@ class FloatingBubbleServiceEmpiricalChallengeTest {
         assertTrue(detail.contains("danh sách dự phòng", ignoreCase = true))
     }
 
-    // =========================================================================
-    // TASK CARD BORDER & IN-PLACE ALARM TOGGLE CONTRACTS
-    // =========================================================================
-
     @Test
     fun taskCardColorCoding_verifiesToDoTasksHaveRedStroke_andPlannedHaveAmber() {
-        // Contract test verifying stroke logic matching renderTaskRow
         fun resolveTaskStrokeHex(isCancelled: Boolean, isCompleted: Boolean, isPlanned: Boolean): String {
             return when {
                 isCancelled -> "#59EF4444"
                 isCompleted -> "#10B981"
                 isPlanned -> "#59F59E0B"
-                else -> "#EF4444" // Nhiệm vụ cần làm (To-Do) MUST have the iconic red border!
+                else -> "#EF4444"
             }
         }
 
-        // 1. Standard uncompleted, uncancelled To-Do task MUST resolve to red #EF4444
         assertEquals("#EF4444", resolveTaskStrokeHex(isCancelled = false, isCompleted = false, isPlanned = false))
 
-        // 2. Planned task MUST resolve to amber
         assertEquals("#59F59E0B", resolveTaskStrokeHex(isCancelled = false, isCompleted = false, isPlanned = true))
 
-        // 3. Completed task MUST resolve to emerald green
         assertEquals("#10B981", resolveTaskStrokeHex(isCancelled = false, isCompleted = true, isPlanned = false))
 
-        // 4. Cancelled task MUST resolve to muted red
         assertEquals("#59EF4444", resolveTaskStrokeHex(isCancelled = true, isCompleted = false, isPlanned = false))
     }
 
@@ -1171,11 +1033,9 @@ class FloatingBubbleServiceEmpiricalChallengeTest {
 
         var alarmDbMap = mapOf<String, SmartAlarmEntity>()
 
-        // 1. Initial State: No active alarm
         var isAlarmActive = alarmDbMap[alarmId]?.status == SmartAlarmStatus.ACTIVE
         assertFalse("Ban đầu báo thức chưa được bật", isAlarmActive)
 
-        // 2. User taps alarm pill to schedule alarm
         val scheduledAlarm = SmartAlarmEntity(
             alarmId = alarmId,
             taskTitle = cleanTitle,
@@ -1186,27 +1046,20 @@ class FloatingBubbleServiceEmpiricalChallengeTest {
         )
         alarmDbMap = alarmDbMap + (alarmId to scheduledAlarm)
 
-        // Verify updated state
         isAlarmActive = alarmDbMap[alarmId]?.status == SmartAlarmStatus.ACTIVE
         assertTrue("Sau khi bấm bật, báo thức phải ở trạng thái ACTIVE", isAlarmActive)
         assertEquals(SmartAlarmStatus.ACTIVE, alarmDbMap[alarmId]?.status)
 
-        // 3. User taps alarm pill again to cancel alarm
         val disarmedAlarm = scheduledAlarm.copy(
             status = SmartAlarmStatus.PROPOSED,
             updatedAt = System.currentTimeMillis()
         )
         alarmDbMap = alarmDbMap + (alarmId to disarmedAlarm)
 
-        // Verify disarmed state
         isAlarmActive = alarmDbMap[alarmId]?.status == SmartAlarmStatus.ACTIVE
         assertFalse("Sau khi bấm tắt, báo thức phải quay về PROPOSED", isAlarmActive)
         assertEquals(SmartAlarmStatus.PROPOSED, alarmDbMap[alarmId]?.status)
     }
-
-    // =========================================================================
-    // 17. EMPIRICAL CHALLENGES: MILESTONE 1 CONCURRENCY, LIFECYCLE & INVARIANTS
-    // =========================================================================
 
     @Test
     fun shimmerLifecycle_whenStoppedBeforePostExecutes_doesNotStartInfiniteAnimator() {
@@ -1214,7 +1067,6 @@ class FloatingBubbleServiceEmpiricalChallengeTest {
         var animatorStarted = false
         var runnableExecuted = false
 
-        // Simulate startTextShimmer
         isShimmerActive.set(true)
         val runnable = Runnable {
             runnableExecuted = true
@@ -1224,10 +1076,8 @@ class FloatingBubbleServiceEmpiricalChallengeTest {
             animatorStarted = true
         }
 
-        // Simulate stopTextShimmer called before post executes
         isShimmerActive.set(false)
 
-        // Now post runnable finally executes on Looper
         runnable.run()
 
         assertTrue(runnableExecuted)
@@ -1239,7 +1089,6 @@ class FloatingBubbleServiceEmpiricalChallengeTest {
         val isWatchdogTimedOut = AtomicBoolean(false)
         var rethrownCaught = false
 
-        // 1. External Cancellation (e.g. bubble collapsed, job cancelled by user)
         try {
             try {
                 throw CancellationException("USER_COLLAPSED_BUBBLE")
@@ -1254,7 +1103,6 @@ class FloatingBubbleServiceEmpiricalChallengeTest {
         }
         assertTrue("CancellationException ngoại vi phải được rethrow để bảo toàn structured concurrency", rethrownCaught)
 
-        // 2. Watchdog Timeout Cancellation (swallowed to display error UI)
         isWatchdogTimedOut.set(true)
         var watchdogSwallowed = false
         try {
@@ -1302,7 +1150,6 @@ class FloatingBubbleServiceEmpiricalChallengeTest {
         val globalTimeoutMs = FloatingBubbleService.GLOBAL_REQUEST_TIMEOUT_MS
         assertEquals(120_000L, globalTimeoutMs)
 
-        // Key 1 fails at +40s, Key 2 fails at +85s, Key 3 attempts at +125s
         val checkTimes = listOf(40_000L, 85_000L, 125_000L)
         var timedOutAt120s = false
 
@@ -1335,7 +1182,6 @@ class FloatingBubbleServiceEmpiricalChallengeTest {
 
     @Test
     fun updateSendBtnState_skipsReallocation_whenStateUnchanged() {
-        // Models SendBtnState transitions in updateSendBtnState
         var currentSendBtnState: TestSendBtnState? = null
         var drawableAllocations = 0
 
@@ -1350,19 +1196,16 @@ class FloatingBubbleServiceEmpiricalChallengeTest {
             drawableAllocations++
         }
 
-        // 1. Initial empty
         updateState(isCalling = false, hasText = false)
         assertEquals(1, drawableAllocations)
         assertEquals(TestSendBtnState.EMPTY, currentSendBtnState)
 
-        // 2. Typing characters 1 to 20 -> state remains HAS_TEXT
         for (len in 1..20) {
             updateState(isCalling = false, hasText = true)
         }
-        assertEquals(2, drawableAllocations) // Only 1 allocation when transitioning to HAS_TEXT!
+        assertEquals(2, drawableAllocations)
         assertEquals(TestSendBtnState.HAS_TEXT, currentSendBtnState)
 
-        // 3. Trigger AI calling
         updateState(isCalling = true, hasText = true)
         assertEquals(3, drawableAllocations)
         assertEquals(TestSendBtnState.CALLING_AI, currentSendBtnState)
@@ -1370,24 +1213,16 @@ class FloatingBubbleServiceEmpiricalChallengeTest {
 
     @Test
     fun isPhysicalNetworkOffline_respectsNetCapabilityValidatedContract() {
-        // Contract test for NetworkCapabilities validation logic in isPhysicalNetworkOffline
         fun evaluateCapabilities(hasInternet: Boolean, isValidated: Boolean): Boolean {
             return !hasInternet || !isValidated
         }
 
-        // 1. Captive portal: connected to Wi-Fi with internet cap but NOT validated
         assertTrue("Wi-Fi có INTERNET nhưng thiếu VALIDATED phải được coi là offline", evaluateCapabilities(hasInternet = true, isValidated = false))
 
-        // 2. Disconnected completely
         assertTrue("Không có INTERNET phải là offline", evaluateCapabilities(hasInternet = false, isValidated = false))
 
-        // 3. Fully validated WAN connection
         assertFalse("Có cả INTERNET và VALIDATED phải là online (false)", evaluateCapabilities(hasInternet = true, isValidated = true))
     }
-
-    // =========================================================================
-    // 18. MILESTONE M1: FLOATING BUBBLE LATENCY & CONCURRENCY CHALLENGES
-    // =========================================================================
 
     private data class MockTaskRowHolder(
         val holderId: Int,
@@ -1437,12 +1272,10 @@ class FloatingBubbleServiceEmpiricalChallengeTest {
             val targetCount = taskItems.size
             val currentCount = container.childCount()
 
-            // 1. Remove excess trailing children if targetCount < currentCount
             if (currentCount > targetCount) {
                 container.removeViews(targetCount, currentCount - targetCount)
             }
 
-            // 2. In-place update existing child views via TaskRowHolder (< 0.05ms)
             val updateCount = minOf(currentCount, targetCount)
             for (i in 0 until updateCount) {
                 val child = container.getChildAt(i)
@@ -1460,7 +1293,6 @@ class FloatingBubbleServiceEmpiricalChallengeTest {
                 }
             }
 
-            // 3. Append only new views if needed
             for (i in updateCount until targetCount) {
                 val item = taskItems[i]
                 val newView = MockRowView(viewId = viewIdGenerator.incrementAndGet()).apply {
@@ -1470,7 +1302,6 @@ class FloatingBubbleServiceEmpiricalChallengeTest {
             }
         }
 
-        // Pass 1: Mount 3 initial task items
         val initialItems = listOf(
             "Task 1: Họp đầu tuần" to false,
             "Task 2: Báo cáo tài chính" to true,
@@ -1486,7 +1317,6 @@ class FloatingBubbleServiceEmpiricalChallengeTest {
         assertEquals(3, view3.viewId)
         assertEquals(0, container.removeAllViewsCallCount)
 
-        // Pass 2: In-place update all 3 items with new titles/statuses (0 tree teardown)
         val updatedItems = listOf(
             "Task 1: Họp đầu tuần (XONG)" to true,
             "Task 2: Báo cáo tài chính Q3" to false,
@@ -1501,7 +1331,6 @@ class FloatingBubbleServiceEmpiricalChallengeTest {
         assertEquals("Task 1: Họp đầu tuần (XONG)", container.getChildAt(0).tag?.boundTitle)
         assertEquals("Task 2: Báo cáo tài chính Q3", container.getChildAt(1).tag?.boundTitle)
 
-        // Pass 3: Contract with 2 items (M < N) -> view 1 & 2 retained, trailing removed
         val reducedItems = listOf(
             "Task 1: Họp đầu tuần" to false,
             "Task 2: Báo cáo tài chính" to true
@@ -1513,7 +1342,6 @@ class FloatingBubbleServiceEmpiricalChallengeTest {
         assertEquals(0, container.removeAllViewsCallCount)
         assertEquals(1, container.removeViewsCallCount)
 
-        // Pass 4: Expand with 4 items (M > N) -> view 1 & 2 retained, view 4 appended
         val expandedItems = listOf(
             "Task 1" to false,
             "Task 2" to false,
@@ -1542,26 +1370,20 @@ class FloatingBubbleServiceEmpiricalChallengeTest {
             taskBoardRefreshCount++
         }
 
-        // 1. Initial emission when idle: refreshes immediately
         onAlarmDbFlowEmitted(listOf())
         assertEquals(1, taskBoardRefreshCount)
         assertFalse(hasPendingTaskBoardUpdate)
 
-        // 2. User touches down on task row to swipe (ACTION_DOWN)
         isUserInteractingWithTask = true
 
-        // 3. Room DB emits while user is dragging
         onAlarmDbFlowEmitted(listOf())
         onAlarmDbFlowEmitted(listOf())
 
-        // Refresh must NOT have run (would cancel the swipe gesture via ACTION_CANCEL)
         assertEquals("Không được refresh task board khi người dùng đang chạm/vuốt", 1, taskBoardRefreshCount)
         assertTrue("hasPendingTaskBoardUpdate phải được bật để ghi nhớ cập nhật", hasPendingTaskBoardUpdate)
 
-        // 4. User releases finger (ACTION_UP)
         isUserInteractingWithTask = false
 
-        // In ACTION_UP:
         if (hasPendingTaskBoardUpdate) {
             hasPendingTaskBoardUpdate = false
             taskBoardRefreshCount++
@@ -1579,7 +1401,6 @@ class FloatingBubbleServiceEmpiricalChallengeTest {
             return (cardWidthPx - dp84Px).coerceAtLeast(dp150Px)
         }
 
-        // Test across multiple screen configurations (density 1.5 to 4.0)
         val densities = listOf(1.5f, 2.0f, 2.625f, 3.0f, 3.5f, 4.0f)
         for (d in densities) {
             val screenWidthPx = (390 * d).toInt()
@@ -1591,7 +1412,6 @@ class FloatingBubbleServiceEmpiricalChallengeTest {
             assertTrue("titleWidth ($titleWidth) phải >= min $minExpected", titleWidth >= minExpected)
         }
 
-        // Verify contract: layout weight is 0.0f (no weight)
         val weight = 0.0f
         assertEquals("Single-pass measure bắt buộc weight = 0.0f để tránh pass đo thứ 2", 0.0f, weight, 0.001f)
     }
@@ -1607,7 +1427,6 @@ class FloatingBubbleServiceEmpiricalChallengeTest {
             "Nhiệm vụ thông thường không tiền tố"
         )
 
-        // 1. Benchmark 2,000 iterations of cleanTaskTitle: must execute under 50ms due to static regex
         val startNs = System.nanoTime()
         for (i in 1..2000) {
             val sample = testTitles[i % testTitles.size]
@@ -1620,7 +1439,6 @@ class FloatingBubbleServiceEmpiricalChallengeTest {
         val durationMs = (System.nanoTime() - startNs) / 1_000_000.0
         assertTrue("2000 lần dọn tiêu đề bằng static regex phải hoàn thành dưới 50ms (thực tế: ${durationMs}ms)", durationMs < 50.0)
 
-        // 2. O(1) Title Map matching test with multiple Vietnamese diacritics and casing
         val alarm1 = SmartAlarmEntity(
             alarmId = "ALM_hop_giao_ban",
             taskTitle = "Họp giao ban đầu ca",
@@ -1638,20 +1456,16 @@ class FloatingBubbleServiceEmpiricalChallengeTest {
         val alarms = listOf(alarm1, alarm2)
         val normalizedMap = SystemAlarmHelper.buildNormalizedTitleMap(alarms)
 
-        // Exact match
         val matchExact = SystemAlarmHelper.findMatchingAlarmFast("Họp giao ban đầu ca", normalizedMap)
         assertEquals("ALM_hop_giao_ban", matchExact?.alarmId)
 
-        // Case insensitive match
         val matchLower = SystemAlarmHelper.findMatchingAlarmFast("họp giao ban đầu ca", normalizedMap)
         assertEquals("ALM_hop_giao_ban", matchLower?.alarmId)
 
-        // Cleaned prefix match
         val cleanedTitle = SystemAlarmHelper.cleanTaskTitle("• Họp giao ban đầu ca")
         val matchCleaned = SystemAlarmHelper.findMatchingAlarmFast(cleanedTitle, normalizedMap)
         assertEquals("ALM_hop_giao_ban", matchCleaned?.alarmId)
 
-        // Non-existent task returns null instantly in O(1)
         val matchNone = SystemAlarmHelper.findMatchingAlarmFast("Nhiệm vụ không tồn tại", normalizedMap)
         assertNull(matchNone)
     }
@@ -1663,28 +1477,20 @@ class FloatingBubbleServiceEmpiricalChallengeTest {
         val morphDurationMs = 180L
         val bubbleRetentionMs = 70L
 
-        // Invariant: startScale must match bubble / card size ratio (~44dp / ~370dp ~= 0.1189f -> 0.12f)
         assertEquals(0.12f, startScale, 0.001f)
         assertEquals(1.0f, endScale, 0.001f)
 
-        // Invariant: bubble retention time (70ms) must be strictly less than morph duration (180ms)
         assertTrue("Thời gian giữ bóng cũ (70ms) phải ngắn hơn hoạt ảnh bung thẻ (180ms)", bubbleRetentionMs < morphDurationMs)
         assertTrue("Thời gian giữ bóng phải >= 50ms để mắt người không thấy khoảng trống", bubbleRetentionMs >= 50L)
 
-        // Invariant: Bitmap config RGB_565 saves 50% memory over ARGB_8888 (2 bytes vs 4 bytes)
         val bytesPerPixelRgb565 = 2
         val bytesPerPixelArgb8888 = 4
         val memorySavingsPercent = ((bytesPerPixelArgb8888 - bytesPerPixelRgb565).toDouble() / bytesPerPixelArgb8888) * 100
         assertEquals(50.0, memorySavingsPercent, 0.001)
     }
 
-    // =========================================================================
-    // 21. OVERLAY TEXT SELECTION, SMART CONTEXT DISPATCHER & GHOST HANDLES CLEANUP
-    // =========================================================================
-
     @Test
     fun smartContextDispatcher_whenTextIsNullOrEmpty_returnsTrueForInstantPaste() {
-        // Contract: Long-press on empty/blank queryEt must trigger clipboard paste and consume event (return true)
         assertTrue(
             "Empty string must trigger instant paste",
             FloatingBubbleTextSelectionHelper.shouldConsumeLongClickForInstantPaste("")
@@ -1701,7 +1507,6 @@ class FloatingBubbleServiceEmpiricalChallengeTest {
 
     @Test
     fun smartContextDispatcher_whenTextIsPopulated_returnsFalseForAospWordSelection() {
-        // Contract: Long-press on populated queryEt must return false to let AOSP Editor handle word selection
         assertFalse(
             "Populated word must delegate to AOSP Editor",
             FloatingBubbleTextSelectionHelper.shouldConsumeLongClickForInstantPaste("Báo cáo")
@@ -1720,20 +1525,15 @@ class FloatingBubbleServiceEmpiricalChallengeTest {
     fun contextualToolbar_copyRangeResolution_clampedAndSafe() {
         val originalText = "Họp giao ban tiến độ dự án AItu"
 
-        // Active selection
         assertEquals("Họp giao ban", FloatingBubbleTextSelectionHelper.resolveCopyText(originalText, 0, 12))
         assertEquals("tiến độ", FloatingBubbleTextSelectionHelper.resolveCopyText(originalText, 13, 20))
 
-        // Inverted selection coordinates (dragged backwards)
         assertEquals("tiến độ", FloatingBubbleTextSelectionHelper.resolveCopyText(originalText, 20, 13))
 
-        // Caret collapsed (no selection) -> copies full text fallback
         assertEquals(originalText, FloatingBubbleTextSelectionHelper.resolveCopyText(originalText, 5, 5))
 
-        // Out of bounds coordinates -> safely clamped
         assertEquals(originalText, FloatingBubbleTextSelectionHelper.resolveCopyText(originalText, -10, 100))
 
-        // Null and empty strings
         assertEquals("", FloatingBubbleTextSelectionHelper.resolveCopyText(null, 0, 5))
         assertEquals("", FloatingBubbleTextSelectionHelper.resolveCopyText("", 0, 0))
     }
@@ -1742,29 +1542,24 @@ class FloatingBubbleServiceEmpiricalChallengeTest {
     fun contextualToolbar_cutRangeResolution_clampedAndSafe() {
         val originalText = "Họp giao ban tiến độ dự án"
 
-        // Active selection cut range
         val range1 = FloatingBubbleTextSelectionHelper.resolveCutRange(originalText, 0, 13)
         assertNotNull(range1)
         assertEquals(0, range1!!.first)
         assertEquals(13, range1.second)
         assertEquals("Họp giao ban ", originalText.substring(range1.first, range1.second))
 
-        // Inverted selection cut range (dragged backwards)
         val rangeInverted = FloatingBubbleTextSelectionHelper.resolveCutRange(originalText, 20, 13)
         assertNotNull(rangeInverted)
         assertEquals(13, rangeInverted!!.first)
         assertEquals(20, rangeInverted.second)
         assertEquals("tiến độ", originalText.substring(rangeInverted.first, rangeInverted.second))
 
-        // Caret collapsed cut -> returns null (shows "Chưa chọn đoạn chữ cần cắt")
         val rangeCollapsed = FloatingBubbleTextSelectionHelper.resolveCutRange(originalText, 4, 4)
         assertNull(rangeCollapsed)
 
-        // Empty / null text -> returns null
         assertNull(FloatingBubbleTextSelectionHelper.resolveCutRange("", 0, 0))
         assertNull(FloatingBubbleTextSelectionHelper.resolveCutRange(null, 0, 0))
 
-        // Out of bounds coordinates -> safely clamped
         val rangeOutOfBounds = FloatingBubbleTextSelectionHelper.resolveCutRange(originalText, -5, 100)
         assertNotNull(rangeOutOfBounds)
         assertEquals(0, rangeOutOfBounds!!.first)
@@ -1773,25 +1568,20 @@ class FloatingBubbleServiceEmpiricalChallengeTest {
 
     @Test
     fun contextualToolbar_pasteRangeAndCursorResolution_clampedAndSafe() {
-        val textLength = 26 // e.g. "Họp giao ban tiến độ dự án"
+        val textLength = 26
 
-        // Active selection replacement range
         val range1 = FloatingBubbleTextSelectionHelper.resolvePasteRange(textLength, 0, 13)
         assertEquals(Pair(0, 13), range1)
 
-        // Inverted selection replacement range
         val rangeInverted = FloatingBubbleTextSelectionHelper.resolvePasteRange(textLength, 20, 13)
         assertEquals(Pair(13, 20), rangeInverted)
 
-        // Collapsed insertion at cursor
         val rangeCollapsed = FloatingBubbleTextSelectionHelper.resolvePasteRange(textLength, 5, 5)
         assertEquals(Pair(5, 5), rangeCollapsed)
 
-        // Out of bounds coordinates -> safely clamped
         val rangeClamped = FloatingBubbleTextSelectionHelper.resolvePasteRange(textLength, -10, 100)
         assertEquals(Pair(0, textLength), rangeClamped)
 
-        // Cursor positioning after paste
         val cursorAfterInsert = FloatingBubbleTextSelectionHelper.resolveNewCursorPosition(
             start = 5,
             insertedLength = 10,
@@ -1799,7 +1589,6 @@ class FloatingBubbleServiceEmpiricalChallengeTest {
         )
         assertEquals(15, cursorAfterInsert)
 
-        // Clamped cursor
         val cursorClamped = FloatingBubbleTextSelectionHelper.resolveNewCursorPosition(
             start = 5,
             insertedLength = 50,
@@ -1810,10 +1599,6 @@ class FloatingBubbleServiceEmpiricalChallengeTest {
 
     @Test
     fun zeroGhostHandles_lifecycleStateCleanupContract() {
-        // Contract: When card is collapsed, session switched, or service destroyed:
-        // 1. queryEt.clearFocus() removes focus
-        // 2. Selection.setSelection(text, 0) collapses range to 0
-        // 3. quickActionBar.visibility is set to GONE and alpha to 0f
         val planPopulated = FloatingBubbleTextSelectionHelper.planLifecycleCleanup(hasText = true)
         assertTrue("Focus must be cleared on lifecycle transition", planPopulated.clearFocus)
         assertEquals("Selection must be collapsed to zero to destroy drag handles", 0, planPopulated.targetSelection)
@@ -1824,10 +1609,6 @@ class FloatingBubbleServiceEmpiricalChallengeTest {
         assertNull("Selection reset index should be null when editor has no text", planEmpty.targetSelection)
         assertTrue("Contextual quick action toolbar must be immediately hidden", planEmpty.hideToolbar)
     }
-
-    // =========================================================================
-    // 16. MILESTONE 1 - TASK PINNING & ORDERING HIERARCHY
-    // =========================================================================
 
     @Test
     fun testTaskPinningOrdering_pinnedTasksSortedToTopAcrossSummaryUpdates() {
@@ -1842,7 +1623,6 @@ class FloatingBubbleServiceEmpiricalChallengeTest {
         val allTasksPlanned = listOf(taskD, taskE)
         val allTasksDone = listOf(taskF)
 
-        // Pinned titles stored in preferences (clean titles)
         val pinnedTitles = setOf("Họp ban giám đốc", "Soạn hợp đồng mua bán", "Hoàn thành hồ sơ nhân sự")
 
         fun isTaskPinned(task: TaskItem): Boolean {
@@ -1862,33 +1642,26 @@ class FloatingBubbleServiceEmpiricalChallengeTest {
         unpinnedPlanned.forEach { taskItems.add(OrderedTaskRow(it, isPlanned = true, isPinned = false)) }
         allTasksDone.forEach { taskItems.add(OrderedTaskRow(it, isPlanned = false, isPinned = isTaskPinned(it))) }
 
-        // Assert exact ordering hierarchy:
-        // 1. Pinned TODO: taskC
         assertEquals("Họp ban giám đốc", taskItems[0].task.title)
         assertTrue(taskItems[0].isPinned)
         assertFalse(taskItems[0].isPlanned)
 
-        // 2. Pinned Planned: taskE
         assertEquals("Soạn hợp đồng mua bán", taskItems[1].task.title)
         assertTrue(taskItems[1].isPinned)
         assertTrue(taskItems[1].isPlanned)
 
-        // 3. Unpinned TODO: taskA, taskB
         assertEquals("Nộp báo cáo tài chính", taskItems[2].task.title)
         assertFalse(taskItems[2].isPinned)
         assertEquals("Gửi email đối tác", taskItems[3].task.title)
         assertFalse(taskItems[3].isPinned)
 
-        // 4. Unpinned Planned: taskD
         assertEquals("Lên kế hoạch tuần sau", taskItems[4].task.title)
         assertFalse(taskItems[4].isPinned)
         assertTrue(taskItems[4].isPlanned)
 
-        // 5. Done tasks: taskF always at the bottom even when pinned
         assertEquals("Hoàn thành hồ sơ nhân sự", taskItems[5].task.title)
         assertEquals(taskItems.lastIndex, 5)
 
-        // Test robustness across AI re-summarizations with different bullets/numbering:
         val reSummarizedTask = TaskItem("• 1. Họp ban giám đốc", deadline = "14:00")
         val clean = SystemAlarmHelper.cleanTaskTitle(reSummarizedTask.title)
         val matchesPinned = pinnedTitles.any { SystemAlarmHelper.isTitleMatching(clean, it) || clean.equals(it, ignoreCase = true) }

@@ -46,12 +46,6 @@ import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
 
-/**
- * Result data class for session summarization containing:
- * - summaryContent: clean 2-part summary text
- * - usedKey: API key used by the LLM
- * - shownCards: list of note cards to display on UI (from SHOW_NOTE / CREATE / referenced notes)
- */
 data class SessionSummaryResult(
     val summaryContent: String,
     val usedKey: ApiKeyConfig,
@@ -61,10 +55,6 @@ data class SessionSummaryResult(
         Triple(summaryContent, usedKey, shownCards)
 }
 
-/**
- * UI-independent live state for in-app session summarization launched from [HistoryScreen].
- * Survives tab switches, navigation, and app backgrounding until completed, failed, or user-stopped.
- */
 data class InAppSessionRunState(
     val isRunning: Boolean = false,
     val sessionId: String = "",
@@ -110,11 +100,6 @@ object LiveAiChatHelper {
             lower.contains("cài đặt")
     }
 
-    /**
-     * Executes an instant on-demand AI call from the Chat Bubble for the active session.
-     * Combines user's direct question/instruction with latest message context and persona.
-     * Supports optional [onTokenDelta] streaming callback for real-time word-by-word token delivery.
-     */
     suspend fun sendUserPrompt(
         context: Context,
         userQuery: String,
@@ -125,11 +110,6 @@ object LiveAiChatHelper {
         summarizeSession(context, session, userQuery, onTokenDelta)
     }
 
-    /**
-     * Launches an in-app session summarization on an application-level scope so it continues
-     * running in the background across tab switches and app backgrounding until completed, failed,
-     * timed out, or explicitly stopped by the user.
-     */
     fun startInAppSessionRun(
         context: Context,
         session: SummarySessionConfig,
@@ -325,9 +305,6 @@ object LiveAiChatHelper {
         }
     }
 
-    /**
-     * Explicitly stops any active in-app session run and resets live UI state.
-     */
     fun cancelInAppSessionRun() {
         synchronized(inAppRunLock) {
             isInAppUserCancelled.set(true)
@@ -340,9 +317,6 @@ object LiveAiChatHelper {
         }
     }
 
-    /**
-     * Dismisses a sticky in-app run error card when no run is currently active.
-     */
     fun dismissInAppError() {
         synchronized(inAppRunLock) {
             if (activeInAppJob?.isActive != true && !_inAppRunState.value.isRunning) {
@@ -362,18 +336,6 @@ object LiveAiChatHelper {
         }
     }
 
-    /**
-     * Executes AI summarization for a specific session via the Unified 2-Round Pipeline:
-     * Stage 1: ContextPacker packs lightweight note catalog & 24h notification overview with ticket IDs.
-     * Round 1: Round1Router uses lightweight model to select neededNoteIds, senderFilter, deleteSpamTicketIds.
-     * Spam Deletion: Automatically deletes spam tickets from Room DB.
-     * Intermediate Stage: LocalRetriever loads full note contents (Sealed Pointer for private notes).
-     * Round 2: GeminiPromptBuilder builds clean 2-part prompt with internal reasoning guidelines.
-     * Execution: SequentialAiQueue executes call sequentially (FIFO with session key prioritization).
-     * Post-processing & persistence: CommandStripper extracts note commands, executes them via noteRepo,
-     * collects shownCards, persists clean record to summary_history, and marks notifications processed.
-     * Supports optional [onTokenDelta] for real-time token streaming.
-     */
     suspend fun summarizeSession(
         context: Context,
         session: SummarySessionConfig,
@@ -412,12 +374,10 @@ object LiveAiChatHelper {
             ProxyRoundContext(isFixedSession = !nominalShiftTag.isNullOrBlank())
         } else null
 
-        // 1. Purge old notifications (>24h) and fetch up to 300 messages so high-volume chats never starve quiet VIP sessions
         val cutoff24h = System.currentTimeMillis() - (24 * 60 * 60 * 1000L)
         notifDao.deleteOldNotifications(cutoff24h)
         val allNotifications = notifDao.getNotificationsWithin24Hours(limit = 300)
 
-        // 2. Filter notifications according to the session rules
         val sessionNotifications = SessionMessageFilter.filter(allNotifications, session)
 
         val latestSummaryRecord = db.summaryDao().getBestSummaryForSession(session.id)
@@ -437,7 +397,6 @@ object LiveAiChatHelper {
         }
         val activeAlarms = if (prefs.isContextualMemoryRollupEnabled() || prefs.isLongTermTasksContextEnabled()) db.smartAlarmDao().getActiveAlarms() else emptyList()
 
-        // Prepare separate session instruction and user message (no fake filler in Round 2 prompt)
         val cleanUserMessage = userQueryOrInstruction?.trim().orEmpty()
         val cleanSessionInstruction = session.customInstruction.trim()
         val instructionParts = mutableListOf<String>()
@@ -453,16 +412,10 @@ object LiveAiChatHelper {
             "Tóm tắt các tin nhắn quan trọng gần đây trong phiên '${session.name}'"
         }
 
-        // =========================================================================
-        // Stage 1: ContextPacker
-        // =========================================================================
         onStatusUpdate?.invoke("🔍 Đang phân tích bối cảnh phiên '${session.name}'...")
         val packer = ContextPacker(noteRepo, notifDao)
         val packagedContext = packer.pack(routerInstruction, preloadedNotifications = sessionNotifications)
 
-        // =========================================================================
-        // Round 1: Round1Router
-        // =========================================================================
         val router = Round1Router(universalClient)
         val routerDecision = try {
             router.routeWithProxy(
@@ -478,9 +431,6 @@ object LiveAiChatHelper {
             return@withContext Result.failure(e)
         }
 
-        // =========================================================================
-        // Delete Spam Tickets detected in Round 1
-        // =========================================================================
         val deleteSpamTickets = routerDecision.deleteSpamTicketIds
         val realIdsToDelete = if (deleteSpamTickets.isNotEmpty()) {
             deleteSpamTickets.mapNotNull { packagedContext.ticketMap[it] }.distinct()
@@ -498,9 +448,6 @@ object LiveAiChatHelper {
             }
         }
 
-        // =========================================================================
-        // Intermediate Stage: LocalRetriever (Sealed Pointer for private notes)
-        // =========================================================================
         val retriever = LocalRetriever(noteRepo, notifDao, db.smartAlarmDao())
         val retrievedNotes = try {
             noteRepo.retrieveNotesForAi(routerDecision.neededNoteIds)
@@ -522,9 +469,6 @@ object LiveAiChatHelper {
             sessionNotifications
         }
 
-        // =========================================================================
-        // Round 2 Prompt: GeminiPromptBuilder (clean 2-part format, internal reasoning)
-        // =========================================================================
         val fixedContext = if (session.customFixedContext.isNotBlank()) session.customFixedContext else prefs.getCustomFixedContext()
         val persona = if (session.promptPersonaId.isNotBlank()) {
             PromptPersona.fromId(session.promptPersonaId)
@@ -584,9 +528,6 @@ object LiveAiChatHelper {
             contextualMemorySnippet = contextualMemorySnippet
         )
 
-        // =========================================================================
-        // Execution: SequentialAiQueue (FIFO with session key priorities)
-        // =========================================================================
         onStatusUpdate?.invoke("⚡ Đang tổng hợp phiên '${session.name}' (${filteredSessionNotifications.size} tin)...")
         val result = SequentialAiQueue.execute(
             context = context,
@@ -604,13 +545,9 @@ object LiveAiChatHelper {
         if (result.isSuccess) {
             val (rawAiOutput, usedKey) = result.getOrThrow()
 
-            // =====================================================================
-            // Post-processing & persistence
-            // =====================================================================
             val commands = CommandStripper.extractCommands(rawAiOutput)
             val shownCards = mutableListOf<SharedNoteEntity>()
 
-            // Execute each command via noteRepo.executeAiCommand(...)
             for (cmd in commands) {
                 try {
                     val cmdRes = noteRepo.executeAiCommand(cmd)
@@ -629,7 +566,6 @@ object LiveAiChatHelper {
                 }
             }
 
-            // Also collect shownCards for any [SHOW_NOTE:...] or referenced notes
             for (cmd in commands) {
                 if (cmd is NoteCommand.Show) {
                     try {
@@ -643,7 +579,6 @@ object LiveAiChatHelper {
                 }
             }
 
-            // If user asked about notes and router identified public notes, add them if not present
             for (noteId in routerDecision.neededNoteIds) {
                 if (shownCards.none { it.id == noteId }) {
                     try {
@@ -660,7 +595,6 @@ object LiveAiChatHelper {
             val cleanSummary = CommandStripper.cleanFinal(rawAiOutput)
             val modelInfo = "${usedKey.provider.displayName} • ${usedKey.modelName}"
 
-            // Save clean record into Room DB summary_history
             val now = ZonedDateTime.now()
             val cleanShift = nominalShiftTag
                 ?.replaceFirst(Regex("^\\s*Ca\\s*:\\s*", RegexOption.IGNORE_CASE), "")
@@ -682,7 +616,6 @@ object LiveAiChatHelper {
             )
             db.summaryDao().insert(summaryRecord)
 
-            // Mark notifications as processed
             if (filteredSessionNotifications.isNotEmpty()) {
                 notifDao.markAsProcessed(filteredSessionNotifications.map { it.id })
             }
@@ -693,18 +626,11 @@ object LiveAiChatHelper {
         }
     }
 
-    /**
-     * Tags cancelled tasks in previous summary with [ĐÃ HỦY] so the AI sees the explicit cancelled label.
-     */
     fun tagCancelledTasksInSummary(
         summaryContent: String,
         cancelledTasks: List<com.csorca.orcaaitu.data.local.SmartAlarmEntity>
     ): String = tagResolvedTasksInSummary(summaryContent, cancelledTasks, emptyList())
 
-    /**
-     * Tags cancelled tasks with [ĐÃ HỦY] and completed tasks with [ĐÃ HOÀN THÀNH] inside Part 2 task sections
-     * so AI prompts and daily memory rollups never resurrect resolved items.
-     */
     fun tagResolvedTasksInSummary(
         summaryContent: String,
         cancelledTasks: List<com.csorca.orcaaitu.data.local.SmartAlarmEntity>,

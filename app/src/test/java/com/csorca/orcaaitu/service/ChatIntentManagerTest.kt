@@ -61,11 +61,9 @@ class ChatIntentManagerTest {
         assertTrue("Other app refId phải bắt đầu bằng 'o' ($refOther)", refOther.startsWith("o"))
         assertTrue("Other app refId phải khớp regex 5 ký tự base36 ($refOther)", refRegex.matches(refOther))
 
-        // Deterministic property
         val refZaloRepeat = ChatIntentManager.generateChatRefId("com.zing.zalo", "sếp hùng")
         assertEquals("Cùng input phải sinh ra cùng refId tuyệt đối", refZalo, refZaloRepeat)
 
-        // Different room produces different refId
         val refZaloOtherRoom = ChatIntentManager.generateChatRefId("com.zing.zalo", "sếp tuấn")
         assertFalse("Khác roomKey phải sinh ra refId khác nhau", refZalo == refZaloOtherRoom)
     }
@@ -98,10 +96,8 @@ class ChatIntentManagerTest {
         cache.put(t3)
         assertEquals(3, cache.size())
 
-        // Access t1 to make it recently used (t2 becomes eldest)
         assertNotNull(cache.get("z0001", now + 30))
 
-        // Put 4th item, exceeding capacity 3 -> eldest (t2) evicted
         val t4 = CachedChatTarget("z0004", "com.zing.zalo", "room4", null, now + 40)
         cache.put(t4)
 
@@ -121,10 +117,8 @@ class ChatIntentManagerTest {
         val target = CachedChatTarget("z0001", "com.zing.zalo", "room1", null, startMs)
         cache.put(target)
 
-        // Query before TTL
         assertNotNull(cache.get("z0001", startMs + 500L))
 
-        // Query after TTL expires
         assertNull("Phải trả về null khi quá thời gian TTL", cache.get("z0001", startMs + 1500L))
         assertEquals(0, cache.size())
     }
@@ -153,12 +147,10 @@ class ChatIntentManagerTest {
         val target = CachedChatTarget("t1234", "org.telegram.messenger", "dev team", null, now)
         cache.put(target)
 
-        // Lookup by primary refId
         val byRef = cache.get("t1234", now)
         assertNotNull(byRef)
         assertEquals("dev team", byRef?.normalizedRoomKey)
 
-        // Lookup by secondary (packageName, normalizedRoomKey)
         val bySecondary = cache.getBySecondary("org.telegram.messenger", "dev team", now)
         assertNotNull(bySecondary)
         assertEquals("t1234", bySecondary?.refId)
@@ -201,29 +193,24 @@ class ChatIntentManagerTest {
 
     @Test
     fun testResolveTargetPackageAndDisplayName() {
-        // Source contains Zalo
         val pkgZalo = ChatIntentManager.resolveTargetPackage("Zalo - Sếp Tuấn", "Gửi báo cáo")
         assertEquals("com.zing.zalo", pkgZalo)
         assertEquals("Zalo", ChatIntentManager.getAppDisplayName(pkgZalo))
 
-        // Source contains Telegram
         val pkgTele = ChatIntentManager.resolveTargetPackage("Telegram", "Họp online")
         assertEquals("org.telegram.messenger", pkgTele)
         assertEquals("Telegram", ChatIntentManager.getAppDisplayName(pkgTele))
 
-        // Source contains Messenger
         val pkgMess = ChatIntentManager.resolveTargetPackage("Messenger: Hoàng", "Đi cà phê")
         assertEquals("com.facebook.orca", pkgMess)
         assertEquals("Messenger", ChatIntentManager.getAppDisplayName(pkgMess))
 
-        // Title mentions Zalo
         val pkgFromTitle = ChatIntentManager.resolveTargetPackage("", "Nhắn tin Zalo cho khách hàng")
         assertEquals("com.zing.zalo", pkgFromTitle)
     }
 
     @Test
     fun testTwoTierPackageResolutionWithPhoneInTitle() {
-        // Verify that having phone numbers or usernames in title does not break package resolution
         val pkgZalo = ChatIntentManager.resolveTargetPackage("Zalo", "Gọi khách hàng 0987654321 trao đổi")
         assertEquals("com.zing.zalo", pkgZalo)
         assertEquals("Zalo", ChatIntentManager.getAppDisplayName(pkgZalo))
@@ -245,16 +232,13 @@ class ChatIntentManagerTest {
         )
         ChatIntentManager.targetCache.put(target)
 
-        // Tier 1: Target is available in cache
         val foundTier1 = ChatIntentManager.targetCache.get("z1234", now)
         assertNotNull("Tier 1 target must be found in cache", foundTier1)
         assertEquals("com.zing.zalo", foundTier1?.packageName)
 
-        // When PendingIntent is dead or invalid, it is evicted
         ChatIntentManager.targetCache.remove("z1234")
         assertNull("Evicted target must return null", ChatIntentManager.targetCache.get("z1234", now))
 
-        // Tier 2: Resolves target package directly
         val fallbackPackage = ChatIntentManager.resolveTargetPackage("Zalo", "Dự án Orca", "z1234")
         assertEquals("com.zing.zalo", fallbackPackage)
         assertEquals("Zalo", ChatIntentManager.getAppDisplayName(fallbackPackage))
@@ -284,7 +268,6 @@ class ChatIntentManagerTest {
 
         val fakePendingIntent = allocateFakePendingIntent()
 
-        // Non-null PendingIntent from Samsung Capture & arbitrary non-chat packages must still be rejected
         ChatIntentManager.cacheChatTarget(
             packageName = "com.samsung.android.app.smartcapture",
             rawTitle = "Đã lưu ảnh chụp màn hình",
@@ -301,7 +284,6 @@ class ChatIntentManagerTest {
         assertNull(ChatIntentManager.getCachedIntent("com.samsung.android.app.smartcapture", "Samsung Capture"))
         assertNull(ChatIntentManager.findBestMatchingIntent("Samsung Capture", "Ảnh chụp màn hình"))
 
-        // Positive control: a real monitored chat app with non-null PendingIntent IS accepted
         ChatIntentManager.cacheChatTarget(
             packageName = "com.zing.zalo",
             rawTitle = "Ha Hue",
@@ -311,7 +293,6 @@ class ChatIntentManagerTest {
         assertNotNull(ChatIntentManager.getCachedIntent("com.zing.zalo", "Ha Hue"))
         assertEquals("com.zing.zalo", ChatIntentManager.findBestMatchingIntent("Ha Hue", "")?.packageName)
 
-        // resolveTargetPackage must never return a non-chat package even with ambiguous input or 'o' chatRefId
         val pkgFromAmbiguous = ChatIntentManager.resolveTargetPackage("Ha Hue", "Mang bài kiểm tra đi nộp", null)
         assertTrue(pkgFromAmbiguous in ChatIntentManager.ALLOWED_CHAT_PACKAGES)
         assertEquals("com.zing.zalo", pkgFromAmbiguous)
@@ -320,8 +301,6 @@ class ChatIntentManagerTest {
         assertTrue(pkgFromOtherRef in ChatIntentManager.ALLOWED_CHAT_PACKAGES)
         assertEquals("com.zing.zalo", pkgFromOtherRef)
 
-        // NotificationMonitorService filter must reject non-chat apps, utility flags/categories, and anonymous titles,
-        // while still allowing real chat messages (even if message body mentions screenshots/downloads — no keyword false-drops)
         assertFalse(
             NotificationMonitorService.isCacheableChatNotification(
                 packageName = "com.samsung.android.app.smartcapture",
@@ -405,7 +384,6 @@ class ChatIntentManagerTest {
                 content = "Đã lưu ảnh vào máy rồi bạn nhé, gửi tiếp đi"
             )
         )
-        // Generic app-name & utility media/download notifications from chat apps themselves must be blocked
         assertFalse(
             NotificationMonitorService.isCacheableChatNotification(
                 packageName = "com.zing.zalo",
@@ -496,12 +474,8 @@ class ChatIntentManagerTest {
         ChatIntentManager.cacheChatTarget("com.zing.zalo", "Việt Anh", fakePendingIntent)
         ChatIntentManager.cacheChatTarget("com.zing.zalo", "An", fakePendingIntent)
 
-        // Missing target "Ha Hue" must NOT fall back to "Việt Anh"'s PendingIntent
         assertNull(ChatIntentManager.targetCache.findBestMatch("com.zing.zalo", "ha hue"))
-        // Blank key must never match
         assertNull(ChatIntentManager.targetCache.findBestMatch("com.zing.zalo", ""))
-        // Short 1-token room "An" must NOT hijack multi-token names like "Việt An" or "Ngọc Lan",
-        // AND conversely 1-token query "an" / "anh" must NOT fuzzy-match multi-token rooms like "Việt An" or "Anh Em Công Ty"
         assertNull(ChatIntentManager.targetCache.findBestMatch("com.zing.zalo", "việt an"))
         assertNull(ChatIntentManager.targetCache.findBestMatch("com.zing.zalo", "ngọc lan"))
 
@@ -512,7 +486,6 @@ class ChatIntentManagerTest {
         assertNull(ChatIntentManager.targetCache.findBestMatch("com.zing.zalo", "anh"))
         assertEquals("việt an", ChatIntentManager.targetCache.findBestMatch("com.zing.zalo", "việt an")?.normalizedRoomKey)
 
-        // Ambiguous query and real multi-token substring room match
         ChatIntentManager.cacheChatTarget("com.zing.zalo", "Minh Anh", fakePendingIntent)
         ChatIntentManager.cacheChatTarget("com.zing.zalo", "Công Minh", fakePendingIntent)
         assertNull(ChatIntentManager.targetCache.findBestMatch("com.zing.zalo", "minh"))
@@ -551,7 +524,6 @@ class ChatIntentManagerTest {
         assertEquals("nhóm dự án", ChatIntentManager.normalizeRoomKey("Nam (Nhóm Dự Án) (2 tin nhắn mới)"))
         assertEquals("nhóm dev", ChatIntentManager.normalizeRoomKey("Nhóm Dev (5 tin mới)"))
 
-        // Explicit 1-on-1 DM must never promote subText ("Đoạn chat" / "Personal") as group name
         assertEquals(
             "Ha Hue",
             NotificationMonitorService.resolveSenderTitle("Ha Hue", "", "Đoạn chat", isExplicitOneOnOne = true)
@@ -560,7 +532,6 @@ class ChatIntentManagerTest {
             "Việt Anh",
             NotificationMonitorService.resolveSenderTitle("Việt Anh", "", "Personal", isExplicitOneOnOne = true)
         )
-        // Generic UI labels in subText must also be suppressed when isGroup flag is absent
         assertEquals(
             "Việt Anh",
             NotificationMonitorService.resolveSenderTitle("Việt Anh", "", "Đoạn chat", isExplicitOneOnOne = false)
@@ -573,7 +544,6 @@ class ChatIntentManagerTest {
             "Ha Hue",
             NotificationMonitorService.resolveSenderTitle("Ha Hue", "", "Zalo OA", isExplicitOneOnOne = false)
         )
-        // Real group names in subText or conversationTitle remain preserved
         assertEquals(
             "Nguyễn Văn A (Hội Đồng Quản Trị)",
             NotificationMonitorService.resolveSenderTitle("Nguyễn Văn A", "", "Hội Đồng Quản Trị", isExplicitOneOnOne = false)
@@ -586,17 +556,14 @@ class ChatIntentManagerTest {
         ChatIntentManager.cacheChatTarget("com.zing.zalo", "Ha Hue", fakePendingIntent)
         ChatIntentManager.cacheChatTarget("com.zing.zalo", "An", fakePendingIntent)
 
-        // Empty sourceText must NEVER match cached Zalo entries via contains("") and override title keyword "Telegram"
         assertEquals(
             "org.telegram.messenger",
             ChatIntentManager.resolveTargetPackage(sourceText = "", taskTitle = "Nhắn tin Telegram cho khách", chatRefId = null)
         )
 
-        // Non-matching caller must NEVER receive Ha Hue's PendingIntent from intentCache
         assertNull(ChatIntentManager.findBestMatchingIntent("Samsung Capture", "Ảnh chụp màn hình"))
         assertNull(ChatIntentManager.findBestMatchingIntent("Việt An", "Họp với Việt An"))
         assertEquals("Ha Hue", ChatIntentManager.findBestMatchingIntent("Ha Hue", "")?.senderTitle)
-        // Word-boundary check prevents "messages" -> Messenger and "telesale" -> Telegram false routing
         ChatIntentManager.clearAll()
         assertEquals(
             "com.zing.zalo",

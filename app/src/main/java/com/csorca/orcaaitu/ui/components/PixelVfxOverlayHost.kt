@@ -142,7 +142,6 @@ internal class ActivePixelVfxBurst(
 
 object PixelVfxParticleEngine {
 
-    /** Mixes card seed with timestamp entropy so every dismissal looks genuinely distinct. */
     fun uniqueRuntimeSeed(baseSeed: Int, nanoTime: Long): Int {
         val mixed = (nanoTime xor (nanoTime ushr 32)).toInt()
         return baseSeed xor (mixed * 1103515245 + 12345)
@@ -151,8 +150,8 @@ object PixelVfxParticleEngine {
     internal fun generateBurstPlan(kind: TaskDissolveKind, seed: Int): PixelVfxBurstPlan {
         val rng = Random(seed.toLong() xor (kind.ordinal.toLong() shl 32))
         return if (kind == TaskDissolveKind.PIXEL_SMOKE) {
-            val mainCount = 9 + rng.nextInt(4) // 9..12 billowing cumulus puffs
-            val wispCount = 12 + rng.nextInt(6) // 12..17 trailing wispy puffs
+            val mainCount = 9 + rng.nextInt(4)
+            val wispCount = 12 + rng.nextInt(6)
             val windSign = if (rng.nextBoolean()) 1f else -1f
             val puffs = ArrayList<SmokePuffSpec>(mainCount + wispCount)
             for (i in 0 until mainCount) {
@@ -194,7 +193,7 @@ object PixelVfxParticleEngine {
             }
             PixelVfxBurstPlan(kind = kind, seed = seed, smokePuffs = puffs)
         } else {
-            val pocketCount = 4 + rng.nextInt(3) // 4..6 staggered noise-eroded fire pockets
+            val pocketCount = 4 + rng.nextInt(3)
             val pockets = List(pocketCount) { i ->
                 val bandCenter = (i + 0.5f) / pocketCount
                 BurnPocketSpec(
@@ -205,7 +204,7 @@ object PixelVfxParticleEngine {
                     yStretch = 0.92f + rng.nextFloat() * 0.38f
                 )
             }
-            val flakeCount = 56 + rng.nextInt(14) // 56..69 varied charred ash flakes & embers
+            val flakeCount = 56 + rng.nextInt(14)
             val flakes = List(flakeCount) {
                 val isEmber = rng.nextFloat() < 0.24f
                 val shapeIdx = rng.nextInt(4)
@@ -230,7 +229,7 @@ object PixelVfxParticleEngine {
                     isEmber = isEmber
                 )
             }
-            val sparkCount = 16 + rng.nextInt(7) // 16..22 rising sparks & smoke wisps
+            val sparkCount = 16 + rng.nextInt(7)
             val sparks = List(sparkCount) { i ->
                 BurnSparkSpec(
                     nx = 0.05f + rng.nextFloat() * 0.90f,
@@ -263,7 +262,6 @@ class PixelVfxController {
         val runtimeSeed = PixelVfxParticleEngine.uniqueRuntimeSeed(seedBase, System.nanoTime())
         val plan = PixelVfxParticleEngine.generateBurstPlan(kind = kind, seed = runtimeSeed)
         activeBursts.add(ActivePixelVfxBurst(cardRectPx = boundsInRoot, plan = plan))
-        // Cap simultaneous bursts safely to prevent runaway work under spam swipes
         while (activeBursts.size > 10) {
             activeBursts.removeAt(0)
         }
@@ -349,10 +347,6 @@ private val COL_ASH_DARK = Color(0xFF27272A)
 private val COL_ASH_EMBER = Color(0xFFFB923C)
 private val COL_WISP_GREY = Color(0xFF64748B)
 
-/**
- * Full-screen, touch-transparent unclipped VFX canvas overlay mounted at the root of MainActivity.
- * Smoke billows off the top screen edge; burn embers & ash flakes cascade off the bottom screen edge.
- */
 @Composable
 fun PixelVfxOverlayHost(
     controller: PixelVfxController,
@@ -432,7 +426,6 @@ fun PixelVfxOverlayHost(
                     val x = (cx - drawW * 0.5f).roundToInt()
                     val y = (cy - drawH * 0.5f).roundToInt()
 
-                    // Stay opaque all the way up until the cloud leaves top screen edge (y < 0)!
                     val fadeIn = min(1f, lt / 0.08f)
                     val edgeAlpha = if (y + drawH < 0) 0f else if (puff.isWisp) 0.78f else 0.96f
                     val alpha = (fadeIn * edgeAlpha).coerceIn(0f, 1f)
@@ -447,7 +440,6 @@ fun PixelVfxOverlayHost(
                     )
                 }
             } else {
-                // Phase 1 (~0..0.44s): Jagged noise-eroded flame pockets consuming card footprint
                 if (t < 0.44f) {
                     val normT = (t / 0.42f).coerceIn(0f, 1.1f)
                     val maxSpanPx = max(rect.width * 0.44f, rect.height * 0.85f)
@@ -492,7 +484,6 @@ fun PixelVfxOverlayHost(
                     }
                 }
 
-                // Phase 2: 56+ varied papery ash flakes & embers fluttering ALL THE WAY DOWN OFF SCREEN
                 for (i in plan.burnAshFlakes.indices) {
                     val f = plan.burnAshFlakes[i]
                     val lt = t - f.delaySec
@@ -514,7 +505,6 @@ fun PixelVfxOverlayHost(
                     )
                 }
 
-                // Rising hot sparks & thin wisps
                 for (i in plan.burnSparks.indices) {
                     val sp = plan.burnSparks[i]
                     val lt = t - sp.delaySec

@@ -16,10 +16,6 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/**
- * Unit tests verifying the Unified 2-Round Pipeline contract in [LiveAiChatHelper],
- * [SessionSummaryResult], and [GeminiPromptBuilder] integration with note snippets.
- */
 class LiveAiChatHelperUnifiedPipelineTest {
 
     private val testApiKey = ApiKeyConfig(
@@ -46,19 +42,16 @@ class LiveAiChatHelperUnifiedPipelineTest {
             shownCards = listOf(sampleNote)
         )
 
-        // 2-component destructuring (as used in SummaryWorker)
         val (summary, key) = result
         assertEquals("summaryContent khớp", result.summaryContent, summary)
         assertEquals("usedKey khớp", testApiKey, key)
 
-        // 3-component destructuring (as used in FloatingBubbleService)
         val (summary3, key3, cards) = result
         assertEquals("summary3 khớp", result.summaryContent, summary3)
         assertEquals("key3 khớp", testApiKey, key3)
         assertEquals("cards size là 1", 1, cards.size)
         assertEquals("note id là 42", 42L, cards[0].id)
 
-        // Triple conversion
         val triple = result.toTriple()
         assertEquals(3, Triple::class.java.declaredFields.size.coerceAtLeast(3))
         assertEquals(result.summaryContent, triple.first)
@@ -117,16 +110,13 @@ class LiveAiChatHelperUnifiedPipelineTest {
             notesSnippet = notesSnippet
         )
 
-        // Must NOT contain <scratchpad>
         assertFalse("Prompt không được chứa thẻ <scratchpad>", prompt.contains("<scratchpad>"))
         assertFalse("Prompt không được chứa thẻ </scratchpad>", prompt.contains("</scratchpad>"))
 
-        // Must contain notes snippet
         assertTrue("Prompt phải chứa phần kho ghi chú", prompt.contains("=== KHO GHI CHÚ LIÊN QUAN (TRÍ NHỚ DÀI HẠN) ==="))
         assertTrue("Prompt phải chứa nội dung ghi chú", prompt.contains("Mật khẩu wifi văn phòng"))
         assertTrue("Prompt phải chứa lệnh [SHOW_NOTE:id]", prompt.contains("[SHOW_NOTE:id]"))
 
-        // Must contain internal reasoning guidelines
         assertTrue("Prompt phải chứa chỉ thị tư duy nội bộ", prompt.contains("CHỈ THỊ TƯ DUY NỘI BỘ (SYSTEM REASONING GUIDELINES)"))
     }
 
@@ -159,7 +149,6 @@ class LiveAiChatHelperUnifiedPipelineTest {
             capturedTokens.add(token)
         }
 
-        // Simulate streaming token arrival
         streamingCallback("Xin ")
         streamingCallback("chào ")
         streamingCallback("ngài!")

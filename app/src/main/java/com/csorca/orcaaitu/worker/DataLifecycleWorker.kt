@@ -36,7 +36,6 @@ class DataLifecycleWorker(
         val dateFormat = SimpleDateFormat("dd/MM/yyyy", Locale.getDefault()).apply { timeZone = tz }
         val todayStr = dateFormat.format(now.time)
 
-        // 1. Calculate Start and End timestamps of Today in user's configured timezone
         val startOfDay = Calendar.getInstance(tz).apply {
             set(Calendar.HOUR_OF_DAY, 0)
             set(Calendar.MINUTE, 0)
@@ -46,7 +45,6 @@ class DataLifecycleWorker(
 
         val endOfDay = System.currentTimeMillis()
 
-        // 2. Rollup: Evolve & refine 1 unified Living Contextual Memory from previous memory, today's shifts & long-term tasks
         var shouldRetryRollup = false
         if (preferences.isContextualMemoryRollupEnabled()) {
             val isManagedCodeMode = preferences.isManagedCodeMode()
@@ -155,7 +153,6 @@ class DataLifecycleWorker(
             }
         }
 
-        // 3. Clear Raw Notifications older than 24 hours that are already processed (TTL = 24h)
         try {
             val oneDayAgo = System.currentTimeMillis() - (24 * 60 * 60 * 1000L)
             database.notificationDao().deleteOldProcessed(oneDayAgo)
@@ -164,7 +161,6 @@ class DataLifecycleWorker(
             Log.e(TAG, "Lỗi khi xóa tin nhắn cũ: ${e.message}", e)
         }
 
-        // 4. Clear Shift Summaries older than 30 days (TTL = 30 days)
         try {
             val thirtyDaysAgo = System.currentTimeMillis() - (30L * 24 * 60 * 60 * 1000L)
             database.summaryDao().deleteOldSummaries(thirtyDaysAgo)

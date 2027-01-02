@@ -12,25 +12,14 @@ import org.junit.Test
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 
-/**
- * Empirical test harness verifying the remediated STT lifecycle, concurrency,
- * state machine, and error handling as implemented in FloatingBubbleService.
- */
 class VoiceToTextLifecycleEmpiricalTest {
 
-    /**
-     * Models the remediated state and lifecycle bridge from FloatingBubbleService:
-     * - `prewarmedCardShell` caching across expansions
-     * - `cancelActiveVoiceSession` retained across collapses
-     * - `cleanupVoiceRecording()` direct cancellation of hold runnable as defense-in-depth
-     */
     class FloatingBubbleServiceVoiceLifecycleHarness {
         var cancelActiveVoiceSession: (() -> Unit)? = null
         var isRecordingVoice: Boolean = false
         var activeSpeechRecognizerDestroyed = AtomicBoolean(false)
         var activeSpeechRecognizerCancelled = AtomicBoolean(false)
 
-        // Mock UI state in prewarmedCardShell
         var sendBtnText: String = "Gửi"
         var sendBtnScale: Float = 1.0f
         var isHoldTriggered: Boolean = false
@@ -59,18 +48,12 @@ class VoiceToTextLifecycleEmpiricalTest {
             }
         }
 
-        /**
-         * Remediated cleanupVoiceRecording():
-         * Cancels pendingHoldRunnable directly, invokes cancelActiveVoiceSession,
-         * and does NOT nullify cancelActiveVoiceSession so prewarmed shell remains protected.
-         */
         fun cleanupVoiceRecording() {
-            pendingHoldRunnable = null // Defense-in-depth
+            pendingHoldRunnable = null
             activeSpeechRecognizerCancelled.set(true)
             activeSpeechRecognizerDestroyed.set(true)
             isRecordingVoice = false
             cancelActiveVoiceSession?.invoke()
-            // NOTE: cancelActiveVoiceSession is NOT nullified here to allow shell reuse!
         }
 
         fun simulateSendBtnTouchDown() {
@@ -89,27 +72,18 @@ class VoiceToTextLifecycleEmpiricalTest {
         }
     }
 
-    // =========================================================================
-    // 1. VERIFYING CANCEL_ACTIVE_VOICE_SESSION RETENTION ACROSS CARD COLLAPSES
-    // =========================================================================
-
     @Test
     fun verify_cancelActiveVoiceSession_retainedAcrossShellReuse_cleansUpMicStateOnSubsequentCollapse() {
         val harness = FloatingBubbleServiceVoiceLifecycleHarness()
 
-        // 1. Service initializes and pre-warms shell
         harness.buildCardShell()
         assertNotNull("cancelActiveVoiceSession must be initialized when shell is built", harness.cancelActiveVoiceSession)
 
-        // 2. User expands card, doesn't record voice, and collapses card for the first time
         harness.cleanupVoiceRecording()
         assertEquals("Cleanup invoked on first collapse", 1, harness.cleanupVoiceSessionInvocations.get())
 
-        // Remediated: cancelActiveVoiceSession remains valid!
         assertNotNull("cancelActiveVoiceSession must NOT be cleared to null on collapse", harness.cancelActiveVoiceSession)
 
-        // 3. User expands card the SECOND time (shell is reused from prewarmedCardShell)
-        // User presses and holds Send button -> Voice recording starts
         harness.simulateSendBtnTouchDown()
         harness.triggerHoldRunnable()
 
@@ -118,13 +92,10 @@ class VoiceToTextLifecycleEmpiricalTest {
         assertEquals("Send button scaled up", 1.08f, harness.sendBtnScale, 0.001f)
         assertTrue("Visualizer is running", harness.isVisualizerRunning)
 
-        // 4. While recording voice, user collapses card
         harness.cleanupVoiceRecording()
 
-        // Remediated: cleanupVoiceSession was called on second collapse!
         assertEquals("cleanupVoiceSession was successfully called on second collapse", 2, harness.cleanupVoiceSessionInvocations.get())
 
-        // Send button in reused shell is cleanly reset!
         assertEquals("Send button reset to standard Send", "Gửi", harness.sendBtnText)
         assertEquals("Send button scale reset to 1.0", 1.0f, harness.sendBtnScale, 0.001f)
         assertFalse("Visualizer state stopped", harness.isVisualizerRunning)
@@ -135,35 +106,24 @@ class VoiceToTextLifecycleEmpiricalTest {
     fun verify_pendingHoldRunnable_cancelledDirectlyInCleanupVoiceRecording_preventsPhantomRecording() {
         val harness = FloatingBubbleServiceVoiceLifecycleHarness()
 
-        // Service initializes and pre-warms shell
         harness.buildCardShell()
 
-        // User collapses card once
         harness.cleanupVoiceRecording()
         assertNotNull(harness.cancelActiveVoiceSession)
 
-        // User expands card again, touches Send button (ACTION_DOWN)
         harness.simulateSendBtnTouchDown()
         assertNotNull("Hold runnable is pending in Handler queue", harness.pendingHoldRunnable)
 
-        // User immediately collapses card at 400ms (before 1500ms threshold)
         harness.cleanupVoiceRecording()
 
-        // Defense-in-depth: pendingHoldRunnable was directly cancelled in cleanupVoiceRecording
         assertNull("pendingHoldRunnable must be cancelled directly on collapse", harness.pendingHoldRunnable)
 
-        // 1500ms expires on main looper: Runnable does NOT execute
         harness.triggerHoldRunnable()
 
-        // No phantom recording
         assertFalse("No phantom recording started", harness.isRecordingVoice)
         assertEquals("Send button remains Gửi", "Gửi", harness.sendBtnText)
         assertFalse("Visualizer remains stopped", harness.isVisualizerRunning)
     }
-
-    // =========================================================================
-    // 2. VERIFYING DELAYED SPEECH_RECOGNIZER.DESTROY() ON COMMIT
-    // =========================================================================
 
     @Test
     fun verify_delayedDestroyOnCommit_preservesFinalRecognitionResults() {
@@ -210,30 +170,21 @@ class VoiceToTextLifecycleEmpiricalTest {
             override fun onError(error: Int) {}
             override fun onResults(results: Bundle?) {
                 finalResultReceived.set(true)
-                // Remediated: destroy recognizer asynchronously upon receiving results
                 recognizer.destroy()
             }
             override fun onPartialResults(partialResults: Bundle?) {}
             override fun onEvent(eventType: Int, params: Bundle?) {}
         })
 
-        // Remediated: in cleanupVoiceSession(revertText = false, destroyRecognizer = false):
-        // Calls ONLY stopListening(), recognizer is NOT destroyed yet!
         recognizer.stopListening()
 
         assertFalse("Recognizer must NOT be destroyed immediately upon stopListening", recognizer.isDestroyed)
 
-        // Google Speech service finishes acoustic decoding and posts onResults
         recognizer.simulateEngineResults(Bundle())
 
-        // Final results were successfully delivered!
         assertTrue("Final onResults was successfully received!", finalResultReceived.get())
         assertTrue("Recognizer was cleanly destroyed after results delivered", recognizer.isDestroyed)
     }
-
-    // =========================================================================
-    // 3. VERIFYING ON_ERROR HANDLING AND RECOGNIZER TEARDOWN
-    // =========================================================================
 
     @Test
     fun verify_speechRecognizerOnError_properlyResetsUIAndTeardownsRecognizer() {
@@ -244,10 +195,8 @@ class VoiceToTextLifecycleEmpiricalTest {
         var recognizerDestroyed = false
         val errorHandled = AtomicBoolean(false)
 
-        // Remediated onError handling in FloatingBubbleService:
         fun onErrorHandling(error: Int) {
             errorHandled.set(true)
-            // Stops visualizer, reverts Send button, destroys recognizer
             isRecordingVoice = false
             isVisualizerRunning = false
             sendBtnText = "Gửi"
@@ -292,7 +241,6 @@ class VoiceToTextLifecycleEmpiricalTest {
             recognitionListener.onError(code)
             assertTrue("onError callback fired for code $code", errorHandled.get())
 
-            // Under remediated implementation:
             assertFalse("isRecordingVoice is false after error code $code", isRecordingVoice)
             assertFalse("Visualizer is stopped after error code $code", isVisualizerRunning)
             assertEquals("Send button reverted to normal after error code $code", "Gửi", sendBtnText)

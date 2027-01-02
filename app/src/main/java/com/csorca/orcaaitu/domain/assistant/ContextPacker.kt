@@ -12,15 +12,6 @@ import java.time.format.DateTimeFormatter
 import java.util.Locale
 import java.util.TimeZone
 
-/**
- * Stage 1: ContextPacker
- *
- * Packs a lightweight index containing note metadata (ID, title, isPrivate, updatedAt)
- * and a 24-hour notification sender/app overview.
- *
- * CRITICAL SECURITY INVARIANT:
- * Zero bytes of private note content are accessed or emitted.
- */
 class ContextPacker(
     private val noteRepository: SharedNoteRepository,
     private val notificationDao: NotificationDao
@@ -56,7 +47,6 @@ class ContextPacker(
         val catalogText = buildCatalogSnippet(catalogItems, zoneId)
         val notificationSummaryText = buildNotificationSummarySnippet(notifications, zoneId)
 
-        // Conditional Adaptive Message Compression (Round 1 only)
         val totalCount = notifications.size
         val processedCount = notifications.count { it.isProcessed }
         val isCompressionActive = shouldCompress(totalCount, processedCount)
@@ -66,11 +56,11 @@ class ContextPacker(
                 if (notif.isProcessed) {
                     notif.copy(content = compressMessageContent(notif.content))
                 } else {
-                    notif // Unprocessed messages: keep 100% verbatim
+                    notif
                 }
             }
         } else {
-            notifications // Keep 100% verbatim
+            notifications
         }
 
         val coalesceResult = MessageCoalescer.coalesce(
@@ -126,7 +116,6 @@ class ContextPacker(
             return "(Không có thông báo/tin nhắn mới trong 24 giờ qua)"
         }
 
-        // Group by appName/package and sender
         val grouped = notifications.groupBy { notification ->
             val app = notification.appName.ifBlank { notification.appPackage }
             val sender = notification.sender.ifBlank { "Không rõ người gửi" }

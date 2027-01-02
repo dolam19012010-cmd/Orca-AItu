@@ -68,14 +68,12 @@ class StreamingAiClientTest {
             prompt = "Xin chào AI"
         ).toList()
 
-        // 1. Verify anti-buffering headers in outgoing request
         val request = capturedRequest.get()
         assertNotNull("Request phải được thực thi", request)
         assertEquals("no-cache", request?.header("Cache-Control"))
         assertEquals("no", request?.header("X-Accel-Buffering"))
         assertEquals("text/event-stream", request?.header("Accept"))
 
-        // 2. Verify incremental token-by-token emission
         assertTrue(events.any { it is StreamUiEvent.Started })
         val thoughts = events.filterIsInstance<StreamUiEvent.ThoughtDelta>()
         assertEquals(1, thoughts.size)
@@ -131,7 +129,6 @@ class StreamingAiClientTest {
             prompt = "Tìm kiếm thông tin"
         ).toList()
 
-        // 1. Verify anti-buffering headers
         val request = capturedRequest.get()
         assertNotNull("Request phải được thực thi", request)
         assertEquals("no-cache", request?.header("Cache-Control"))
@@ -139,7 +136,6 @@ class StreamingAiClientTest {
         assertEquals("text/event-stream", request?.header("Accept"))
         assertEquals("Bearer sk-or-v1-testkey123", request?.header("Authorization"))
 
-        // 2. Verify incremental token-by-token emission
         val thoughts = events.filterIsInstance<StreamUiEvent.ThoughtDelta>()
         assertEquals(1, thoughts.size)
         assertEquals("Phân tích dữ liệu...", thoughts[0].text)
@@ -165,7 +161,6 @@ class StreamingAiClientTest {
                 val reqNum = callCount.incrementAndGet()
 
                 if (reqNum == 1) {
-                    // Leader worker: emit partial content, then stall until cancelled
                     val firstChunk = "data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"Partial leader output... \"}]}}]}\n\n"
                     val bytes = firstChunk.toByteArray(Charsets.UTF_8)
 
@@ -176,7 +171,6 @@ class StreamingAiClientTest {
                             if (offset < bytes.size) {
                                 return bytes[offset++].toInt() and 0xFF
                             }
-                            // Stall until watchdog cancels the call
                             while (!call.isCanceled()) {
                                 try {
                                     Thread.sleep(40)
@@ -219,7 +213,6 @@ class StreamingAiClientTest {
                         .body(body)
                         .build()
                 } else {
-                    // Backup worker launched after watchdog stall reset: emit full clean response
                     val backupSse = """
                         data: {"candidates":[{"content":{"parts":[{"text":"Clean answer from backup model."}]}}]}
                         data: [DONE]
@@ -260,7 +253,6 @@ class StreamingAiClientTest {
             spikeThresholdMs = 10_000L
         ).toList()
 
-        // 1. Verify SpikeDetected was emitted with isInFlightReset == true
         val spikes = events.filterIsInstance<StreamUiEvent.SpikeDetected>()
         assertEquals(1, spikes.size)
         val spike = spikes.first()
@@ -268,7 +260,6 @@ class StreamingAiClientTest {
         assertEquals(backupKey.provider.displayName, spike.backupProvider)
         assertEquals(backupKey.modelName, spike.backupModel)
 
-        // 2. Verify Complete event only contains content from the backup worker (in-flight accumulators were reset)
         val complete = events.filterIsInstance<StreamUiEvent.Complete>().firstOrNull()
         assertNotNull(complete)
         assertEquals("Clean answer from backup model.", complete?.fullContent)
@@ -286,21 +277,18 @@ class StreamingAiClientTest {
             isEnabled = true
         )
 
-        // 1. FAST: thinkingBudget = 0, includeThoughts = false
         val reqFast = invokeBuildGeminiRequest(client, geminiKey, thinkingLevel = AssistantThinkingLevel.FAST)
         val jsonFast = extractRequestBodyJson(reqFast)
         val fastThinking = jsonFast.getAsJsonObject("generationConfig").getAsJsonObject("thinkingConfig")
         assertEquals(0, fastThinking.get("thinkingBudget").asInt)
         assertFalse(fastThinking.get("includeThoughts").asBoolean)
 
-        // 2. BALANCED: thinkingBudget = 1024, includeThoughts = true
         val reqBalanced = invokeBuildGeminiRequest(client, geminiKey, thinkingLevel = AssistantThinkingLevel.BALANCED)
         val jsonBalanced = extractRequestBodyJson(reqBalanced)
         val balancedThinking = jsonBalanced.getAsJsonObject("generationConfig").getAsJsonObject("thinkingConfig")
         assertEquals(1024, balancedThinking.get("thinkingBudget").asInt)
         assertTrue(balancedThinking.get("includeThoughts").asBoolean)
 
-        // 3. DEEP: thinkingBudget = 4096, includeThoughts = true
         val reqDeep = invokeBuildGeminiRequest(client, geminiKey, thinkingLevel = AssistantThinkingLevel.DEEP)
         val jsonDeep = extractRequestBodyJson(reqDeep)
         val deepThinking = jsonDeep.getAsJsonObject("generationConfig").getAsJsonObject("thinkingConfig")
@@ -328,26 +316,22 @@ class StreamingAiClientTest {
             isEnabled = true
         )
 
-        // 1. OpenRouter with FAST -> effort = "low"
         val reqFast = invokeBuildOpenAiCompatibleRequest(client, openRouterKey, thinkingLevel = AssistantThinkingLevel.FAST)
         val jsonFast = extractRequestBodyJson(reqFast)
         assertTrue(jsonFast.has("reasoning"))
         assertEquals("low", jsonFast.getAsJsonObject("reasoning").get("effort").asString)
         assertEquals("https://github.com/aitu", reqFast.header("HTTP-Referer"))
 
-        // 2. OpenRouter with BALANCED -> effort = "medium"
         val reqBalanced = invokeBuildOpenAiCompatibleRequest(client, openRouterKey, thinkingLevel = AssistantThinkingLevel.BALANCED)
         val jsonBalanced = extractRequestBodyJson(reqBalanced)
         assertTrue(jsonBalanced.has("reasoning"))
         assertEquals("medium", jsonBalanced.getAsJsonObject("reasoning").get("effort").asString)
 
-        // 3. OpenRouter with DEEP -> effort = "high"
         val reqDeep = invokeBuildOpenAiCompatibleRequest(client, openRouterKey, thinkingLevel = AssistantThinkingLevel.DEEP)
         val jsonDeep = extractRequestBodyJson(reqDeep)
         assertTrue(jsonDeep.has("reasoning"))
         assertEquals("high", jsonDeep.getAsJsonObject("reasoning").get("effort").asString)
 
-        // 4. Groq: must NOT contain reasoning object regardless of thinking level
         val reqGroq = invokeBuildOpenAiCompatibleRequest(client, groqKey, thinkingLevel = AssistantThinkingLevel.DEEP)
         val jsonGroq = extractRequestBodyJson(reqGroq)
         assertFalse("Groq request tuyệt đối không chứa reasoning object", jsonGroq.has("reasoning"))
@@ -378,7 +362,6 @@ class StreamingAiClientTest {
         val json = extractRequestBodyJson(request)
         val messages = json.getAsJsonArray("messages")
 
-        // Must have exactly 1 message (user role) with system instruction merged at the beginning
         assertEquals("Phải có duy nhất 1 tin nhắn user với system instruction được gộp", 1, messages.size())
         val msgObj = messages[0].asJsonObject
         assertEquals("user", msgObj.get("role").asString)
@@ -404,7 +387,7 @@ class StreamingAiClientTest {
             client = client,
             config = deepseekKey,
             prompt = userPrompt,
-            systemInstruction = "   " // Blank/whitespace system instruction
+            systemInstruction = "   "
         )
 
         val json = extractRequestBodyJson(request)
@@ -480,10 +463,6 @@ class StreamingAiClientTest {
         }
     }
 
-    // =========================================================================
-    // REFLECTION HELPERS
-    // =========================================================================
-
     private fun invokeBuildGeminiRequest(
         client: StreamingAiClient,
         config: ApiKeyConfig,
@@ -526,10 +505,6 @@ class StreamingAiClientTest {
         val bodyStr = buffer.readUtf8()
         return JsonParser.parseString(bodyStr).asJsonObject
     }
-
-    // =========================================================================
-    // 429 RATE LIMIT DETECTION & FAILOVER TESTS (ITEM 3)
-    // =========================================================================
 
     @Test
     fun streamWithSpikeRacing_whenPrimaryReturns429AndBackupKeyExists_failsOverImmediatelyToBackupKey() = runBlocking {

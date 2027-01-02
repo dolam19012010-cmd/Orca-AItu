@@ -18,14 +18,6 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
-/**
- * Strict FIFO Sequential AI Execution Queue with Priority Key Resolution.
- * Guarantees that:
- * 1. AI calls NEVER run concurrently (protects against rate limits, memory spikes, and device battery drain).
- * 2. Requests are processed First-In-First-Out (FIFO).
- * 3. Simultaneous requests are prioritized by session creation time (earlier created session runs first).
- * 4. Each session resolves its preferred API keys in priority order (Priority 1 -> Priority 2 -> ... -> Fallbacks).
- */
 object SequentialAiQueue {
 
     private const val TAG = "SequentialAiQueue"
@@ -34,11 +26,6 @@ object SequentialAiQueue {
     private val client = UniversalAiClient()
     private val proxyClient = ManagedProxyClient()
 
-    /**
-     * Enqueues an AI summary request for a given session and waits for its sequential execution.
-     * Uses Mutex to ensure requests are processed sequentially (Strict FIFO).
-     * Supports optional [onTokenDelta] streaming callback for real-time word-by-word token delivery.
-     */
     suspend fun execute(
         context: Context,
         session: SummarySessionConfig,
@@ -55,7 +42,6 @@ object SequentialAiQueue {
         val effectiveProxyConfig = proxyConfig ?: if (userPrefs.isManagedCodeMode()) userPrefs.getProxyExecutionConfig() else null
         val globalKeyPool = userPrefs.getKeyPool()
 
-        // 1. Resolve prioritized keys for this session unless executing via Managed Code Proxy
         val resolvedKeys = if (effectiveProxyConfig == null) {
             resolveKeysForSession(session, globalKeyPool)
         } else {
@@ -70,7 +56,6 @@ object SequentialAiQueue {
         val requestedAt = System.currentTimeMillis()
         Log.i(TAG, "[AI Queue Enqueued] Session: '${session.name}' (ID: ${session.id}, Created: ${session.createdAt}, ReqAt: $requestedAt)")
 
-        // 2. Acquire execution lock sequentially (Strict FIFO)
         return executionMutex.withLock {
             Log.i(TAG, "[AI Queue Running] Session: '${session.name}' acquired execution lock. ProxyMode=${effectiveProxyConfig != null}, Resolved keys: ${resolvedKeys.size}")
             try {
@@ -257,12 +242,6 @@ object SequentialAiQueue {
         }
     }
 
-    /**
-     * Resolves and sorts the keys for a session based on its keyPriorityIds:
-     * - Keys matching keyPriorityIds come first in the exact priority order.
-     * - Any remaining active keys in the global pool act as fallback.
-     * - If keyPriorityIds is empty, uses global pool order.
-     */
     fun resolveKeysForSession(
         session: SummarySessionConfig,
         globalPool: List<ApiKeyConfig>
@@ -273,14 +252,12 @@ object SequentialAiQueue {
         }
 
         val prioritized = mutableListOf<ApiKeyConfig>()
-        // Add keys explicitly configured in priority order
         for (id in session.keyPriorityIds) {
             val key = activeKeys.find { it.id == id }
             if (key != null && key !in prioritized) {
                 prioritized.add(key)
             }
         }
-        // Add remaining active keys as failover backups
         for (key in activeKeys) {
             if (key !in prioritized) {
                 prioritized.add(key)
@@ -289,10 +266,6 @@ object SequentialAiQueue {
         return prioritized
     }
 
-    /**
-     * Orders a list of sessions for sequential batch execution (e.g. at a scheduled time slot).
-     * The main session executes first, followed by sessions ordered by createdAt ascending.
-     */
     fun orderSessionsForBatch(sessions: List<SummarySessionConfig>): List<SummarySessionConfig> {
         return sessions.sortedWith(
             compareByDescending<SummarySessionConfig> { it.isMain }

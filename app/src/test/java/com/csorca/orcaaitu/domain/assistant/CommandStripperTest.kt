@@ -6,21 +6,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/**
- * Comprehensive Unit Test Suite for [CommandStripper].
- *
- * Verifies:
- * 1. Live stripping removes all completed commands while streaming.
- * 2. Suppression of incomplete trailing command tags to prevent UI flicker.
- * 3. Final text cleaning and excessive newline normalization.
- * 4. Command extraction with ':' and '|' delimiters, privacy flags, and embedded colons.
- * 5. Adversarial inputs: Vietnamese diacritics, non-command bracketed text, malformed tags.
- */
 class CommandStripperTest {
-
-    // =========================================================================
-    // 1. REAL-TIME LIVE CLEANING & TRAILING TAG SUPPRESSION
-    // =========================================================================
 
     @Test
     fun cleanLive_removesCompletedCommands() {
@@ -31,7 +17,6 @@ class CommandStripperTest {
 
     @Test
     fun cleanLive_suppressesIncompleteTrailingCommandPrefixes() {
-        // As tokens stream in, unclosed command prefixes (including dangling '[') must be hidden from user
         val tokenSequence = listOf(
             "Tôi sẽ hiển thị ghi chú cho bạn: ",
             "Tôi sẽ hiển thị ghi chú cho bạn: [",
@@ -47,14 +32,12 @@ class CommandStripperTest {
 
         val expected = "Tôi sẽ hiển thị ghi chú cho bạn:"
 
-        // All intermediate states from index 1 (dangling '[') until before closing ']' must hide the tag
         for (i in 1 until tokenSequence.size - 1) {
             val state = tokenSequence[i]
             val cleaned = CommandStripper.cleanLive(state)
             assertEquals("State '$state' must suppress pending command prefix", expected, cleaned)
         }
 
-        // Once the tag is closed with ']', it is stripped cleanly
         val finalState = tokenSequence.last()
         assertEquals(expected, CommandStripper.cleanLive(finalState))
     }
@@ -77,7 +60,6 @@ class CommandStripperTest {
 
     @Test
     fun cleanLive_preservesNormalBracketedText() {
-        // Non-command brackets like citations or numbers should not be stripped
         val normalText = "Tham khảo [1] và kết quả [Báo cáo Q4]."
         val cleaned = CommandStripper.cleanLive(normalText)
         assertEquals(normalText, cleaned)
@@ -89,10 +71,6 @@ class CommandStripperTest {
         assertEquals("", CommandStripper.cleanLive("   "))
         assertEquals("", CommandStripper.cleanLive("[SHOW_NOTE:1]"))
     }
-
-    // =========================================================================
-    // 2. FINAL CLEANING & WHITESPACE NORMALIZATION
-    // =========================================================================
 
     @Test
     fun cleanFinal_normalizesExcessiveNewlines() {
@@ -124,10 +102,6 @@ class CommandStripperTest {
         assertEquals("Xem kết quả tại", CommandStripper.cleanFinal(singleBracket))
     }
 
-    // =========================================================================
-    // 3. COMMAND EXTRACTION
-    // =========================================================================
-
     @Test
     fun extractCommands_showNote_extractsId() {
         val raw = "Xem ghi chú [SHOW_NOTE:42] và [SHOW_NOTE: 100 ]"
@@ -142,7 +116,6 @@ class CommandStripperTest {
 
     @Test
     fun extractCommands_create_withColonAndPipeDelimiters() {
-        // Standard colon delimiter
         val rawColon = "[CREATE:Kế hoạch tuần:Nội dung công việc 1, 2, 3]"
         val commands1 = CommandStripper.extractCommands(rawColon)
         assertEquals(1, commands1.size)
@@ -151,7 +124,6 @@ class CommandStripperTest {
         assertEquals("Nội dung công việc 1, 2, 3", cmd1.content)
         assertFalse(cmd1.isPrivate)
 
-        // Pipe delimiter
         val rawPipe = "[CREATE:Mua sắm|Sữa tươi, bánh mì, trái cây]"
         val commands2 = CommandStripper.extractCommands(rawPipe)
         assertEquals(1, commands2.size)
@@ -182,7 +154,6 @@ class CommandStripperTest {
 
     @Test
     fun extractCommands_create_handlesColonsInsideBody() {
-        // Title has no colon, but content body has multiple colons
         val raw = "[CREATE:Thời khóa biểu:Tiết 1: 07:00 - 08:30; Tiết 2: 08:45 - 10:15]"
         val commands = CommandStripper.extractCommands(raw)
         assertEquals(1, commands.size)
@@ -222,7 +193,6 @@ class CommandStripperTest {
 
     @Test
     fun extractCommands_create_pipeDelimiterWithColonsInTitleAndContent() {
-        // [CREATE: Lịch họp 14:30 | Phòng 201 lúc 15:00 | private]
         val raw = "[CREATE: Lịch họp 14:30 | Phòng 201 lúc 15:00 | private]"
         val commands = CommandStripper.extractCommands(raw)
         assertEquals(1, commands.size)
@@ -231,14 +201,12 @@ class CommandStripperTest {
         assertEquals("Phòng 201 lúc 15:00", cmd.content)
         assertTrue(cmd.isPrivate)
 
-        // Public flag with timestamps in title
         val rawPublic = "[CREATE: Lịch sinh hoạt 08:00 : Họp sáng | Nội dung chi tiết: mục 1 | public]"
         val cmdPublic = CommandStripper.extractCommands(rawPublic).first() as NoteCommand.Create
         assertEquals("Lịch sinh hoạt 08:00 : Họp sáng", cmdPublic.title)
         assertEquals("Nội dung chi tiết: mục 1", cmdPublic.content)
         assertFalse(cmdPublic.isPrivate)
 
-        // Multiple pipes without privacy flag (merged content preserved)
         val rawTable = "[CREATE: Bảng dữ liệu | Cột 1 | Cột 2]"
         val cmdTable = CommandStripper.extractCommands(rawTable).first() as NoteCommand.Create
         assertEquals("Bảng dữ liệu", cmdTable.title)
@@ -248,7 +216,6 @@ class CommandStripperTest {
 
     @Test
     fun extractCommands_append_pipeDelimiterWithColons() {
-        // [APPEND: 1 | Điểm danh 14:30 : Đủ người]
         val raw = "[APPEND: 1 | Điểm danh 14:30 : Đủ người]"
         val commands = CommandStripper.extractCommands(raw)
         assertEquals(1, commands.size)

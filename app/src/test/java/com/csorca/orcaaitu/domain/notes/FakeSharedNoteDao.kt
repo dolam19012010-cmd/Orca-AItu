@@ -9,10 +9,6 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.map
 import java.util.concurrent.atomic.AtomicLong
 
-/**
- * In-memory thread-safe Room DAO fake implementing [SharedNoteDao] for JVM unit testing.
- * Accurately replicates Room's reactive query emissions and SQL sorting/filtering behaviors.
- */
 class FakeSharedNoteDao : SharedNoteDao {
 
     private val lock = Any()

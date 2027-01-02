@@ -22,17 +22,11 @@ interface NotificationDao {
     @Query("SELECT * FROM notifications WHERE timestamp >= :sinceTimestamp ORDER BY timestamp DESC LIMIT :limit")
     suspend fun getNotificationsSinceWithLimit(sinceTimestamp: Long, limit: Int): List<NotificationEntity>
 
-    /**
-     * Lấy toàn bộ tin nhắn trong vòng 24 giờ qua (không loại trừ tin đã đọc/xử lý, chỉ loại trừ tin quá 24h)
-     */
     suspend fun getNotificationsWithin24Hours(limit: Int = 100): List<NotificationEntity> {
         val cutoff24h = System.currentTimeMillis() - 24 * 3600 * 1000L
         return getNotificationsSinceWithLimit(cutoff24h, limit).reversed()
     }
 
-    /**
-     * Tương thích với các lời gọi cũ: Không loại trừ tin đã đọc, chỉ lọc bỏ tin quá 24h theo lệnh người dùng
-     */
     suspend fun getUnprocessedWithin24Hours(limit: Int = 100): List<NotificationEntity> {
         return getNotificationsWithin24Hours(limit)
     }
@@ -54,12 +48,10 @@ interface NotificationDao {
         val total = getTotalNotificationCount()
         if (total > maxCapacity) {
             val toRemove = total - maxCapacity
-            // 1. Prioritize deleting already processed notifications (isProcessed = 1) to protect pending messages
             val processedIds = getOldestProcessedIds(toRemove)
             if (processedIds.isNotEmpty()) {
                 deleteByIds(processedIds)
             }
-            // 2. Only if still exceeding maxCapacity (e.g. massive unprocessed burst > 150), trim oldest
             val remainingTotal = getTotalNotificationCount()
             if (remainingTotal > maxCapacity) {
                 val excess = remainingTotal - maxCapacity

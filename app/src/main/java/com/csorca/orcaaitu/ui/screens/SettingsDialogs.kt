@@ -285,7 +285,6 @@ internal fun AppChatFilterDialog(
                     fontSize = 12.sp
                 )
 
-                // Option 1: NORMAL_WITH_BLOCK
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -325,7 +324,6 @@ internal fun AppChatFilterDialog(
                     }
                 }
 
-                // Option 2: STRICT_WHITELIST
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -595,7 +593,6 @@ internal fun ApiDebugConsoleDialog(
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                // Actions Toolbar: 2x2 grid to avoid button clipping on narrow screens
                 Column(
                     modifier = Modifier.fillMaxWidth(),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
@@ -773,7 +770,6 @@ internal fun ApiDebugConsoleDialog(
                     }
                 }
 
-                // Summary Stats
                 val totalCalls = logs.size
                 val successCalls = logs.count { it.isSuccess }
                 val failedCalls = totalCalls - successCalls
@@ -789,7 +785,6 @@ internal fun ApiDebugConsoleDialog(
                     Text("Lỗi / Thất bại: $failedCalls", fontSize = 11.sp, color = if (failedCalls > 0) AccentRose else TextSecondaryDark, fontWeight = FontWeight.Bold)
                 }
 
-                // Logs List
                 if (logs.isEmpty()) {
                     Box(
                         modifier = Modifier

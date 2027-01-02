@@ -65,10 +65,6 @@ import com.csorca.orcaaitu.ui.theme.TextSecondaryDark
 import com.csorca.orcaaitu.ui.components.aituThemeShape
 import com.csorca.orcaaitu.ui.components.pixelPanelFrame
 
-/**
- * Detailed, categorized User Guide formatted like Android System Settings (Menu Item + Icon + Expandable Accordion).
- * Collapsed by default so users can tap specifically into the topic they want without being overwhelmed by a wall of text.
- */
 @Composable
 fun OnboardingGuideDialog(
     initialDontShowAgain: Boolean = false,
@@ -78,8 +74,7 @@ fun OnboardingGuideDialog(
     val palette = LocalAituColors.current
     val isPixelNature = !palette.isCustomWallpaper && palette.preset == AppThemePreset.PIXEL_NATURE
     var dontShowAgain by remember { mutableStateOf(initialDontShowAgain) }
-    // Keeps track of the currently expanded section index (null = all collapsed)
-    var expandedSectionIndex by remember { mutableStateOf<Int?>(0) } // Default expand API Guide
+    var expandedSectionIndex by remember { mutableStateOf<Int?>(0) }
 
     AlertDialog(
         onDismissRequest = { onDismiss(dontShowAgain) },
@@ -137,7 +132,6 @@ fun OnboardingGuideDialog(
                     .heightIn(max = 500.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                // Scrollable List of Settings-like Menu Sections
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -145,7 +139,6 @@ fun OnboardingGuideDialog(
                         .verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    // Item 1: Kích hoạt AI (Key sẵn & API Key riêng)
                     ExpandableGuideSection(
                         index = 0,
                         isExpanded = expandedSectionIndex == 0,
@@ -206,13 +199,12 @@ fun OnboardingGuideDialog(
                         }
                     }
 
-                    // Item 2: Bảo mật & Cấp quyền hệ thống (Tương tự mục Bảo mật trong ảnh)
                     ExpandableGuideSection(
                         index = 1,
                         isExpanded = expandedSectionIndex == 1,
                         onToggle = { expandedSectionIndex = if (expandedSectionIndex == 1) null else 1 },
                         icon = AituIconKind.SECURITY,
-                        iconBgColor = Color(0xFFEC4899), // Pink icon like in user's screenshot
+                        iconBgColor = Color(0xFFEC4899),
                         title = "Bảo mật & Cấp quyền hệ thống",
                         subtitle = "Quyền đọc thông báo, tối ưu pin, cửa sổ nổi & tự khởi chạy"
                     ) {
@@ -239,7 +231,6 @@ fun OnboardingGuideDialog(
                         }
                     }
 
-                    // Item 3: Cử chỉ & Bảng điều phối nhiệm vụ
                     ExpandableGuideSection(
                         index = 2,
                         isExpanded = expandedSectionIndex == 2,
@@ -262,7 +253,6 @@ fun OnboardingGuideDialog(
                         }
                     }
 
-                    // Item 4: Báo thức thông minh & Lịch
                     ExpandableGuideSection(
                         index = 3,
                         isExpanded = expandedSectionIndex == 3,
@@ -285,7 +275,6 @@ fun OnboardingGuideDialog(
                         }
                     }
 
-                    // Item 5: Bong bóng chat & Lệnh trực tiếp
                     ExpandableGuideSection(
                         index = 4,
                         isExpanded = expandedSectionIndex == 4,
@@ -317,7 +306,6 @@ fun OnboardingGuideDialog(
                         }
                     }
 
-                    // Item 6: Hình nền tùy chỉnh & Hiệu ứng 3D Parallax
                     ExpandableGuideSection(
                         index = 5,
                         isExpanded = expandedSectionIndex == 5,
@@ -339,7 +327,6 @@ fun OnboardingGuideDialog(
                         }
                     }
 
-                    // Item 7: Múi giờ, Sao lưu & Khôi phục
                     ExpandableGuideSection(
                         index = 6,
                         isExpanded = expandedSectionIndex == 6,
@@ -364,7 +351,6 @@ fun OnboardingGuideDialog(
 
                 Spacer(modifier = Modifier.height(2.dp))
 
-                // Checkbox: Không hiển thị lại
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -452,10 +438,6 @@ fun OnboardingGuideDialog(
     )
 }
 
-/**
- * Expandable Settings-like list row: Icon in colored badge, title, subtitle, and rotating chevron.
- * Expands inline only when tapped.
- */
 @Composable
 private fun ExpandableGuideSection(
     index: Int,
@@ -486,7 +468,6 @@ private fun ExpandableGuideSection(
                 rowShape
             )
     ) {
-        // Menu item row (clickable header)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -535,7 +516,6 @@ private fun ExpandableGuideSection(
             )
         }
 
-        // Expanded content section
         AnimatedVisibility(
             visible = isExpanded,
             enter = fadeIn() + expandVertically(),

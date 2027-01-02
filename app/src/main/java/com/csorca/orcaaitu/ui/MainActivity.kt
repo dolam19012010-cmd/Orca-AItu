@@ -338,7 +338,6 @@ fun MainAppNavHost(
                         )
                     }
 
-                    // Full-screen unclipped, touch-transparent VFX overlay for Pixel Nature smoke & burn
                     PixelVfxOverlayHost(controller = pixelVfxController)
                 }
             }

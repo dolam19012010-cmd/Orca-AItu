@@ -361,7 +361,6 @@ fun HistoryScreen(
             }
             .padding(16.dp)
     ) {
-        // Switch Tabs: Shift Summaries vs Raw Notifications (Only 2 clean tabs!)
         val isPixelNature = !palette.isCustomWallpaper && palette.preset == AppThemePreset.PIXEL_NATURE
         TabRow(
             selectedTabIndex = selectedTab,
@@ -416,7 +415,6 @@ fun HistoryScreen(
 
         Spacer(modifier = Modifier.height(8.dp))
 
-        // GPU 1:1 Translation Container: Overlay Header sits above LazyColumn inside the same clipped Box
         Box(
             modifier = Modifier
                 .weight(1f)
@@ -424,7 +422,6 @@ fun HistoryScreen(
                 .clipToBounds()
                 .nestedScroll(nestedScrollConnection)
         ) {
-            // Layer 1: Scrollable Content (Fixed layout bounds, zero re-measure on scroll)
             AnimatedContent(
                 targetState = selectedTab,
                 transitionSpec = {
@@ -435,7 +432,6 @@ fun HistoryScreen(
             ) { currentTab ->
                 when (currentTab) {
                     0 -> {
-                        // Tab 1: Shift Summaries with 2-Part Section View
                         if (displayedSummaries.isEmpty() && !showLiveCard) {
                             val activeSession = sessions.find { it.id == selectedSessionId }
                             val emptyTitle = if (activeSession != null && !activeSession.isMain) {
@@ -535,7 +531,6 @@ fun HistoryScreen(
                 }
             }
 
-            // Layer 2: Collapsible Header Overlay driven purely on GPU graphicsLayer (0 re-layout frames)
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -587,7 +582,6 @@ fun HistoryScreen(
                     onStopRun = { LiveAiChatHelper.cancelInAppSessionRun() }
                 )
 
-                // Horizontal Session Tabs Bar (with discreet top-bar multi-delete toggle)
                 if (selectedTab == 0 && (sessions.isNotEmpty() || isSummarySelectionMode)) {
                     Spacer(modifier = Modifier.height(8.dp))
                     if (isSummarySelectionMode) {

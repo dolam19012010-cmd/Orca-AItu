@@ -86,7 +86,6 @@ fun MultiSessionManagementSection(
         modifier = Modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        // Guidance Note
         Card(
             modifier = Modifier
                 .fillMaxWidth()
@@ -117,7 +116,6 @@ fun MultiSessionManagementSection(
             }
         }
 
-        // Sessions List
         sessions.forEach { session ->
             Card(
                 modifier = Modifier
@@ -225,7 +223,6 @@ fun MultiSessionManagementSection(
             }
         }
 
-        // Add Session Button
         OutlinedButton(
             onClick = { showCreateDialog = true },
             modifier = Modifier.fillMaxWidth(),
@@ -319,7 +316,6 @@ fun SessionConfigDialog(
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
-                // 1. Emoji & Name Row
                 Text(
                     text = "1. T\u00EAn Phi\u00EAn & Bi\u1EC3u T\u01B0\u1EE3ng:",
                     style = MaterialTheme.typography.bodySmall,
@@ -327,7 +323,6 @@ fun SessionConfigDialog(
                     fontWeight = FontWeight.Bold
                 )
 
-                // Emoji selector
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween
@@ -369,7 +364,6 @@ fun SessionConfigDialog(
 
                 HorizontalDivider(color = GlassBorderSubtle)
 
-                // 2. Whitelist contacts
                 Text(
                     text = "2. Ng\u01B0\u1EDDi / Nh\u00F3m Chat \u0110\u01B0\u1EE3c Gom (Whitelist):",
                     style = MaterialTheme.typography.bodySmall,
@@ -497,7 +491,6 @@ fun SessionConfigDialog(
 
                 HorizontalDivider(color = GlassBorderSubtle)
 
-                // 3. API Key Priority Reordering
                 Text(
                     text = "3. Th\u1EE9 T\u1EF1 \u01AFu Ti\u00EAn API Key (Sequential Queue):",
                     style = MaterialTheme.typography.bodySmall,
@@ -634,7 +627,6 @@ fun SessionConfigDialog(
                 }
                 HorizontalDivider(color = GlassBorderSubtle)
 
-                // 4. Custom Permanent Instruction (Prompt Riêng Của Bản Nhân Bản)
                 Text(
                     text = "4. L\u1EDDi D\u1EB7n C\u1ED1 \u0110\u1ECBnh Cho AI C\u1EE7a Phi\u00EAn N\u00E0y (Prompt Ri\u00EAng):",
                     style = MaterialTheme.typography.bodySmall,
@@ -667,7 +659,6 @@ fun SessionConfigDialog(
 
                 HorizontalDivider(color = GlassBorderSubtle)
 
-                // 5. Automatic Shift Summary Toggle
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
@@ -698,7 +689,6 @@ fun SessionConfigDialog(
 
                 HorizontalDivider(color = GlassBorderSubtle)
 
-                // 6. Auto-complete Overdue Tasks Toggle
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,

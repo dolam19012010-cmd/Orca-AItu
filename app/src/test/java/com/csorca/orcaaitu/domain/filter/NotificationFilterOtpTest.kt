@@ -4,20 +4,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/**
- * Comprehensive empirical tests for [NotificationFilter.isOtpMessage].
- * Verifies 2-tier OTP detection:
- * 1. Technical keyword (OTP, smart OTP, verification code, mã xác thực, etc.)
- * 2. 4-8 digit isolated code
- *
- * Ensures zero false positives for ordinary Vietnamese and conversational messages,
- * while reliably intercepting genuine banking and service OTP codes (including short notices).
- */
 class NotificationFilterOtpTest {
-
-    // =========================================================================
-    // FALSE POSITIVE PREVENTION (Must NOT be flagged as OTP -> returns false)
-    // =========================================================================
 
     @Test
     fun testOrdinaryConfirmationWithNumbers_notOtp() {
@@ -41,7 +28,6 @@ class NotificationFilterOtpTest {
 
     @Test
     fun testBankTransactionReceipts_notOtp() {
-        // Bank balance changes or transaction receipts must NOT be dropped as OTP
         val receipt = "Giao dịch thành công 500000 VND lúc 14:30. Mã giao dịch: 98765432. Số dư: 15200000 VND."
         assertFalse("Biên lai giao dịch ngân hàng không phải OTP", NotificationFilter.isOtpMessage(receipt))
 
@@ -76,10 +62,6 @@ class NotificationFilterOtpTest {
             NotificationFilter.isOtpMessage("   ")
         )
     }
-
-    // =========================================================================
-    // TRUE POSITIVE DETECTION (Genuine OTPs -> MUST return true)
-    // =========================================================================
 
     @Test
     fun testVietnameseOtp_withDiacritics_isDetected() {
@@ -116,19 +98,15 @@ class NotificationFilterOtpTest {
 
     @Test
     fun testBoundaryDigits_4To8Digits() {
-        // 4 digits code
         val fourDigits = "Mã OTP của bạn là 1234. Hết hạn trong 3 phút. Không chia sẻ."
         assertTrue("4 chữ số OTP hợp lệ", NotificationFilter.isOtpMessage(fourDigits))
 
-        // 8 digits code
         val eightDigits = "Mã xác thực là 12345678. Hiệu lực 5 phút. Bảo mật mã này."
         assertTrue("8 chữ số OTP hợp lệ", NotificationFilter.isOtpMessage(eightDigits))
 
-        // 3 digits (less than 4) should NOT match
         val threeDigits = "Mã OTP của bạn là 123. Hết hạn trong 3 phút. Không chia sẻ."
         assertFalse("3 chữ số không đủ điều kiện OTP", NotificationFilter.isOtpMessage(threeDigits))
 
-        // 9 digits (more than 8) should NOT match
         val nineDigits = "Mã OTP của bạn là 123456789. Hết hạn trong 3 phút. Không chia sẻ."
         assertFalse("9 chữ số vượt quá độ dài OTP", NotificationFilter.isOtpMessage(nineDigits))
     }

@@ -23,12 +23,6 @@ import android.widget.TextView
 import com.csorca.orcaaitu.R
 import com.csorca.orcaaitu.ui.components.SoundWaveVisualizerView
 
-/**
- * Self-contained floating top pill overlay for "Orca" wake-word listening and Skydive mode.
- *
- * Strictly tagged with [AituScreenAccessibilityService.SKYDIVE_OVERLAY_TAG] so the Accessibility
- * service never includes or clicks this overlay inside UI snapshots.
- */
 class SkydiveOverlayController(
     private val context: Context,
     private val windowManager: WindowManager

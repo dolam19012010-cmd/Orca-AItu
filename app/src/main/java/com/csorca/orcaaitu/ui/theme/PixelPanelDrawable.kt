@@ -90,9 +90,6 @@ internal object BubblePixelStyleHelper {
         }
     }
 
-    /**
-     * Populates [outPath] with a 16-bit stepped staircase pixel bevel rectangle inside [l..r, t..b].
-     */
     fun buildSteppedPixelPath(
         outPath: Path,
         l: Float,
@@ -293,9 +290,6 @@ internal object BubblePixelStyleHelper {
     }
 }
 
-/**
- * Zero-allocation 16-bit stepped staircase pixel panel drawable for floating bubble surfaces.
- */
 internal class PixelPanelDrawable(
     fillColor: Int,
     strokeColor: Int,
@@ -476,11 +470,6 @@ internal class PixelRectBatch {
     }
 }
 
-/**
- * Native Android [Drawable] mirror of Compose `pixelPanelFrame`:
- * sunlit sage rim, top highlight strip, bottom shadow strip, and corner pixel studs.
- * Precomputes geometry in [onBoundsChange] for zero-allocation [draw].
- */
 internal class PixelPanelRimDrawable(
     fillColor: Int,
     private var accentColor: Int,
@@ -606,12 +595,6 @@ internal class PixelPanelRimDrawable(
     override fun getOpacity(): Int = PixelFormat.TRANSLUCENT
 }
 
-/**
- * Native Android [Drawable] mirror of Compose `pixelTaskCardFrame`:
- * renders the exact 4 Pixel Nature organic border states (`UPCOMING` sprouts,
- * `IMMINENT` woody vine + leaves + wildflowers, `COMPLETED` moss + mushrooms,
- * `CANCELLED` cracked stone notches + chips) with zero per-draw allocations.
- */
 internal class PixelTaskFrameDrawable(
     private var visualState: PixelTaskVisualState,
     private val seed: Int,

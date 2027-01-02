@@ -5,17 +5,10 @@ import com.csorca.orcaaitu.data.preferences.ChatFilterMode
 import com.csorca.orcaaitu.data.preferences.SummarySessionConfig
 import com.csorca.orcaaitu.domain.assistant.MessageCoalescer
 
-/**
- * Filters recorded notifications specifically for a SummarySessionConfig.
- * Supports exact matching, normalized accents, group/conversation metadata, and Asterisk (*) wildcards.
- */
 object SessionMessageFilter {
 
     private val UNREAD_COUNTER_SUFFIX_REGEX = Regex("""\s*\(\d+(?:\s+[^)]*)?\)\s*$""")
 
-    /**
-     * Filters a list of NotificationEntity according to the session's whitelist, banlist, and mode.
-     */
     fun filter(
         notifications: List<NotificationEntity>,
         session: SummarySessionConfig
@@ -25,10 +18,6 @@ object SessionMessageFilter {
         }
     }
 
-    /**
-     * Extracts normalized matching candidates for sender, group/conversation title, speaker,
-     * colon-separated prefix/suffix, unread-counter-stripped title, and app name.
-     */
     internal fun extractNormalizedMatchCandidates(entity: NotificationEntity): Set<String> {
         val candidates = linkedSetOf<String>()
         val rawSender = entity.sender.trim()
@@ -57,9 +46,6 @@ object SessionMessageFilter {
         return candidates
     }
 
-    /**
-     * Determines whether a single notification entity matches the session's criteria.
-     */
     fun isNotificationAllowed(
         entity: NotificationEntity,
         session: SummarySessionConfig
@@ -67,7 +53,6 @@ object SessionMessageFilter {
         val appNameNorm = NotificationFilter.normalize(entity.appName)
         val appPkgLower = entity.appPackage.lowercase()
 
-        // 0. Check Session-specific app switches
         if (!session.zaloEnabled && (appNameNorm.contains("zalo") || appPkgLower.contains("zalo"))) {
             return false
         }
@@ -78,19 +63,16 @@ object SessionMessageFilter {
             return false
         }
 
-        // If no whitelist/banlist rules are set, accept message (if app is enabled above)
         if (session.whitelist.isEmpty() && session.banlist.isEmpty()) {
             return true
         }
 
         val candidates = extractNormalizedMatchCandidates(entity)
 
-        // 1. Check banlist first: if matches any pattern in banlist, immediately reject
         if (session.banlist.isNotEmpty() && matchesAnyPattern(session.banlist, candidates)) {
             return false
         }
 
-        // 2. Check whitelist according to filterMode
         return when (session.filterMode) {
             ChatFilterMode.STRICT_WHITELIST -> {
                 session.whitelist.isNotEmpty() && matchesAnyPattern(session.whitelist, candidates)
