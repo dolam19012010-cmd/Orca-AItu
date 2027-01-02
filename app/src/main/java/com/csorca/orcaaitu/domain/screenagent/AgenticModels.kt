@@ -49,6 +49,17 @@ interface ScreenController {
     suspend fun clickNode(id: Int, allowSensitive: Boolean = false): ActionOutcome
     suspend fun tapPoint(x: Int, y: Int, allowSensitive: Boolean = false): ActionOutcome =
         ActionOutcome(false, "Không hỗ trợ chạm tọa độ.")
+    suspend fun longPress(x: Int, y: Int, durationMs: Long = 650L, allowSensitive: Boolean = false): ActionOutcome =
+        ActionOutcome(false, "Không hỗ trợ nhấn giữ.")
+    suspend fun drag(
+        x1: Int,
+        y1: Int,
+        x2: Int,
+        y2: Int,
+        durationMs: Long = 450L,
+        holdBeforeDrag: Boolean = false,
+        allowSensitive: Boolean = false
+    ): ActionOutcome = ActionOutcome(false, "Không hỗ trợ kéo thả.")
     suspend fun typeText(id: Int, text: String, submit: Boolean = false, allowSensitive: Boolean = false): ActionOutcome
     suspend fun scroll(direction: String, allowSensitive: Boolean = false): ActionOutcome
     fun pressBack(): ActionOutcome

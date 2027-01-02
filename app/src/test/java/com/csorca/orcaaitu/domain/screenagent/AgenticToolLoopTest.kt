@@ -612,6 +612,7 @@ class AgenticToolLoopTest {
         assertTrue(res is AgentStepUpdate.Completed)
         assertTrue("Turn 2 must carry inlineData", seenContents[1].contains("BASE64_TEST_IMG_PAYLOAD"))
         assertTrue("Turn 2 must include original coordinates caption", seenContents[1].contains("1080x2400"))
+        assertTrue("Turn 2 must specify 0..1000 scale", seenContents[1].contains("0..1000"))
         assertTrue("Turn 3 must prune old inlineData", !seenContents[2].contains("BASE64_TEST_IMG_PAYLOAD"))
         assertTrue("Turn 3 must leave pruned placeholder", seenContents[2].contains("Đã ẩn ảnh màn hình bước cũ"))
     }
@@ -863,5 +864,70 @@ class AgenticToolLoopTest {
         AgenticToolLoop(gateway, controller, uiSettleDelayMs = 220L).run("Mở cài đặt wifi") {}
         val elapsed = System.currentTimeMillis() - start
         assertTrue("Expected early exit on fingerprint change, got ${elapsed}ms", elapsed < 1200L)
+    }
+
+    @Test
+    fun executesDragAndLongPressWithNormalizedSafetyGate() = runBlocking {
+        val actions = mutableListOf<String>()
+        val controller = object : ScreenController {
+            override fun isConnected(): Boolean = true
+            override fun captureSnapshot(): ScreenSnapshot = ScreenSnapshot(
+                packageName = "com.example.ui",
+                screenWidth = 1080,
+                screenHeight = 2400,
+                nodes = listOf(
+                    ScreenUiNode(1, "EditText", bounds = ScreenBounds(100, 1000, 980, 1400), isEditable = true, isPassword = true)
+                )
+            )
+            override suspend fun clickNode(id: Int, allowSensitive: Boolean): ActionOutcome = ActionOutcome(true, "ok")
+            override suspend fun longPress(x: Int, y: Int, durationMs: Long, allowSensitive: Boolean): ActionOutcome {
+                actions.add("lp:$x,$y:$durationMs")
+                return ActionOutcome(true, "ok")
+            }
+            override suspend fun drag(
+                x1: Int, y1: Int, x2: Int, y2: Int, durationMs: Long, holdBeforeDrag: Boolean, allowSensitive: Boolean
+            ): ActionOutcome {
+                actions.add("drag:$x1,$y1->$x2,$y2:hold=$holdBeforeDrag")
+                return ActionOutcome(true, "ok")
+            }
+            override suspend fun typeText(id: Int, text: String, submit: Boolean, allowSensitive: Boolean): ActionOutcome = ActionOutcome(true, "ok")
+            override suspend fun scroll(direction: String, allowSensitive: Boolean): ActionOutcome = ActionOutcome(true, "ok")
+            override fun pressBack(): ActionOutcome = ActionOutcome(true, "ok")
+            override fun pressHome(): ActionOutcome = ActionOutcome(true, "ok")
+            override fun openApp(appName: String): ActionOutcome = ActionOutcome(true, "ok")
+        }
+
+        var step = 0
+        val okGateway = object : AgenticLlmGateway {
+            override suspend fun generateTurn(contents: JsonArray, systemInstruction: String, tools: JsonArray): AgentTurnResult {
+                step++
+                return if (step == 1) {
+                    AgentTurnResult("", toolCalls = listOf(
+                        AgentToolCall("drag", mapOf("x1" to 200, "y1" to 100, "x2" to 800, "y2" to 100, "hold_before_drag" to true)),
+                        AgentToolCall("long_press", mapOf("x" to 500, "y" to 200, "duration_ms" to 800))
+                    ))
+                } else {
+                    AgentTurnResult("", toolCalls = listOf(AgentToolCall("done", mapOf("message" to "OK"))))
+                }
+            }
+        }
+        AgenticToolLoop(okGateway, controller, uiSettleDelayMs = 0L).run("Kéo thanh và nhấn giữ") {}
+        assertEquals(listOf("drag:200,100->800,100:hold=true", "lp:500,200:800"), actions)
+
+        actions.clear()
+        var pwdConfirm = false
+        val pwdGateway = object : AgenticLlmGateway {
+            override suspend fun generateTurn(contents: JsonArray, systemInstruction: String, tools: JsonArray): AgentTurnResult {
+                return AgentTurnResult("", toolCalls = listOf(AgentToolCall("drag", mapOf("x1" to 500, "y1" to 100, "x2" to 500, "y2" to 900))))
+            }
+        }
+        AgenticToolLoop(pwdGateway, controller, uiSettleDelayMs = 0L).run("Kéo qua ô mật khẩu") { upd ->
+            if (upd is AgentStepUpdate.AwaitingSafetyConfirm) {
+                pwdConfirm = true
+                upd.onDecision(false)
+            }
+        }
+        assertTrue(pwdConfirm)
+        assertTrue(actions.isEmpty())
     }
 }

@@ -105,6 +105,9 @@ class AgenticToolClientParsingTest {
         assertTrue(toolsJson.contains("\"name\":\"stop_skydive\""))
         assertTrue(toolsJson.contains("\"name\":\"done\""))
         assertTrue(toolsJson.contains("\"name\":\"tap_point\""))
+        assertTrue(toolsJson.contains("\"name\":\"drag\""))
+        assertTrue(toolsJson.contains("\"name\":\"long_press\""))
+        assertTrue(toolsJson.contains("0..1000"))
         assertTrue(toolsJson.contains("\"name\":\"get_installed_apps\""))
         assertTrue(toolsJson.contains("UP, DOWN, LEFT, or RIGHT"))
     }

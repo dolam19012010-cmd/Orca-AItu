@@ -38,12 +38,39 @@ object AituToolRegistry {
             add(
                 func(
                     name = "tap_point",
-                    description = "Tap raw screen coordinates (x, y in pixels) as a fallback ONLY when a WebView/Compose/Flutter icon has no Accessibility node ID.",
+                    description = "Tap normalized screen coordinates (0..1000 scale: x=0 left..1000 right, y=0 top..1000 bottom) as a fallback ONLY when a WebView/Compose/Flutter/Canvas icon has no Accessibility node ID.",
                     props = mapOf(
-                        "x" to prop("INTEGER", "Horizontal screen coordinate in pixels"),
-                        "y" to prop("INTEGER", "Vertical screen coordinate in pixels")
+                        "x" to prop("INTEGER", "Normalized horizontal coordinate 0..1000 (0=left, 1000=right)"),
+                        "y" to prop("INTEGER", "Normalized vertical coordinate 0..1000 (0=top, 1000=bottom)")
                     ),
                     required = listOf("x", "y")
+                )
+            )
+            add(
+                func(
+                    name = "long_press",
+                    description = "Long-press a point using normalized 0..1000 coordinates (e.g., to open a context menu on a message or icon).",
+                    props = mapOf(
+                        "x" to prop("INTEGER", "Normalized horizontal coordinate 0..1000"),
+                        "y" to prop("INTEGER", "Normalized vertical coordinate 0..1000"),
+                        "duration_ms" to prop("INTEGER", "Optional press duration in ms (450..2500, default 650)")
+                    ),
+                    required = listOf("x", "y")
+                )
+            )
+            add(
+                func(
+                    name = "drag",
+                    description = "Drag from (x1, y1) to (x2, y2) using normalized 0..1000 coordinates (e.g., sliders, seek bars, notification shade, carousels, or drag-and-drop icons/cards). Set hold_before_drag=true when an item must be long-pressed before dragging.",
+                    props = mapOf(
+                        "x1" to prop("INTEGER", "Start normalized X (0..1000)"),
+                        "y1" to prop("INTEGER", "Start normalized Y (0..1000)"),
+                        "x2" to prop("INTEGER", "End normalized X (0..1000)"),
+                        "y2" to prop("INTEGER", "End normalized Y (0..1000)"),
+                        "duration_ms" to prop("INTEGER", "Optional drag duration in ms (200..2500, default 450)"),
+                        "hold_before_drag" to prop("BOOLEAN", "Optional: hold ~550ms at start point before dragging")
+                    ),
+                    required = listOf("x1", "y1", "x2", "y2")
                 )
             )
             add(

@@ -1189,6 +1189,12 @@ class FloatingBubbleService : Service() {
                 ActionOutcome(false, "Chưa bật quyền Trợ năng 'AItu - Trợ lý màn hình Orca' trong Cài đặt.")
             override suspend fun tapPoint(x: Int, y: Int, allowSensitive: Boolean): ActionOutcome =
                 ActionOutcome(false, "Chưa bật quyền Trợ năng 'AItu - Trợ lý màn hình Orca' trong Cài đặt.")
+            override suspend fun longPress(x: Int, y: Int, durationMs: Long, allowSensitive: Boolean): ActionOutcome =
+                ActionOutcome(false, "Chưa bật quyền Trợ năng 'AItu - Trợ lý màn hình Orca' trong Cài đặt.")
+            override suspend fun drag(
+                x1: Int, y1: Int, x2: Int, y2: Int, durationMs: Long, holdBeforeDrag: Boolean, allowSensitive: Boolean
+            ): ActionOutcome =
+                ActionOutcome(false, "Chưa bật quyền Trợ năng 'AItu - Trợ lý màn hình Orca' trong Cài đặt.")
             override suspend fun typeText(id: Int, text: String, submit: Boolean, allowSensitive: Boolean): ActionOutcome =
                 ActionOutcome(false, "Chưa bật quyền Trợ năng 'AItu - Trợ lý màn hình Orca' trong Cài đặt.")
             override suspend fun scroll(direction: String, allowSensitive: Boolean): ActionOutcome =

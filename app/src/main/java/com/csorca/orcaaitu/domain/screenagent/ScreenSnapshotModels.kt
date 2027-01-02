@@ -94,7 +94,8 @@ object ScreenTreeFormatter {
         val sb = StringBuilder()
         sb.append("app: ").append(snapshot.packageName.ifBlank { "unknown" }).append('\n')
         if (snapshot.screenWidth > 0 && snapshot.screenHeight > 0) {
-            sb.append("screen: ").append(snapshot.screenWidth).append('x').append(snapshot.screenHeight).append('\n')
+            sb.append("screen: ").append(snapshot.screenWidth).append('x').append(snapshot.screenHeight)
+                .append(" (coords: 0..1000)\n")
         }
         if (snapshot.activityLabel.isNotBlank()) {
             sb.append("title: ").append(snapshot.activityLabel.take(80)).append('\n')
@@ -128,7 +129,17 @@ object ScreenTreeFormatter {
                 }
             }
             if (node.bounds.isValid()) {
-                sb.append(" (").append(node.bounds.centerX).append(',').append(node.bounds.centerY).append(')')
+                val cx = if (snapshot.screenWidth > 0 && snapshot.screenHeight > 0) {
+                    ScreenCaptureHelper.pixelToNormalized(node.bounds.centerX, snapshot.screenWidth)
+                } else {
+                    node.bounds.centerX
+                }
+                val cy = if (snapshot.screenWidth > 0 && snapshot.screenHeight > 0) {
+                    ScreenCaptureHelper.pixelToNormalized(node.bounds.centerY, snapshot.screenHeight)
+                } else {
+                    node.bounds.centerY
+                }
+                sb.append(" (").append(cx).append(',').append(cy).append(')')
             }
             if (!node.isPassword && node.stateDescription.isNotBlank()) {
                 val safeState = node.stateDescription

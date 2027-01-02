@@ -48,4 +48,31 @@ class ScreenCaptureHelperTest {
             )
         )
     }
+
+    @Test
+    fun convertsNormalizedAndPixelCoordinatesSafely() {
+        assertEquals(0, ScreenCaptureHelper.normalizedToPixel(0, 1080))
+        assertEquals(540, ScreenCaptureHelper.normalizedToPixel(500, 1080))
+        assertEquals(1079, ScreenCaptureHelper.normalizedToPixel(1000, 1080))
+        assertEquals(2399, ScreenCaptureHelper.normalizedToPixel(1000, 2400))
+        assertEquals(-1, ScreenCaptureHelper.normalizedToPixel(-1, 1080))
+        assertEquals(-1, ScreenCaptureHelper.normalizedToPixel(1001, 1080))
+        assertEquals(-1, ScreenCaptureHelper.normalizedToPixel(500, 0))
+
+        assertEquals(0, ScreenCaptureHelper.pixelToNormalized(0, 1080))
+        assertEquals(500, ScreenCaptureHelper.pixelToNormalized(540, 1080))
+        assertEquals(500, ScreenCaptureHelper.pixelToNormalized(1200, 2400))
+        assertEquals(1000, ScreenCaptureHelper.pixelToNormalized(1080, 1080))
+        assertEquals(0, ScreenCaptureHelper.pixelToNormalized(10, 1))
+    }
+
+    @Test
+    fun detectsSegmentCrossingAabbBetweenStartMidAndEnd() {
+        val pwdBox = ScreenBounds(100, 660, 980, 780)
+        assertEquals(true, ScreenCaptureHelper.segmentIntersectsBounds(540, 240, 540, 2159, pwdBox))
+        assertEquals(true, ScreenCaptureHelper.segmentIntersectsBounds(0, 0, 1080, 1400, pwdBox))
+        assertEquals(true, ScreenCaptureHelper.segmentIntersectsBounds(540, 720, 540, 720, pwdBox))
+        assertEquals(false, ScreenCaptureHelper.segmentIntersectsBounds(100, 200, 900, 200, pwdBox))
+        assertEquals(false, ScreenCaptureHelper.segmentIntersectsBounds(0, 0, 50, 1000, pwdBox))
+    }
 }

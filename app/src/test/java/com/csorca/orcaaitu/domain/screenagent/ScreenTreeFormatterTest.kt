@@ -135,4 +135,25 @@ class ScreenTreeFormatterTest {
         )
         assertFalse(snap.fingerprint() == toggled.fingerprint())
     }
+
+    @Test
+    fun normalizesNodeCentersTo0To1000WhenScreenSizeProvided() {
+        val snap = ScreenSnapshot(
+            packageName = "com.example.app",
+            screenWidth = 1080,
+            screenHeight = 2400,
+            nodes = listOf(
+                ScreenUiNode(
+                    id = 1,
+                    className = "android.widget.Button",
+                    text = "Giữa màn",
+                    bounds = ScreenBounds(440, 1100, 640, 1300),
+                    isClickable = true
+                )
+            )
+        )
+        val formatted = ScreenTreeFormatter.formatForPrompt(snap)
+        assertTrue(formatted.contains("screen: 1080x2400 (coords: 0..1000)"))
+        assertTrue(formatted.contains("(500,500)"))
+    }
 }

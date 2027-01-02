@@ -14,7 +14,7 @@ data class SafetyDecision(
 
 object ScreenSafetyGate {
 
-    private val MUTATING_SCREEN_TOOLS = setOf("click_node", "type_text", "scroll", "tap_point")
+    private val MUTATING_SCREEN_TOOLS = setOf("click_node", "type_text", "scroll", "tap_point", "drag", "long_press")
 
     private val SENSITIVE_PACKAGES = setOf(
         "com.mservice.momotransfer",
@@ -142,22 +142,56 @@ object ScreenSafetyGate {
             if (node != null && isPasswordNode(node)) {
                 return SafetyDecision.confirm("Thao tác chạm vào ô mật khẩu/PIN/OTP. Bạn có chắc muốn tiếp tục?")
             }
-        } else if (toolName == "tap_point") {
-            val x = parseNodeId(args["x"])
-            val y = parseNodeId(args["y"])
-            if (x != null && y != null && snapshot != null) {
-                val hitsPassword = snapshot.nodes.any { node ->
-                    isPasswordNode(node) &&
-                        x in node.bounds.left..node.bounds.right &&
-                        y in node.bounds.top..node.bounds.bottom
-                }
-                if (hitsPassword) {
+        } else if (toolName == "tap_point" || toolName == "long_press") {
+            val rawX = parseNodeId(args["x"])
+            val rawY = parseNodeId(args["y"])
+            if (rawX != null && rawY != null && snapshot != null) {
+                val pt = toCheckPoint(rawX, rawY, snapshot)
+                if (pt != null && hitsPasswordPoint(pt.first, pt.second, snapshot)) {
                     return SafetyDecision.confirm("Thao tác chạm vào tọa độ ô mật khẩu/PIN/OTP. Bạn có chắc muốn tiếp tục?")
+                }
+            }
+        } else if (toolName == "drag") {
+            val rawX1 = parseNodeId(args["x1"])
+            val rawY1 = parseNodeId(args["y1"])
+            val rawX2 = parseNodeId(args["x2"])
+            val rawY2 = parseNodeId(args["y2"])
+            if (rawX1 != null && rawY1 != null && rawX2 != null && rawY2 != null && snapshot != null) {
+                val p1 = toCheckPoint(rawX1, rawY1, snapshot)
+                val p2 = toCheckPoint(rawX2, rawY2, snapshot)
+                val hits = if (p1 != null && p2 != null) {
+                    snapshot.nodes.any { node ->
+                        isPasswordNode(node) &&
+                            ScreenCaptureHelper.segmentIntersectsBounds(p1.first, p1.second, p2.first, p2.second, node.bounds)
+                    }
+                } else {
+                    false
+                }
+                if (hits) {
+                    return SafetyDecision.confirm("Thao tác kéo thả đi qua ô mật khẩu/PIN/OTP. Bạn có chắc muốn tiếp tục?")
                 }
             }
         }
 
         return SafetyDecision.ALLOW
+    }
+
+    private fun toCheckPoint(rawX: Int, rawY: Int, snapshot: ScreenSnapshot): Pair<Int, Int>? {
+        return if (snapshot.screenWidth > 0 && snapshot.screenHeight > 0) {
+            val px = ScreenCaptureHelper.normalizedToPixel(rawX, snapshot.screenWidth)
+            val py = ScreenCaptureHelper.normalizedToPixel(rawY, snapshot.screenHeight)
+            if (px < 0 || py < 0) null else px to py
+        } else {
+            rawX to rawY
+        }
+    }
+
+    private fun hitsPasswordPoint(x: Int, y: Int, snapshot: ScreenSnapshot): Boolean {
+        return snapshot.nodes.any { node ->
+            isPasswordNode(node) &&
+                x in node.bounds.left..node.bounds.right &&
+                y in node.bounds.top..node.bounds.bottom
+        }
     }
 
     fun isSensitivePackage(packageName: String): Boolean {

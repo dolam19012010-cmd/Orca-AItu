@@ -15,8 +15,10 @@ import android.os.Bundle
 import android.os.SystemClock
 import android.provider.Settings
 import android.util.Base64
+import android.util.DisplayMetrics
 import android.util.Log
 import android.view.Display
+import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityWindowInfo
@@ -511,9 +513,7 @@ class AituScreenAccessibilityService : AccessibilityService(), ScreenController 
         val primaryPkg = roots.firstOrNull()?.packageName?.toString().orEmpty()
         val snapshotPkg = sensitivePkg ?: primaryPkg
         var activityLabel = ""
-        val dm = resources.displayMetrics
-        val screenWidth = dm.widthPixels
-        val screenHeight = dm.heightPixels
+        val (screenWidth, screenHeight) = getRealScreenSize()
         val nodes = ArrayList<ScreenUiNode>(64)
         val locators = LinkedHashMap<Int, NodeLocator>(64)
 
@@ -799,6 +799,12 @@ class AituScreenAccessibilityService : AccessibilityService(), ScreenController 
     }
 
     override suspend fun tapPoint(x: Int, y: Int, allowSensitive: Boolean): ActionOutcome {
+        val (realW, realH) = getRealScreenSize()
+        val px = ScreenCaptureHelper.normalizedToPixel(x, realW)
+        val py = ScreenCaptureHelper.normalizedToPixel(y, realH)
+        if (px < 0 || py < 0) {
+            return ActionOutcome(false, "Tọa độ chuẩn hóa ($x,$y) phải nằm trong khoảng 0..1000.")
+        }
         val roots = acquireTargetAppRoots()
         if (roots.isEmpty() && !allowSensitive) {
             return ActionOutcome(false, "Không đọc được cửa sổ hiện tại, đã dừng chạm để an toàn.")
@@ -809,22 +815,148 @@ class AituScreenAccessibilityService : AccessibilityService(), ScreenController 
                 if (!allowSensitive && sensitivePkg != null) {
                     return ActionOutcome(false, "Đang ở ứng dụng ngân hàng/ví ($sensitivePkg), cần xác nhận lại trước khi chạm tọa độ.")
                 }
-                if (!allowSensitive && roots.any { hasLivePasswordNodeAt(it, x, y) }) {
+                if (!allowSensitive && roots.any { hasLivePasswordNodeAt(it, px, py) }) {
                     return ActionOutcome(false, "Tọa độ ($x,$y) nằm trên ô mật khẩu/PIN/OTP, đã dừng để an toàn.")
                 }
             } finally {
                 recycleAll(roots)
             }
         }
-        val dm = resources.displayMetrics
-        if (x < 0 || y < 0 || x >= dm.widthPixels || y >= dm.heightPixels) {
-            return ActionOutcome(false, "Tọa độ ($x,$y) nằm ngoài màn hình (${dm.widthPixels}x${dm.heightPixels}).")
-        }
-        val tapped = dispatchTapGesture(x.toFloat(), y.toFloat())
+        val tapped = dispatchTapGesture(px.toFloat(), py.toFloat())
         return if (tapped) {
-            ActionOutcome(true, "Đã chạm tọa độ ($x,$y).")
+            ActionOutcome(true, "Đã chạm tọa độ ($x,$y) [px=$px,$py].")
         } else {
             ActionOutcome(false, "Không thể chạm tọa độ ($x,$y).")
+        }
+    }
+
+    override suspend fun longPress(x: Int, y: Int, durationMs: Long, allowSensitive: Boolean): ActionOutcome {
+        val (realW, realH) = getRealScreenSize()
+        val px = ScreenCaptureHelper.normalizedToPixel(x, realW)
+        val py = ScreenCaptureHelper.normalizedToPixel(y, realH)
+        if (px < 0 || py < 0) {
+            return ActionOutcome(false, "Tọa độ chuẩn hóa ($x,$y) phải nằm trong khoảng 0..1000.")
+        }
+        val roots = acquireTargetAppRoots()
+        if (roots.isEmpty() && !allowSensitive) {
+            return ActionOutcome(false, "Không đọc được cửa sổ hiện tại, đã dừng nhấn giữ để an toàn.")
+        }
+        if (roots.isNotEmpty()) {
+            try {
+                val sensitivePkg = findSensitivePackage(roots)
+                if (!allowSensitive && sensitivePkg != null) {
+                    return ActionOutcome(false, "Đang ở ứng dụng ngân hàng/ví ($sensitivePkg), cần xác nhận lại trước khi nhấn giữ.")
+                }
+                if (!allowSensitive && roots.any { hasLivePasswordNodeAt(it, px, py) }) {
+                    return ActionOutcome(false, "Tọa độ ($x,$y) nằm trên ô mật khẩu/PIN/OTP, đã dừng để an toàn.")
+                }
+            } finally {
+                recycleAll(roots)
+            }
+        }
+        val clampedDuration = durationMs.coerceIn(450L, 2500L)
+        val pressed = dispatchTapGesture(px.toFloat(), py.toFloat(), durationMs = clampedDuration)
+        return if (pressed) {
+            ActionOutcome(true, "Đã nhấn giữ tọa độ ($x,$y) trong ${clampedDuration}ms.")
+        } else {
+            ActionOutcome(false, "Không thể nhấn giữ tọa độ ($x,$y).")
+        }
+    }
+
+    private fun hasLivePasswordNodeAlongSegment(
+        root: AccessibilityNodeInfo,
+        x1: Int,
+        y1: Int,
+        x2: Int,
+        y2: Int
+    ): Boolean {
+        val stack = ArrayDeque<AccessibilityNodeInfo>()
+        val tempRect = Rect()
+        var visited = 0
+        try {
+            stack.addLast(root)
+            while (stack.isNotEmpty() && visited < MAX_VISITED_NODES) {
+                val node = stack.removeLast()
+                visited++
+                try {
+                    if (!node.isVisibleToUser) continue
+                    val rawDesc = node.contentDescription?.toString().orEmpty()
+                    if (rawDesc == SKYDIVE_OVERLAY_TAG || rawDesc == BUBBLE_OVERLAY_TAG) continue
+
+                    node.getBoundsInScreen(tempRect)
+                    val b = ScreenBounds(tempRect.left, tempRect.top, tempRect.right, tempRect.bottom)
+                    if (b.isValid() &&
+                        ScreenCaptureHelper.segmentIntersectsBounds(x1, y1, x2, y2, b) &&
+                        isLivePasswordNode(node)
+                    ) {
+                        return true
+                    }
+                    for (i in node.childCount - 1 downTo 0) {
+                        node.getChild(i)?.let { stack.addLast(it) }
+                    }
+                } finally {
+                    if (node !== root) safeRecycle(node)
+                }
+            }
+        } finally {
+            while (stack.isNotEmpty()) {
+                val leftover = stack.removeLast()
+                if (leftover !== root) safeRecycle(leftover)
+            }
+        }
+        return false
+    }
+
+    override suspend fun drag(
+        x1: Int,
+        y1: Int,
+        x2: Int,
+        y2: Int,
+        durationMs: Long,
+        holdBeforeDrag: Boolean,
+        allowSensitive: Boolean
+    ): ActionOutcome {
+        val (realW, realH) = getRealScreenSize()
+        val px1 = ScreenCaptureHelper.normalizedToPixel(x1, realW)
+        val py1 = ScreenCaptureHelper.normalizedToPixel(y1, realH)
+        val px2 = ScreenCaptureHelper.normalizedToPixel(x2, realW)
+        val py2 = ScreenCaptureHelper.normalizedToPixel(y2, realH)
+        if (px1 < 0 || py1 < 0 || px2 < 0 || py2 < 0) {
+            return ActionOutcome(false, "Tọa độ kéo thả ($x1,$y1)->($x2,$y2) phải nằm trong khoảng 0..1000.")
+        }
+        if (px1 == px2 && py1 == py2) {
+            return ActionOutcome(false, "Điểm đầu và điểm cuối kéo thả trùng nhau.")
+        }
+        val roots = acquireTargetAppRoots()
+        if (roots.isEmpty() && !allowSensitive) {
+            return ActionOutcome(false, "Không đọc được cửa sổ hiện tại, đã dừng kéo thả để an toàn.")
+        }
+        if (roots.isNotEmpty()) {
+            try {
+                val sensitivePkg = findSensitivePackage(roots)
+                if (!allowSensitive && sensitivePkg != null) {
+                    return ActionOutcome(false, "Đang ở ứng dụng ngân hàng/ví ($sensitivePkg), cần xác nhận lại trước khi kéo thả.")
+                }
+                if (!allowSensitive && roots.any { hasLivePasswordNodeAlongSegment(it, px1, py1, px2, py2) }) {
+                    return ActionOutcome(false, "Đường kéo thả đi qua ô mật khẩu/PIN/OTP, đã dừng để an toàn.")
+                }
+            } finally {
+                recycleAll(roots)
+            }
+        }
+        val clampedDuration = durationMs.coerceIn(200L, 2500L)
+        val ok = if (holdBeforeDrag) {
+            dispatchHoldAndDragGesture(
+                px1.toFloat(), py1.toFloat(), px2.toFloat(), py2.toFloat(),
+                holdMs = 550L, dragMs = clampedDuration
+            )
+        } else {
+            dispatchSwipeGesture(px1.toFloat(), py1.toFloat(), px2.toFloat(), py2.toFloat(), clampedDuration)
+        }
+        return if (ok) {
+            ActionOutcome(true, "Đã kéo thả từ ($x1,$y1) đến ($x2,$y2).")
+        } else {
+            ActionOutcome(false, "Không thể kéo thả từ ($x1,$y1) đến ($x2,$y2).")
         }
     }
 
@@ -926,8 +1058,8 @@ class AituScreenAccessibilityService : AccessibilityService(), ScreenController 
             "UP", "LEFT" -> AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD
             else -> AccessibilityNodeInfo.ACTION_SCROLL_FORWARD
         }
-        val dm = resources.displayMetrics
-        val minVerticalHeightPx = (dm.heightPixels * 0.25f).toInt()
+        val (realW, realH) = getRealScreenSize()
+        val minVerticalHeightPx = (realH * 0.25f).toInt()
 
         val roots = acquireTargetAppRoots()
         if (roots.isNotEmpty()) {
@@ -956,18 +1088,18 @@ class AituScreenAccessibilityService : AccessibilityService(), ScreenController 
         }
 
         val (startX, startY, endX, endY, label) = if (isHorizontal) {
-            val cy = dm.heightPixels * 0.5f
+            val cy = realH * 0.5f
             if (isLeft) {
-                arrayOf(dm.widthPixels * 0.80f, cy, dm.widthPixels * 0.20f, cy, "Đã vuốt trái.")
+                arrayOf(realW * 0.80f, cy, realW * 0.20f, cy, "Đã vuốt trái.")
             } else {
-                arrayOf(dm.widthPixels * 0.20f, cy, dm.widthPixels * 0.80f, cy, "Đã vuốt phải.")
+                arrayOf(realW * 0.20f, cy, realW * 0.80f, cy, "Đã vuốt phải.")
             }
         } else {
-            val cx = dm.widthPixels * 0.5f
+            val cx = realW * 0.5f
             if (isUp) {
-                arrayOf(cx, dm.heightPixels * 0.30f, cx, dm.heightPixels * 0.72f, "Đã vuốt cuộn lên.")
+                arrayOf(cx, realH * 0.30f, cx, realH * 0.72f, "Đã vuốt cuộn lên.")
             } else {
-                arrayOf(cx, dm.heightPixels * 0.72f, cx, dm.heightPixels * 0.28f, "Đã vuốt cuộn xuống.")
+                arrayOf(cx, realH * 0.72f, cx, realH * 0.28f, "Đã vuốt cuộn xuống.")
             }
         }
         val swiped = dispatchSwipeGesture(startX as Float, startY as Float, endX as Float, endY as Float, 260L)
@@ -1185,22 +1317,30 @@ class AituScreenAccessibilityService : AccessibilityService(), ScreenController 
                     node.getBoundsInScreen(tempRect)
                     var score = 0
                     val boundsExact = tempRect == locator.bounds
+                    val boundsClose = !boundsExact &&
+                        kotlin.math.abs(tempRect.left - locator.bounds.left) <= 12 &&
+                        kotlin.math.abs(tempRect.top - locator.bounds.top) <= 12 &&
+                        kotlin.math.abs(tempRect.right - locator.bounds.right) <= 12 &&
+                        kotlin.math.abs(tempRect.bottom - locator.bounds.bottom) <= 12
                     val idExact = locator.viewId.isNotBlank() && node.viewIdResourceName == locator.viewId
                     val textExact = locator.text.isNotBlank() && !node.isPassword && node.text?.toString()?.trim() == locator.text
                     val descExact = locator.contentDesc.isNotBlank() && !node.isPassword && node.contentDescription?.toString()?.trim() == locator.contentDesc
 
                     if (boundsExact) score += 8
+                    else if (boundsClose) score += 6
                     if (idExact) score += 6
                     if (textExact) score += 5
                     if (descExact) score += 5
                     if (locator.isEditable && node.isEditable) score += 2
                     if (locator.isClickable && node.isClickable) score += 1
 
-                    // Prevent bounds-only false match when node text or viewId actively disagrees
+                    // Prevent bounds-only false match when node id, text, or contentDesc actively disagrees
                     val hasDisagreeingId = locator.viewId.isNotBlank() && !node.viewIdResourceName.isNullOrBlank() && !idExact
                     val hasDisagreeingText = locator.text.isNotBlank() && !node.isPassword && !node.text.isNullOrBlank() && !textExact
-                    val acceptable = score >= 8 && !hasDisagreeingId && !hasDisagreeingText &&
-                        (idExact || textExact || descExact || (boundsExact && (locator.text.isBlank() && locator.viewId.isBlank())))
+                    val hasDisagreeingDesc = locator.contentDesc.isNotBlank() && !node.isPassword && !node.contentDescription.isNullOrBlank() && !descExact
+                    val acceptable = score >= 8 && !hasDisagreeingId && !hasDisagreeingText && !hasDisagreeingDesc &&
+                        (idExact || textExact || descExact ||
+                            (boundsExact && locator.text.isBlank() && locator.viewId.isBlank() && locator.contentDesc.isBlank()))
 
                     if (acceptable && score > bestScore) {
                         if (best != null && best !== root) safeRecycle(best)
@@ -1290,10 +1430,34 @@ class AituScreenAccessibilityService : AccessibilityService(), ScreenController 
         )
     }
 
-    private suspend fun dispatchTapGesture(x: Float, y: Float): Boolean =
+    // Use physical screen bounds (including nav/status bars) so coordinates match takeScreenshot & dispatchGesture
+    private fun getRealScreenSize(): Pair<Int, Int> {
+        try {
+            val wm = getSystemService(WindowManager::class.java)
+            if (wm != null) {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    val bounds = wm.maximumWindowMetrics.bounds
+                    if (bounds.width() > 0 && bounds.height() > 0) {
+                        return bounds.width() to bounds.height()
+                    }
+                } else {
+                    val real = DisplayMetrics()
+                    @Suppress("DEPRECATION")
+                    wm.defaultDisplay?.getRealMetrics(real)
+                    if (real.widthPixels > 0 && real.heightPixels > 0) {
+                        return real.widthPixels to real.heightPixels
+                    }
+                }
+            }
+        } catch (_: Exception) {}
+        val dm = resources.displayMetrics
+        return dm.widthPixels to dm.heightPixels
+    }
+
+    private suspend fun dispatchTapGesture(x: Float, y: Float, durationMs: Long = 60L): Boolean =
         suspendCancellableCoroutine { cont ->
             val path = Path().apply { moveTo(x, y) }
-            val stroke = GestureDescription.StrokeDescription(path, 0L, 60L)
+            val stroke = GestureDescription.StrokeDescription(path, 0L, durationMs)
             val gesture = GestureDescription.Builder().addStroke(stroke).build()
             val dispatched = dispatchGesture(
                 gesture,
@@ -1311,6 +1475,75 @@ class AituScreenAccessibilityService : AccessibilityService(), ScreenController 
                 cont.resume(false)
             }
         }
+
+    private suspend fun dispatchHoldAndDragGesture(
+        x1: Float, y1: Float, x2: Float, y2: Float, holdMs: Long, dragMs: Long
+    ): Boolean {
+        // Must reuse the exact dispatched StrokeDescription instance so Android continues the same pointer ID
+        val holdPath = Path().apply { moveTo(x1, y1) }
+        val holdStroke = GestureDescription.StrokeDescription(holdPath, 0L, holdMs, true)
+        var dragDispatched = false
+        val holdCompleted = try {
+            suspendCancellableCoroutine<Boolean> { cont ->
+                val holdGesture = GestureDescription.Builder().addStroke(holdStroke).build()
+                val dispatched = dispatchGesture(
+                    holdGesture,
+                    object : GestureResultCallback() {
+                        override fun onCompleted(gestureDescription: GestureDescription?) {
+                            if (cont.isActive) cont.resume(true)
+                        }
+                        override fun onCancelled(gestureDescription: GestureDescription?) {
+                            if (cont.isActive) cont.resume(false)
+                        }
+                    },
+                    null
+                )
+                if (!dispatched && cont.isActive) {
+                    cont.resume(false)
+                }
+            }
+        } catch (e: CancellationException) {
+            releaseContinuedStroke(holdStroke, x1, y1)
+            throw e
+        }
+        if (!holdCompleted) return false
+        return try {
+            suspendCancellableCoroutine<Boolean> { cont ->
+                val movePath = Path().apply {
+                    moveTo(x1, y1)
+                    lineTo(x2, y2)
+                }
+                val dragStroke = holdStroke.continueStroke(movePath, 0L, dragMs, false)
+                val dragGesture = GestureDescription.Builder().addStroke(dragStroke).build()
+                val dispatched = dispatchGesture(
+                    dragGesture,
+                    object : GestureResultCallback() {
+                        override fun onCompleted(gestureDescription: GestureDescription?) {
+                            if (cont.isActive) cont.resume(true)
+                        }
+                        override fun onCancelled(gestureDescription: GestureDescription?) {
+                            if (cont.isActive) cont.resume(false)
+                        }
+                    },
+                    null
+                )
+                dragDispatched = dispatched
+                if (!dispatched && cont.isActive) {
+                    cont.resume(false)
+                }
+            }
+        } catch (e: CancellationException) {
+            if (!dragDispatched) releaseContinuedStroke(holdStroke, x1, y1)
+            throw e
+        }
+    }
+
+    private fun releaseContinuedStroke(stroke: GestureDescription.StrokeDescription, x: Float, y: Float) {
+        try {
+            val endStroke = stroke.continueStroke(Path().apply { moveTo(x, y) }, 0L, 1L, false)
+            dispatchGesture(GestureDescription.Builder().addStroke(endStroke).build(), null, null)
+        } catch (_: Exception) {}
+    }
 
     private suspend fun dispatchSwipeGesture(
         x1: Float, y1: Float, x2: Float, y2: Float, durationMs: Long

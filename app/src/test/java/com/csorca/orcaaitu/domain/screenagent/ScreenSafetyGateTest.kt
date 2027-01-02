@@ -146,4 +146,56 @@ class ScreenSafetyGateTest {
             ScreenSafetyGate.evaluate("open_settings", mapOf("section" to "wifi"), snap).requiresConfirmation
         )
     }
+
+    @Test
+    fun guardsNormalizedCoordinatesForTapLongPressAndDragAcrossPasswordField() {
+        val snap = ScreenSnapshot(
+            packageName = "com.example.auth",
+            screenWidth = 1080,
+            screenHeight = 2400,
+            nodes = listOf(
+                ScreenUiNode(
+                    id = 1,
+                    className = "android.widget.EditText",
+                    bounds = ScreenBounds(100, 1000, 980, 1400),
+                    isEditable = true,
+                    isPassword = true
+                )
+            )
+        )
+        assertTrue(ScreenSafetyGate.evaluate("tap_point", mapOf("x" to 500, "y" to 500), snap).requiresConfirmation)
+        assertFalse(ScreenSafetyGate.evaluate("tap_point", mapOf("x" to 500, "y" to 100), snap).requiresConfirmation)
+        assertTrue(ScreenSafetyGate.evaluate("long_press", mapOf("x" to 500, "y" to 500), snap).requiresConfirmation)
+        assertTrue(
+            ScreenSafetyGate.evaluate("drag", mapOf("x1" to 500, "y1" to 100, "x2" to 500, "y2" to 900), snap).requiresConfirmation
+        )
+        val narrowPwdSnap = ScreenSnapshot(
+            packageName = "com.example.auth",
+            screenWidth = 1080,
+            screenHeight = 2400,
+            nodes = listOf(
+                ScreenUiNode(
+                    id = 1,
+                    className = "android.widget.EditText",
+                    bounds = ScreenBounds(100, 660, 980, 780),
+                    isEditable = true,
+                    isPassword = true
+                )
+            )
+        )
+        assertTrue(
+            "Drag crossing narrow password box between start/mid/end must be blocked",
+            ScreenSafetyGate.evaluate("drag", mapOf("x1" to 500, "y1" to 100, "x2" to 500, "y2" to 900), narrowPwdSnap).requiresConfirmation
+        )
+        assertFalse(
+            ScreenSafetyGate.evaluate("drag", mapOf("x1" to 100, "y1" to 100, "x2" to 900, "y2" to 100), snap).requiresConfirmation
+        )
+        val bankSnap = ScreenSnapshot(packageName = "com.mservice.momotransfer", screenWidth = 1080, screenHeight = 2400, nodes = emptyList())
+        assertTrue(
+            ScreenSafetyGate.evaluate("drag", mapOf("x1" to 100, "y1" to 100, "x2" to 900, "y2" to 100), bankSnap).requiresConfirmation
+        )
+        assertTrue(
+            ScreenSafetyGate.evaluate("long_press", mapOf("x" to 200, "y" to 200), bankSnap).requiresConfirmation
+        )
+    }
 }
