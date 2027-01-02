@@ -9,6 +9,7 @@
 
 ## 2. Bất biến Kỹ thuật Bắt buộc
 - **Coroutine & Concurrency:** Không bao giờ nuốt `CancellationException`. Mọi buffer/state dùng chung giữa luồng phải có `synchronized`, `@Volatile` hoặc `Atomic*`. Mọi `ValueAnimator.INFINITE` khởi tạo qua `post`/`postDelayed` phải giữ `Runnable` + cờ trạng thái để hủy sạch.
+- **Comment tối giản:** Chỉ giữ comment ngắn giải thích lý do đặc biệt (OEM/OS, TOCTOU, binder recycle, vòng đời); tuyệt đối không thêm KDoc/comment thừa giải thích code hiển nhiên.
 - **Mạng & Streaming:** Mọi failover đa key phải có trần thời gian toàn cục cố định (không reset khi nhảy key). Watchdog stream tách 2 pha (chờ TTFB vs. nghẽn giữa dòng). Chỉ báo "mất mạng" khi `NET_CAPABILITY_VALIDATED` thất bại hoặc `UnknownHostException`. Không cấp phát `Drawable`/`Paint` mới trong `TextWatcher`.
 - **Overlay OEM & Compose:** Trên `TYPE_APPLICATION_OVERLAY`, không ép `setOnLongClickListener` dán đè lên ô đã có chữ — phân biệt ô trống (dán nhanh) và ô có chữ (giữ native selection + toolbar cắt/chép/dán/chọn tất cả, tắt `ActionMode.TYPE_FLOATING` chống crash OEM). Trong Compose, dọn vùng chọn khi thu gọn `SelectionContainer`.
 - **Skydive Screen Agent & Voice:**

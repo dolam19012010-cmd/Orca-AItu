@@ -67,4 +67,52 @@ internal object FloatingBubbleVoiceHelper {
     fun shouldShowThinkingChips(hasFocus: Boolean, text: CharSequence?): Boolean {
         return hasFocus || !text.isNullOrBlank()
     }
+
+    enum class BubbleDragZone {
+        NONE,
+        DISMISS,
+        SKYDIVE
+    }
+
+    fun resolveBubbleDragZone(
+        bubbleCenterX: Float,
+        bubbleCenterY: Float,
+        dismissCenterX: Float,
+        dismissCenterY: Float,
+        dismissThresholdPx: Float,
+        skydiveEnabled: Boolean,
+        skydiveCenterX: Float,
+        skydiveCenterY: Float,
+        skydiveThresholdPx: Float
+    ): BubbleDragZone {
+        val dismissDist = if (dismissThresholdPx > 0f) {
+            Math.hypot(
+                (bubbleCenterX - dismissCenterX).toDouble(),
+                (bubbleCenterY - dismissCenterY).toDouble()
+            ).toFloat()
+        } else {
+            Float.POSITIVE_INFINITY
+        }
+        val skydiveDist = if (skydiveEnabled && skydiveThresholdPx > 0f) {
+            Math.hypot(
+                (bubbleCenterX - skydiveCenterX).toDouble(),
+                (bubbleCenterY - skydiveCenterY).toDouble()
+            ).toFloat()
+        } else {
+            Float.POSITIVE_INFINITY
+        }
+
+        val inDismiss = dismissDist < dismissThresholdPx
+        val inSkydive = skydiveDist < skydiveThresholdPx
+        return when {
+            inDismiss && inSkydive -> if (skydiveDist < dismissDist) BubbleDragZone.SKYDIVE else BubbleDragZone.DISMISS
+            inDismiss -> BubbleDragZone.DISMISS
+            inSkydive -> BubbleDragZone.SKYDIVE
+            else -> BubbleDragZone.NONE
+        }
+    }
+
+    fun computeSafePostSkydiveY(initialY: Int, minSafeY: Int, maxY: Int): Int {
+        return initialY.coerceIn(minSafeY, maxY.coerceAtLeast(minSafeY))
+    }
 }

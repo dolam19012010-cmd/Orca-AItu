@@ -749,7 +749,7 @@ class FloatingBubbleService : Service() {
                 primaryActionLabel = "Mở Cài đặt",
                 onPrimaryAction = {
                     try {
-                        startActivity(OemSurvivalHelper.getAppDetailsSettingsIntent(this))
+                        startActivity(OemSurvivalHelper.getAppDetailsSettingsIntent(this).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                     } catch (_: Exception) {}
                     skydiveOverlay.dismissImmediate()
                     updateShakeDetectorState()
@@ -1756,6 +1756,10 @@ class FloatingBubbleService : Service() {
     private var dismissTargetView: FrameLayout? = null
     private var dismissCircleView: FrameLayout? = null
     private var isOverDismissTarget = false
+    private var skydiveTargetView: FrameLayout? = null
+    private var skydiveCircleView: FrameLayout? = null
+    private var skydiveLabelView: TextView? = null
+    private var isOverSkydiveTarget = false
     private var isAttachedLeft = true
     private var lastCollapsedX = 0
     private var lastCollapsedY = 0
@@ -1820,6 +1824,8 @@ class FloatingBubbleService : Service() {
                         isScreenOn = false
                         updateShakeDetectorState(forceScreenOff = true)
                         stopTextShimmer(null); liveStatusShimmerAnimator?.cancel(); liveStatusShimmerAnimator = null
+                        hideDismissTarget(immediate = true)
+                        hideSkydiveTarget(immediate = true)
                         cleanupVoiceRecording()
                         cleanupSkydiveAndWakeWord(dismissOverlay = true)
                         try { com.csorca.orcaaitu.domain.voice.VoiceBriefingManager.getInstance(this@FloatingBubbleService).stop() } catch (_: Exception) {}
@@ -2364,6 +2370,7 @@ class FloatingBubbleService : Service() {
         bubbleRootView = rootLayout
 
         createDismissTargetView()
+        createSkydiveTargetView()
         renderCollapsedBubble(rootLayout)
 
         try {
@@ -2481,6 +2488,7 @@ class FloatingBubbleService : Service() {
         }
 
         val container = FrameLayout(this).apply {
+            contentDescription = AituScreenAccessibilityService.BUBBLE_OVERLAY_TAG
             visibility = View.GONE
             alpha = 0f
             scaleX = 0.8f
@@ -2522,8 +2530,8 @@ class FloatingBubbleService : Service() {
 
     private fun showDismissTarget() {
         val target = dismissTargetView ?: return
-        target.animate().cancel()
-        dismissCircleView?.animate()?.cancel()
+        target.animate().setListener(null).cancel()
+        dismissCircleView?.animate()?.setListener(null)?.cancel()
         target.visibility = View.VISIBLE
         target.animate()
             .alpha(1f)
@@ -2536,8 +2544,8 @@ class FloatingBubbleService : Service() {
 
     private fun hideDismissTarget(immediate: Boolean = false) {
         val target = dismissTargetView ?: return
-        target.animate().cancel()
-        dismissCircleView?.animate()?.cancel()
+        target.animate().setListener(null).cancel()
+        dismissCircleView?.animate()?.setListener(null)?.cancel()
         isOverDismissTarget = false
 
         (dismissCircleView?.background as? GradientDrawable)?.apply {
@@ -2565,6 +2573,207 @@ class FloatingBubbleService : Service() {
                 target.alpha = 0f
             }
             .start()
+    }
+
+    private fun createSkydiveTargetView() {
+        if (skydiveTargetView != null) return
+        val circleSize = dpToPx(56)
+        val params = WindowManager.LayoutParams(
+            dpToPx(96),
+            dpToPx(100),
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+            PixelFormat.TRANSLUCENT
+        ).apply {
+            gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
+            y = dpToPx(24)
+        }
+
+        val container = FrameLayout(this).apply {
+            contentDescription = AituScreenAccessibilityService.BUBBLE_OVERLAY_TAG
+            visibility = View.GONE
+            alpha = 0f
+            scaleX = 0.8f
+            scaleY = 0.8f
+        }
+
+        val column = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+            setPadding(0, dpToPx(14), 0, 0)
+            layoutParams = FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            )
+        }
+
+        val circle = FrameLayout(this).apply {
+            layoutParams = LinearLayout.LayoutParams(circleSize, circleSize)
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(Color.parseColor("#CC0F172A"))
+                setStroke(dpToPxFloat(1.5f).toInt().coerceAtLeast(1), Color.parseColor("#9938BDF8"))
+            }
+            elevation = dpToPx(8).toFloat()
+        }
+
+        val logo = ImageView(this).apply {
+            setImageResource(R.drawable.ic_aitu_logo)
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            val s = dpToPx(28)
+            layoutParams = FrameLayout.LayoutParams(s, s).apply {
+                gravity = Gravity.CENTER
+            }
+        }
+        circle.addView(logo)
+
+        val label = TextView(this).apply {
+            text = "Orca"
+            setTextColor(Color.parseColor("#E0F2FE"))
+            textSize = 10.5f
+            typeface = Typeface.DEFAULT_BOLD
+            gravity = Gravity.CENTER
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply {
+                topMargin = dpToPx(8)
+            }
+        }
+
+        column.addView(circle)
+        column.addView(label)
+        container.addView(column)
+
+        skydiveTargetView = container
+        skydiveCircleView = circle
+        skydiveLabelView = label
+
+        try {
+            windowManager.addView(container, params)
+        } catch (e: Exception) {
+            Log.e(TAG, "Lỗi tạo skydiveTargetView: ${e.message}")
+            skydiveTargetView = null
+            skydiveCircleView = null
+            skydiveLabelView = null
+        }
+    }
+
+    private fun showSkydiveTarget() {
+        val target = skydiveTargetView ?: return
+        target.animate().setListener(null).cancel()
+        skydiveCircleView?.animate()?.setListener(null)?.cancel()
+        target.visibility = View.VISIBLE
+        target.animate()
+            .alpha(1f)
+            .scaleX(1f)
+            .scaleY(1f)
+            .setDuration(160)
+            .start()
+        updateSkydiveTargetHover(false)
+    }
+
+    private fun hideSkydiveTarget(immediate: Boolean = false) {
+        isOverSkydiveTarget = false
+        val target = skydiveTargetView ?: return
+        target.animate().setListener(null).cancel()
+        skydiveCircleView?.animate()?.setListener(null)?.cancel()
+        isOverSkydiveTarget = false
+
+        (skydiveCircleView?.background as? GradientDrawable)?.apply {
+            setColor(Color.parseColor("#CC0F172A"))
+            setStroke(dpToPxFloat(1.5f).toInt().coerceAtLeast(1), Color.parseColor("#9938BDF8"))
+        }
+        skydiveCircleView?.scaleX = 1.0f
+        skydiveCircleView?.scaleY = 1.0f
+        skydiveLabelView?.setTextColor(Color.parseColor("#E0F2FE"))
+
+        if (immediate) {
+            target.alpha = 0f
+            target.scaleX = 0.8f
+            target.scaleY = 0.8f
+            target.visibility = View.GONE
+            return
+        }
+
+        target.animate()
+            .alpha(0f)
+            .scaleX(0.8f)
+            .scaleY(0.8f)
+            .setDuration(140)
+            .withEndAction {
+                target.visibility = View.GONE
+                target.alpha = 0f
+            }
+            .start()
+    }
+
+    private fun updateSkydiveTargetHover(isHovered: Boolean) {
+        val circle = skydiveCircleView ?: return
+        if (isOverSkydiveTarget == isHovered) return
+        isOverSkydiveTarget = isHovered
+        circle.animate().setListener(null).cancel()
+        if (isHovered) {
+            triggerHapticFeedback()
+            circle.animate().scaleX(1.24f).scaleY(1.24f).setDuration(120).start()
+            (circle.background as? GradientDrawable)?.apply {
+                setColor(Color.parseColor("#0284C7"))
+                setStroke(dpToPx(2), Color.WHITE)
+            }
+            skydiveLabelView?.setTextColor(Color.WHITE)
+        } else {
+            circle.animate().scaleX(1.0f).scaleY(1.0f).setDuration(120).start()
+            (circle.background as? GradientDrawable)?.apply {
+                setColor(Color.parseColor("#CC0F172A"))
+                setStroke(dpToPxFloat(1.5f).toInt().coerceAtLeast(1), Color.parseColor("#9938BDF8"))
+            }
+            skydiveLabelView?.setTextColor(Color.parseColor("#E0F2FE"))
+        }
+    }
+
+    private fun activateSkydiveDirectlyFromGesture() {
+        if (isDestroyedService || !isScreenOn || isExpanded) return
+        val hasMicPerm = ContextCompat.checkSelfPermission(
+            this,
+            Manifest.permission.RECORD_AUDIO
+        ) == PackageManager.PERMISSION_GRANTED
+        if (!hasMicPerm) {
+            skydiveOverlay.showResult(
+                message = "Chưa có quyền Micro để mở Orca tự động hóa. Mở Cài đặt AItu để cấp quyền.",
+                isError = true,
+                primaryActionLabel = "Mở Cài đặt",
+                onPrimaryAction = {
+                    try {
+                        startActivity(OemSurvivalHelper.getAppDetailsSettingsIntent(this).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                    } catch (_: Exception) {}
+                    skydiveOverlay.dismissImmediate()
+                    updateShakeDetectorState()
+                },
+                onDismiss = { updateShakeDetectorState() },
+                autoDismissMs = 5500L
+            )
+            bubbleLifecycleHandler.removeCallbacks(toState2Runnable)
+            bubbleLifecycleHandler.postDelayed(toState2Runnable, 2000L)
+            return
+        }
+        if (!SpeechRecognizer.isRecognitionAvailable(this)) {
+            Toast.makeText(this, "Thiết bị chưa có dịch vụ nhận diện giọng nói.", Toast.LENGTH_SHORT).show()
+            bubbleLifecycleHandler.removeCallbacks(toState2Runnable)
+            bubbleLifecycleHandler.postDelayed(toState2Runnable, 2000L)
+            return
+        }
+        if (isSkydiveOrWakeBusy()) {
+            cleanupSkydiveAndWakeWord(dismissOverlay = true)
+        }
+        try {
+            com.csorca.orcaaitu.domain.voice.VoiceBriefingManager.getInstance(this).stop()
+        } catch (_: Exception) {}
+
+        isSkydiveSessionActive = true
+        consecutiveSilenceCount = 0
+        didAutoRetrySkydiveCmd = false
+        triggerDoubleHapticFeedback()
+        startSkydiveCommandListening(keepMicFgs = false)
     }
 
     private fun updateDismissTargetHover(isHovered: Boolean) {
@@ -2835,6 +3044,9 @@ class FloatingBubbleService : Service() {
                                 activeBubbleView?.scaleY = 1.0f
                             }
                             showDismissTarget()
+                            if (!isSkydiveSessionActive && !isSkydiveRunningAgent) {
+                                showSkydiveTarget()
+                            }
                         }
                     }
 
@@ -2849,11 +3061,19 @@ class FloatingBubbleService : Service() {
 
                         val bubbleCenterX = p.x + bubbleSize / 2f
                         val bubbleCenterY = p.y + bubbleSize / 2f
-                        val targetCenterX = dm.widthPixels / 2f
-                        val targetCenterY = dm.heightPixels - dpToPx(56 + 42).toFloat()
-                        val dist = Math.hypot((bubbleCenterX - targetCenterX).toDouble(), (bubbleCenterY - targetCenterY).toDouble()).toFloat()
-                        val hoverThreshold = dpToPx(76).toFloat()
-                        updateDismissTargetHover(dist < hoverThreshold)
+                        val zone = FloatingBubbleVoiceHelper.resolveBubbleDragZone(
+                            bubbleCenterX = bubbleCenterX,
+                            bubbleCenterY = bubbleCenterY,
+                            dismissCenterX = dm.widthPixels / 2f,
+                            dismissCenterY = dm.heightPixels - dpToPx(56 + 42).toFloat(),
+                            dismissThresholdPx = dpToPx(76).toFloat(),
+                            skydiveEnabled = skydiveTargetView != null && !isSkydiveSessionActive && !isSkydiveRunningAgent,
+                            skydiveCenterX = dm.widthPixels / 2f,
+                            skydiveCenterY = dpToPx(24 + 14 + 28).toFloat(),
+                            skydiveThresholdPx = dpToPx(78).toFloat()
+                        )
+                        updateDismissTargetHover(zone == FloatingBubbleVoiceHelper.BubbleDragZone.DISMISS)
+                        updateSkydiveTargetHover(zone == FloatingBubbleVoiceHelper.BubbleDragZone.SKYDIVE)
                     }
                     true
                 }
@@ -2871,13 +3091,37 @@ class FloatingBubbleService : Service() {
 
                     if (isDragging && isOverDismissTarget) {
                         hideDismissTarget(immediate = true)
+                        hideSkydiveTarget(immediate = true)
                         UserPreferences.getInstance(this@FloatingBubbleService).setFloatingBubbleEnabled(false)
                         Toast.makeText(this@FloatingBubbleService, "Đã đóng bong bóng chat", Toast.LENGTH_SHORT).show()
                         stopSelf()
                         return@setOnTouchListener true
                     }
 
+                    if (isDragging && isOverSkydiveTarget) {
+                        hideDismissTarget(immediate = true)
+                        hideSkydiveTarget(immediate = true)
+                        val targetX = if (isAttachedLeft) dpToPx(8) else screenWidth - bubbleSize - dpToPx(8)
+                        val targetY = FloatingBubbleVoiceHelper.computeSafePostSkydiveY(initialY, dpToPx(110), maxY)
+                        p.x = targetX
+                        p.y = targetY
+                        lastCollapsedX = targetX
+                        lastCollapsedY = targetY
+                        currentBubbleState = BubbleState.STATE_1_ACTIVE
+                        activeBubbleView?.alpha = 1.0f
+                        activeBubbleView?.scaleX = 1.0f
+                        activeBubbleView?.scaleY = 1.0f
+                        try {
+                            if (bubbleRootView?.isAttachedToWindow == true) {
+                                windowManager.updateViewLayout(bubbleRootView, p)
+                            }
+                        } catch (_: Exception) {}
+                        activateSkydiveDirectlyFromGesture()
+                        return@setOnTouchListener true
+                    }
+
                     hideDismissTarget(immediate = false)
+                    hideSkydiveTarget(immediate = false)
 
                     if (isClick) {
                         if (isSkydiveSessionActive || isSkydiveRunningAgent) {
@@ -2956,6 +3200,7 @@ class FloatingBubbleService : Service() {
                     velocityTracker = null
                     bubbleLifecycleHandler.removeCallbacks(bubbleLongPressRunnable)
                     hideDismissTarget(immediate = true)
+                    hideSkydiveTarget(immediate = true)
                     isDragging = false
                     isClick = false
 
@@ -3239,6 +3484,7 @@ class FloatingBubbleService : Service() {
         if (isCollapsing || !isExpanded) return
         isCollapsing = true
         hideDismissTarget(immediate = true)
+        hideSkydiveTarget(immediate = true)
 
         cleanupEditorHandlesAndToolbar(prewarmedCardShell)
         prewarmedCardShell?.thinkingChipRow?.let {
@@ -5165,6 +5411,7 @@ class FloatingBubbleService : Service() {
         bubbleLifecycleHandler.removeCallbacks(toState3Runnable)
         bubbleLifecycleHandler.removeCallbacks(delayedShakeSyncRunnable)
         hideDismissTarget(immediate = true)
+        hideSkydiveTarget(immediate = true)
         currentAnimator?.cancel()
         isCollapsing = false
         updateShakeDetectorState()
@@ -5661,6 +5908,7 @@ class FloatingBubbleService : Service() {
         dialogRenderer.dismissActiveDialogs()
         taskBoardController.clearSessionTransientState()
         hideDismissTarget(immediate = true)
+        hideSkydiveTarget(immediate = true)
 
         screenReceiver?.let {
             try { unregisterReceiver(it) } catch (_: Exception) {}
@@ -5707,6 +5955,18 @@ class FloatingBubbleService : Service() {
         }
         dismissTargetView = null
         dismissCircleView = null
+        skydiveTargetView?.let {
+            try {
+                if (it.isAttachedToWindow) {
+                    windowManager.removeView(it)
+                }
+            } catch (e: Exception) {
+                Log.e(TAG, "Lỗi khi gỡ bỏ skydiveTargetView: ${e.message}")
+            }
+        }
+        skydiveTargetView = null
+        skydiveCircleView = null
+        skydiveLabelView = null
         activeBubbleView = null
         unreadDotView = null
         pixelMeadowOrbBitmap?.let { if (!it.isRecycled) it.recycle() }

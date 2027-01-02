@@ -220,4 +220,90 @@ class FloatingBubbleVoiceHelperTest {
         assertFalse(FloatingBubbleVoiceHelper.shouldShowThinkingChips(hasFocus = false, text = "   "))
         assertFalse(FloatingBubbleVoiceHelper.shouldShowThinkingChips(hasFocus = false, text = "\n\t"))
     }
+
+    @Test
+    fun testResolveBubbleDragZone_allZonesAndTieBreak() {
+        assertEquals(
+            FloatingBubbleVoiceHelper.BubbleDragZone.SKYDIVE,
+            FloatingBubbleVoiceHelper.resolveBubbleDragZone(
+                bubbleCenterX = 540f,
+                bubbleCenterY = 180f,
+                dismissCenterX = 540f,
+                dismissCenterY = 2100f,
+                dismissThresholdPx = 180f,
+                skydiveEnabled = true,
+                skydiveCenterX = 540f,
+                skydiveCenterY = 170f,
+                skydiveThresholdPx = 180f
+            )
+        )
+
+        assertEquals(
+            FloatingBubbleVoiceHelper.BubbleDragZone.DISMISS,
+            FloatingBubbleVoiceHelper.resolveBubbleDragZone(
+                bubbleCenterX = 540f,
+                bubbleCenterY = 2080f,
+                dismissCenterX = 540f,
+                dismissCenterY = 2100f,
+                dismissThresholdPx = 180f,
+                skydiveEnabled = true,
+                skydiveCenterX = 540f,
+                skydiveCenterY = 170f,
+                skydiveThresholdPx = 180f
+            )
+        )
+
+        assertEquals(
+            FloatingBubbleVoiceHelper.BubbleDragZone.NONE,
+            FloatingBubbleVoiceHelper.resolveBubbleDragZone(
+                bubbleCenterX = 200f,
+                bubbleCenterY = 1100f,
+                dismissCenterX = 540f,
+                dismissCenterY = 2100f,
+                dismissThresholdPx = 180f,
+                skydiveEnabled = true,
+                skydiveCenterX = 540f,
+                skydiveCenterY = 170f,
+                skydiveThresholdPx = 180f
+            )
+        )
+
+        assertEquals(
+            FloatingBubbleVoiceHelper.BubbleDragZone.NONE,
+            FloatingBubbleVoiceHelper.resolveBubbleDragZone(
+                bubbleCenterX = 540f,
+                bubbleCenterY = 180f,
+                dismissCenterX = 540f,
+                dismissCenterY = 2100f,
+                dismissThresholdPx = 180f,
+                skydiveEnabled = false,
+                skydiveCenterX = 540f,
+                skydiveCenterY = 170f,
+                skydiveThresholdPx = 180f
+            )
+        )
+
+        assertEquals(
+            FloatingBubbleVoiceHelper.BubbleDragZone.SKYDIVE,
+            FloatingBubbleVoiceHelper.resolveBubbleDragZone(
+                bubbleCenterX = 540f,
+                bubbleCenterY = 200f,
+                dismissCenterX = 540f,
+                dismissCenterY = 260f,
+                dismissThresholdPx = 120f,
+                skydiveEnabled = true,
+                skydiveCenterX = 540f,
+                skydiveCenterY = 170f,
+                skydiveThresholdPx = 120f
+            )
+        )
+    }
+
+    @Test
+    fun testComputeSafePostSkydiveY_clampsBelowTopPill() {
+        assertEquals(300, FloatingBubbleVoiceHelper.computeSafePostSkydiveY(initialY = 80, minSafeY = 300, maxY = 2000))
+        assertEquals(650, FloatingBubbleVoiceHelper.computeSafePostSkydiveY(initialY = 650, minSafeY = 300, maxY = 2000))
+        assertEquals(2000, FloatingBubbleVoiceHelper.computeSafePostSkydiveY(initialY = 2400, minSafeY = 300, maxY = 2000))
+        assertEquals(300, FloatingBubbleVoiceHelper.computeSafePostSkydiveY(initialY = 100, minSafeY = 300, maxY = 200))
+    }
 }
