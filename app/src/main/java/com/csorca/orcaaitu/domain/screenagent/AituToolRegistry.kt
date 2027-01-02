@@ -38,7 +38,7 @@ object AituToolRegistry {
             add(
                 func(
                     name = "tap_point",
-                    description = "Tap normalized screen coordinates (0..1000 scale: x=0 left..1000 right, y=0 top..1000 bottom) as a fallback ONLY when a WebView/Compose/Flutter/Canvas icon has no Accessibility node ID.",
+                    description = "Tap normalized screen coordinates (0..1000 scale: x=0 left..1000 right, y=0 top..1000 bottom) when an element on Canvas/game/WebView/Compose/Flutter has no Accessibility node ID or click_node did not work.",
                     props = mapOf(
                         "x" to prop("INTEGER", "Normalized horizontal coordinate 0..1000 (0=left, 1000=right)"),
                         "y" to prop("INTEGER", "Normalized vertical coordinate 0..1000 (0=top, 1000=bottom)")
@@ -121,8 +121,8 @@ object AituToolRegistry {
             add(
                 func(
                     name = "look_at_screen",
-                    description = "Capture a lightweight compressed screenshot of the current screen. STRICTLY ON-DEMAND ONLY — do NOT call by default! ONLY call when: (1) the Accessibility UI tree lacks buttons/labels (Canvas, game, WebView, unlabeled icons), (2) a prior action failed, got stuck, or the screen layout is ambiguous, or (3) the user explicitly asks something that requires seeing images/colors/layout. Blocked automatically on banking/wallet apps.",
-                    props = mapOf("reason" to prop("STRING", "Brief reason why visual inspection is strictly needed")),
+                    description = "Capture a lightweight compressed screenshot of the current screen. Skip it when the Accessibility UI tree already clearly lists the target buttons; call it proactively whenever the UI tree is empty/sparse, lacks labels (games, Canvas, WebView, icons), an action had no effect, or visual context is needed to act. Blocked automatically on banking/wallet apps.",
+                    props = mapOf("reason" to prop("STRING", "Brief reason for inspecting the screen visually")),
                     required = listOf("reason")
                 )
             )

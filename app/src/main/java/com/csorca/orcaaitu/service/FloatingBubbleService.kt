@@ -1343,6 +1343,7 @@ class FloatingBubbleService : Service() {
                     ""
                 }
                 val sessionMemoryCtx = skydiveSessionMemory.formatForPrompt(appContextSnippet)
+                val agentStartElapsedMs = SystemClock.elapsedRealtime()
 
                 loop.run(commandText, sessionMemoryContext = sessionMemoryCtx) { update ->
                     bubbleLifecycleHandler.post {
@@ -1370,6 +1371,21 @@ class FloatingBubbleService : Service() {
                             }
                             is AgentStepUpdate.Completed -> {
                                 isSkydiveRunningAgent = false
+                                val elapsedMs = (SystemClock.elapsedRealtime() - agentStartElapsedMs).coerceAtLeast(0L)
+                                val actionsTrail = if (update.executedActions.isNotEmpty()) {
+                                    val safeTrailItems = update.executedActions.takeLast(30).map { entry ->
+                                        if (entry.startsWith("type_text(")) {
+                                            "type_text([ĐÃ ẨN]):${entry.substringAfterLast(':', "?")}"
+                                        } else {
+                                            entry
+                                        }
+                                    }
+                                    val prefix = if (update.executedActions.size > 30) "… " else ""
+                                    val shown = (prefix + safeTrailItems.joinToString(" → ")).take(1800)
+                                    "\n[Tools (${update.executedActions.size})]: $shown"
+                                } else {
+                                    "\n[Tools (0)]"
+                                }
                                 try {
                                     ApiDebugLogManager.init(applicationContext)
                                     ApiDebugLogManager.log(
@@ -1378,8 +1394,9 @@ class FloatingBubbleService : Service() {
                                             model = update.modelUsed.ifBlank { endpointConfig.sourceMode.code },
                                             endpoint = "skydive",
                                             isSuccess = true,
+                                            durationMs = elapsedMs,
                                             promptPreview = commandText,
-                                            rawResponseSnippet = update.message
+                                            rawResponseSnippet = "${update.message}$actionsTrail"
                                         )
                                     )
                                 } catch (_: Throwable) {}
@@ -1466,6 +1483,7 @@ class FloatingBubbleService : Service() {
                             }
                             is AgentStepUpdate.Error -> {
                                 isSkydiveRunningAgent = false
+                                val elapsedMs = (SystemClock.elapsedRealtime() - agentStartElapsedMs).coerceAtLeast(0L)
                                 try {
                                     ApiDebugLogManager.init(applicationContext)
                                     ApiDebugLogManager.log(
@@ -1474,6 +1492,7 @@ class FloatingBubbleService : Service() {
                                             model = endpointConfig.sourceMode.code,
                                             endpoint = "skydive",
                                             isSuccess = false,
+                                            durationMs = elapsedMs,
                                             promptPreview = commandText,
                                             errorMessage = update.message
                                         )

@@ -930,4 +930,166 @@ class AgenticToolLoopTest {
         assertTrue(pwdConfirm)
         assertTrue(actions.isEmpty())
     }
+
+    @Test
+    fun visualChangeOnLookAtScreenClearsStuckCounterWhileFrozenScreenStillStops() = runBlocking {
+        val actions = mutableListOf<String>()
+        var nextImage = "IMG_0"
+        val gameController = object : ScreenController {
+            override fun isConnected(): Boolean = true
+            override fun captureSnapshot(): ScreenSnapshot =
+                ScreenSnapshot("com.block.juggle", nodes = emptyList(), screenWidth = 1080, screenHeight = 2400)
+            override suspend fun captureScreenshot(allowSensitive: Boolean): ScreenCaptureResult =
+                ScreenCaptureResult(
+                    ok = true,
+                    message = "ok",
+                    base64Image = nextImage,
+                    originalWidth = 1080,
+                    originalHeight = 2400,
+                    encodedWidth = 230,
+                    encodedHeight = 512
+                )
+            override suspend fun clickNode(id: Int, allowSensitive: Boolean): ActionOutcome = ActionOutcome(true, "ok")
+            override suspend fun drag(
+                x1: Int, y1: Int, x2: Int, y2: Int, durationMs: Long, holdBeforeDrag: Boolean, allowSensitive: Boolean
+            ): ActionOutcome {
+                actions.add("drag:$x1,$y1->$x2,$y2")
+                return ActionOutcome(true, "ok")
+            }
+            override suspend fun typeText(id: Int, text: String, submit: Boolean, allowSensitive: Boolean): ActionOutcome = ActionOutcome(true, "ok")
+            override suspend fun scroll(direction: String, allowSensitive: Boolean): ActionOutcome = ActionOutcome(true, "ok")
+            override fun pressBack(): ActionOutcome = ActionOutcome(true, "ok")
+            override fun pressHome(): ActionOutcome = ActionOutcome(true, "ok")
+            override fun openApp(appName: String): ActionOutcome = ActionOutcome(true, "ok")
+        }
+
+        var moveTurn = 0
+        val progressGateway = object : AgenticLlmGateway {
+            override suspend fun generateTurn(contents: JsonArray, systemInstruction: String, tools: JsonArray): AgentTurnResult {
+                moveTurn++
+                return if (moveTurn <= 5) {
+                    nextImage = "IMG_$moveTurn"
+                    AgentTurnResult(
+                        "",
+                        toolCalls = listOf(
+                            AgentToolCall("drag", mapOf("x1" to 500, "y1" to 600, "x2" to 500, "y2" to 300)),
+                            AgentToolCall("look_at_screen", mapOf("reason" to "Xem nước tiếp theo"))
+                        )
+                    )
+                } else {
+                    AgentTurnResult("", toolCalls = listOf(AgentToolCall("done", mapOf("message" to "Đã chơi xong 5 nước"))))
+                }
+            }
+        }
+        val progressRes = AgenticToolLoop(progressGateway, gameController, uiSettleDelayMs = 0L).run("tự chơi đi") {}
+        assertTrue(progressRes is AgentStepUpdate.Completed)
+        assertEquals("Đã chơi xong 5 nước", (progressRes as AgentStepUpdate.Completed).message)
+        assertEquals(5, actions.size)
+
+        actions.clear()
+        nextImage = "FROZEN_IMG"
+        val frozenGateway = object : AgenticLlmGateway {
+            override suspend fun generateTurn(contents: JsonArray, systemInstruction: String, tools: JsonArray): AgentTurnResult {
+                return AgentTurnResult(
+                    "",
+                    toolCalls = listOf(
+                        AgentToolCall("drag", mapOf("x1" to 500, "y1" to 600, "x2" to 500, "y2" to 300)),
+                        AgentToolCall("look_at_screen", mapOf("reason" to "Xem màn hình"))
+                    )
+                )
+            }
+        }
+        val frozenRes = AgenticToolLoop(frozenGateway, gameController, uiSettleDelayMs = 0L).run("tự chơi đi") {}
+        assertTrue(frozenRes is AgentStepUpdate.Completed)
+        assertTrue((frozenRes as AgentStepUpdate.Completed).message.contains("tạm dừng"))
+        assertEquals(AgenticToolLoop.MAX_CONSECUTIVE_STUCK, actions.size)
+
+        actions.clear()
+        var tick = 0
+        val animatedStuckGateway = object : AgenticLlmGateway {
+            override suspend fun generateTurn(contents: JsonArray, systemInstruction: String, tools: JsonArray): AgentTurnResult {
+                tick++
+                nextImage = "ANIMATED_CLOCK_TICK_$tick"
+                return AgentTurnResult(
+                    "",
+                    toolCalls = listOf(
+                        AgentToolCall("drag", mapOf("x1" to 500, "y1" to 600, "x2" to 500, "y2" to 300)),
+                        AgentToolCall("look_at_screen", mapOf("reason" to "Xem màn hình"))
+                    )
+                )
+            }
+        }
+        val animRes = AgenticToolLoop(animatedStuckGateway, gameController, uiSettleDelayMs = 0L).run("tự chơi đi") {}
+        assertTrue(animRes is AgentStepUpdate.Completed)
+        assertTrue((animRes as AgentStepUpdate.Completed).message.contains("tạm dừng"))
+        assertEquals(
+            1 + AgenticToolLoop.MAX_VISUAL_STUCK_RESETS + AgenticToolLoop.MAX_CONSECUTIVE_STUCK,
+            actions.size
+        )
+    }
+
+    @Test
+    fun batchedDragAndLookAtScreenWorksInSingleTurnAndUserCommandPrecedesMemory() = runBlocking {
+        val seenContents = mutableListOf<String>()
+        var captures = 0
+        val controller = object : ScreenController {
+            override fun isConnected(): Boolean = true
+            override fun captureSnapshot(): ScreenSnapshot =
+                ScreenSnapshot("com.block.juggle", nodes = emptyList(), screenWidth = 1080, screenHeight = 2400)
+            override suspend fun captureScreenshot(allowSensitive: Boolean): ScreenCaptureResult {
+                captures++
+                return ScreenCaptureResult(
+                    ok = true,
+                    message = "ok",
+                    base64Image = "BATCH_IMG_$captures",
+                    originalWidth = 1080,
+                    originalHeight = 2400,
+                    encodedWidth = 230,
+                    encodedHeight = 512
+                )
+            }
+            override suspend fun clickNode(id: Int, allowSensitive: Boolean): ActionOutcome = ActionOutcome(true, "ok")
+            override suspend fun drag(
+                x1: Int, y1: Int, x2: Int, y2: Int, durationMs: Long, holdBeforeDrag: Boolean, allowSensitive: Boolean
+            ): ActionOutcome = ActionOutcome(true, "ok")
+            override suspend fun typeText(id: Int, text: String, submit: Boolean, allowSensitive: Boolean): ActionOutcome = ActionOutcome(true, "ok")
+            override suspend fun scroll(direction: String, allowSensitive: Boolean): ActionOutcome = ActionOutcome(true, "ok")
+            override fun pressBack(): ActionOutcome = ActionOutcome(true, "ok")
+            override fun pressHome(): ActionOutcome = ActionOutcome(true, "ok")
+            override fun openApp(appName: String): ActionOutcome = ActionOutcome(true, "ok")
+        }
+
+        var turn = 0
+        val gateway = object : AgenticLlmGateway {
+            override suspend fun generateTurn(contents: JsonArray, systemInstruction: String, tools: JsonArray): AgentTurnResult {
+                seenContents.add(contents.toString())
+                turn++
+                return when (turn) {
+                    1 -> AgentTurnResult("", toolCalls = listOf(AgentToolCall("look_at_screen", mapOf("reason" to "Xem bàn chơi"))))
+                    2 -> AgentTurnResult("", toolCalls = listOf(AgentToolCall("look_at_screen", mapOf("reason" to "Xem lại"))))
+                    3 -> AgentTurnResult(
+                        "",
+                        toolCalls = listOf(
+                            AgentToolCall("drag", mapOf("x1" to 500, "y1" to 600, "x2" to 500, "y2" to 300)),
+                            AgentToolCall("look_at_screen", mapOf("reason" to "Xem sau khi kéo"))
+                        )
+                    )
+                    else -> AgentTurnResult("", toolCalls = listOf(AgentToolCall("done", mapOf("message" to "OK"))))
+                }
+            }
+        }
+
+        val memContext = "=== NGỮ CẢNH NGƯỜI DÙNG ===\nXưng hô là ngài như Jarvis."
+        val res = AgenticToolLoop(gateway, controller, uiSettleDelayMs = 0L).run(
+            userCommand = "tự chơi đi",
+            sessionMemoryContext = memContext
+        ) {}
+
+        assertTrue(res is AgentStepUpdate.Completed)
+        val cmdIdx = seenContents[0].indexOf("Lệnh người dùng: tự chơi đi")
+        val memIdx = seenContents[0].indexOf("=== NGỮ CẢNH NGƯỜI DÙNG ===")
+        assertTrue("User command must appear before memory context", cmdIdx in 0 until memIdx)
+        assertEquals(3, captures)
+        assertTrue("Turn 4 must receive screenshot from batched drag+look_at_screen", seenContents[3].contains("BATCH_IMG_3"))
+    }
 }
