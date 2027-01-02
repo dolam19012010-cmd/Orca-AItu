@@ -51,7 +51,7 @@ class AgenticToolClientParsingTest {
     }
 
     @Test
-    fun cloudProxyRequestUsesDeepSeek1214StrictHeaders() {
+    fun cloudProxyRequestUsesGemini35LowWithFallbackHeaders() {
         val client = OkHttpAgenticToolClient(
             AgenticEndpointConfig(
                 sourceMode = AiKeySourceMode.MANAGED_CODE,
@@ -62,14 +62,16 @@ class AgenticToolClientParsingTest {
         )
         val (req, model) = client.buildRequest(JsonArray(), "sys", AituToolRegistry.buildToolsJsonArray())
 
-        assertEquals("deepseek-v4.1-flash-1214", model)
+        assertEquals("gemini-3.5-flash-lite", model)
         assertEquals("ORCA2026", req.header("X-Access-Code"))
-        assertEquals("intern", req.header("X-Preferred-Provider"))
-        assertEquals("true", req.header("X-Strict-Provider"))
-        assertEquals("deepseek-v4.1-flash-1214", req.header("X-Model-Override"))
+        assertEquals("gemini", req.header("X-Preferred-Provider"))
+        assertEquals("false", req.header("X-Strict-Provider"))
+        assertEquals("gemini-3.5-flash-lite", req.header("X-Model-Override"))
         assertEquals("direct", req.header("X-Round"))
         assertEquals("active", req.header("X-Session-Kind"))
         assertNull(req.header("x-goog-api-key"))
+        val payload = OkHttpAgenticToolClient.buildGeminiPayload(JsonArray(), "sys", JsonArray(), includeThinkingLevelLow = true)
+        assertEquals("LOW", payload.getAsJsonObject("generationConfig").getAsJsonObject("thinkingConfig").get("thinkingLevel").asString)
     }
 
     @Test

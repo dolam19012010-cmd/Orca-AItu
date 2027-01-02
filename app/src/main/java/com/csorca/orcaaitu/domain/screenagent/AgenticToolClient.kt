@@ -93,7 +93,7 @@ class OkHttpAgenticToolClient(
                     contents = contents,
                     systemInstruction = systemInstruction,
                     tools = tools,
-                    includeThinkingLevelLow = false
+                    includeThinkingLevelLow = true
                 )
                 val req = Request.Builder()
                     .url("$base/v1/chat?stream=true")
@@ -107,8 +107,8 @@ class OkHttpAgenticToolClient(
                     .addHeader("X-Turn-Id", UUID.randomUUID().toString())
                     .addHeader("X-Round", "direct")
                     .addHeader("X-Session-Kind", "active")
-                    .addHeader("X-Preferred-Provider", "intern")
-                    .addHeader("X-Strict-Provider", "true")
+                    .addHeader("X-Preferred-Provider", "gemini")
+                    .addHeader("X-Strict-Provider", "false")
                     .addHeader("X-Model-Override", CLOUD_AGENT_MODEL)
                     .build()
                 req to CLOUD_AGENT_MODEL
@@ -169,7 +169,7 @@ class OkHttpAgenticToolClient(
 
     companion object {
         const val BYOK_DEFAULT_AGENT_MODEL = "gemini-3.5-flash-lite"
-        const val CLOUD_AGENT_MODEL = "deepseek-v4.1-flash-1214"
+        const val CLOUD_AGENT_MODEL = "gemini-3.5-flash-lite"
         private const val MAX_OUTPUT_TOKENS = 4096
         private const val TEMPERATURE = 0.1
         private val JSON_MEDIA_TYPE = "application/json; charset=utf-8".toMediaType()

@@ -759,4 +759,109 @@ class AgenticToolLoopTest {
         assertTrue(bankConfirm)
         assertTrue(actions.isEmpty())
     }
+
+    @Test
+    fun fastPathHandlesSimpleCommandsWithZeroLlmCallsAndRespectsSafetyGate() = runBlocking {
+        var llmCalls = 0
+        val gateway = object : AgenticLlmGateway {
+            override suspend fun generateTurn(contents: JsonArray, systemInstruction: String, tools: JsonArray): AgentTurnResult {
+                llmCalls++
+                return AgentTurnResult("", toolCalls = listOf(AgentToolCall("done", mapOf("message" to "LLM"))))
+            }
+        }
+        val actions = mutableListOf<String>()
+        val controller = object : ScreenController {
+            override fun isConnected(): Boolean = true
+            override fun captureSnapshot(): ScreenSnapshot = ScreenSnapshot("com.android.launcher3", nodes = emptyList())
+            override suspend fun clickNode(id: Int, allowSensitive: Boolean): ActionOutcome = ActionOutcome(true, "ok")
+            override suspend fun typeText(id: Int, text: String, submit: Boolean, allowSensitive: Boolean): ActionOutcome = ActionOutcome(true, "ok")
+            override suspend fun scroll(direction: String, allowSensitive: Boolean): ActionOutcome = ActionOutcome(true, "ok")
+            override fun pressBack(): ActionOutcome = ActionOutcome(true, "Back")
+            override fun pressHome(): ActionOutcome = ActionOutcome(true, "Home")
+            override fun resolveAppTarget(appName: String): ResolvedAppTarget? = when (appName) {
+                "momo" -> ResolvedAppTarget("com.mservice.momotransfer", "MoMo")
+                "zalo" -> ResolvedAppTarget("com.zing.zalo", "Zalo")
+                else -> null
+            }
+            override fun openApp(appName: String): ActionOutcome {
+                actions.add("open_app:$appName")
+                return ActionOutcome(true, "Opened $appName")
+            }
+            override fun openSettings(section: String): ActionOutcome {
+                actions.add("open_settings:$section")
+                return ActionOutcome(true, "Opened $section")
+            }
+        }
+
+        val wifiRes = AgenticToolLoop(gateway, controller, uiSettleDelayMs = 0L).run("Mở cài đặt wifi") {}
+        assertEquals(0, llmCalls)
+        assertEquals("fast-path", (wifiRes as AgentStepUpdate.Completed).modelUsed)
+        assertEquals(listOf("open_settings:wifi"), actions)
+
+        val stopRes = AgenticToolLoop(gateway, controller, uiSettleDelayMs = 0L).run("Tắt Orca đi") {}
+        assertEquals(0, llmCalls)
+        assertTrue((stopRes as AgentStepUpdate.Completed).shouldEndSession)
+
+        actions.clear()
+        var momoConfirm = false
+        AgenticToolLoop(gateway, controller, uiSettleDelayMs = 0L).run("Mở MoMo") { upd ->
+            if (upd is AgentStepUpdate.AwaitingSafetyConfirm) {
+                momoConfirm = true
+                upd.onDecision(false)
+            }
+        }
+        assertTrue("Fast-path MUST still enforce SafetyGate on banking apps", momoConfirm)
+        assertEquals(0, llmCalls)
+        assertTrue(actions.isEmpty())
+
+        AgenticToolLoop(gateway, controller, uiSettleDelayMs = 0L).run("Mở Zalo nhắn cho Mẹ") {}
+        assertEquals("Multi-step command must route to LLM", 1, llmCalls)
+    }
+
+    @Test
+    fun openSettingsExitsSettleEarlyWhenFingerprintChangesInSamePackage() = runBlocking {
+        var polls = 0
+        val controller = object : ScreenController {
+            override fun isConnected(): Boolean = true
+            override fun captureForegroundPackage(): String = "com.android.settings"
+            override fun captureSnapshot(): ScreenSnapshot {
+                polls++
+                return if (polls <= 1) {
+                    ScreenSnapshot(
+                        "com.android.settings",
+                        nodes = listOf(
+                            ScreenUiNode(1, "TextView", text = "Cài đặt", bounds = ScreenBounds(0, 0, 200, 60)),
+                            ScreenUiNode(2, "ViewGroup", text = "Wi-Fi", bounds = ScreenBounds(0, 80, 200, 140)),
+                            ScreenUiNode(3, "ViewGroup", text = "Bluetooth", bounds = ScreenBounds(0, 160, 200, 220))
+                        )
+                    )
+                } else {
+                    ScreenSnapshot(
+                        "com.android.settings",
+                        nodes = listOf(
+                            ScreenUiNode(1, "TextView", text = "Wi-Fi", bounds = ScreenBounds(0, 0, 200, 60)),
+                            ScreenUiNode(2, "Switch", text = "Sử dụng Wi-Fi", bounds = ScreenBounds(0, 80, 200, 140)),
+                            ScreenUiNode(3, "TextView", text = "Home_5G", bounds = ScreenBounds(0, 160, 200, 220))
+                        )
+                    )
+                }
+            }
+            override suspend fun clickNode(id: Int, allowSensitive: Boolean): ActionOutcome = ActionOutcome(true, "ok")
+            override suspend fun typeText(id: Int, text: String, submit: Boolean, allowSensitive: Boolean): ActionOutcome = ActionOutcome(true, "ok")
+            override suspend fun scroll(direction: String, allowSensitive: Boolean): ActionOutcome = ActionOutcome(true, "ok")
+            override fun pressBack(): ActionOutcome = ActionOutcome(true, "ok")
+            override fun pressHome(): ActionOutcome = ActionOutcome(true, "ok")
+            override fun openApp(appName: String): ActionOutcome = ActionOutcome(true, "ok")
+            override fun openSettings(section: String): ActionOutcome = ActionOutcome(true, "Opened wifi")
+        }
+        val gateway = object : AgenticLlmGateway {
+            override suspend fun generateTurn(contents: JsonArray, systemInstruction: String, tools: JsonArray): AgentTurnResult {
+                return AgentTurnResult("", toolCalls = listOf(AgentToolCall("done", mapOf("message" to "ok"))))
+            }
+        }
+        val start = System.currentTimeMillis()
+        AgenticToolLoop(gateway, controller, uiSettleDelayMs = 220L).run("Mở cài đặt wifi") {}
+        val elapsed = System.currentTimeMillis() - start
+        assertTrue("Expected early exit on fingerprint change, got ${elapsed}ms", elapsed < 1200L)
+    }
 }

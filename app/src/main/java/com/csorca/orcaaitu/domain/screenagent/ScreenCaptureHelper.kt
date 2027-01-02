@@ -3,8 +3,8 @@ package com.csorca.orcaaitu.domain.screenagent
 import kotlin.math.roundToInt
 
 object ScreenCaptureHelper {
-    const val DEFAULT_MAX_LONG_EDGE = 640
-    const val DEFAULT_JPEG_QUALITY = 62
+    const val DEFAULT_MAX_LONG_EDGE = 512
+    const val DEFAULT_JPEG_QUALITY = 55
 
     fun computeScaledDimensions(
         origW: Int,

@@ -8,6 +8,7 @@ class ScreenCaptureHelperTest {
 
     @Test
     fun computesScaledDimensionsPreservingAspectAndSkippingUpscale() {
+        assertEquals(230 to 512, ScreenCaptureHelper.computeScaledDimensions(1080, 2400))
         assertEquals(288 to 640, ScreenCaptureHelper.computeScaledDimensions(1080, 2400, 640))
         assertEquals(640 to 288, ScreenCaptureHelper.computeScaledDimensions(2400, 1080, 640))
         assertEquals(320 to 480, ScreenCaptureHelper.computeScaledDimensions(320, 480, 640))
