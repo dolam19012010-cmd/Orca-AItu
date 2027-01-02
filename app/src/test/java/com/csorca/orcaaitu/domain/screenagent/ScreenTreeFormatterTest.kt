@@ -58,4 +58,41 @@ class ScreenTreeFormatterTest {
         assertFalse(formatted.contains("[6]"))
         assertTrue(formatted.contains("còn 10 phần tử khác"))
     }
+
+    @Test
+    fun includesScreenDimensionsAndComputesChangingFingerprint() {
+        val snap1 = ScreenSnapshot(
+            packageName = "com.zing.zalo",
+            screenWidth = 1080,
+            screenHeight = 2400,
+            nodes = listOf(
+                ScreenUiNode(1, "android.widget.TextView", text = "Hello", bounds = ScreenBounds(0, 0, 100, 40))
+            )
+        )
+        val snap1Same = snap1.copy(capturedAtMs = snap1.capturedAtMs + 1000L)
+        val snap2 = snap1.copy(
+            nodes = listOf(
+                ScreenUiNode(1, "android.widget.TextView", text = "World", bounds = ScreenBounds(0, 0, 100, 40))
+            )
+        )
+
+        val formatted = ScreenTreeFormatter.formatForPrompt(snap1)
+        assertTrue(formatted.contains("screen: 1080x2400"))
+        assertTrue(snap1.fingerprint() == snap1Same.fingerprint())
+        assertFalse(snap1.fingerprint() == snap2.fingerprint())
+
+        // Verify scrolling middle content on a 30-node screen with fixed 12 header + 6 footer nodes changes fingerprint
+        val nodesA = (0 until 30).map { i ->
+            val label = if (i in 12..23) "PostA_$i" else "Fixed_$i"
+            ScreenUiNode(i + 1, "android.widget.TextView", text = label, bounds = ScreenBounds(0, i * 20, 100, i * 20 + 18))
+        }
+        val nodesB = (0 until 30).map { i ->
+            val label = if (i in 12..23) "PostB_$i" else "Fixed_$i"
+            ScreenUiNode(i + 1, "android.widget.TextView", text = label, bounds = ScreenBounds(0, i * 20, 100, i * 20 + 18))
+        }
+        assertFalse(
+            ScreenSnapshot("com.zing.zalo", nodes = nodesA).fingerprint() ==
+                ScreenSnapshot("com.zing.zalo", nodes = nodesB).fingerprint()
+        )
+    }
 }

@@ -53,9 +53,40 @@ data class ScreenSnapshot(
     val packageName: String,
     val activityLabel: String = "",
     val nodes: List<ScreenUiNode>,
+    val screenWidth: Int = 0,
+    val screenHeight: Int = 0,
     val capturedAtMs: Long = System.currentTimeMillis()
 ) {
     fun findNodeById(id: Int): ScreenUiNode? = nodes.firstOrNull { it.id == id }
+
+    fun fingerprint(): String {
+        val sb = StringBuilder()
+        sb.append(packageName).append('|').append(nodes.size)
+        val indices = if (nodes.size <= 18) {
+            nodes.indices.toList()
+        } else {
+            val out = ArrayList<Int>(18)
+            val step = (nodes.size - 1) / 17.0
+            for (k in 0 until 18) {
+                val idx = Math.round(k * step).toInt().coerceIn(0, nodes.size - 1)
+                if (out.isEmpty() || out.last() != idx) out.add(idx)
+            }
+            out
+        }
+        for (i in indices) {
+            val n = nodes[i]
+            sb.append('|')
+                .append(n.className.substringAfterLast('.'))
+                .append(':')
+                .append(n.displayLabel.take(24))
+                .append(':')
+                .append(n.bounds.left).append(',').append(n.bounds.top).append(',').append(n.bounds.right).append(',').append(n.bounds.bottom)
+                .append(':')
+                .append(if (n.isChecked) '1' else '0')
+                .append(if (n.isEnabled) '1' else '0')
+        }
+        return sb.toString()
+    }
 }
 
 /**
@@ -70,6 +101,9 @@ object ScreenTreeFormatter {
     fun formatForPrompt(snapshot: ScreenSnapshot, maxNodes: Int = DEFAULT_MAX_NODES): String {
         val sb = StringBuilder()
         sb.append("app: ").append(snapshot.packageName.ifBlank { "unknown" }).append('\n')
+        if (snapshot.screenWidth > 0 && snapshot.screenHeight > 0) {
+            sb.append("screen: ").append(snapshot.screenWidth).append('x').append(snapshot.screenHeight).append('\n')
+        }
         if (snapshot.activityLabel.isNotBlank()) {
             sb.append("screen: ").append(snapshot.activityLabel.take(80)).append('\n')
         }

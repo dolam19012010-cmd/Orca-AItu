@@ -38,4 +38,32 @@ class SkydiveSessionMemoryTest {
         mem.clear()
         assertEquals(0, mem.size())
     }
+
+    @Test
+    fun supportsEndAppTwelveTurnsTenMinuteTtlAndExpandedAppContext() {
+        var fakeNow = 10_000L
+        val mem = SkydiveSessionMemory(clockMs = { fakeNow })
+        assertEquals(12, SkydiveSessionMemory.DEFAULT_MAX_TURNS)
+        assertEquals(10L * 60_000L, SkydiveSessionMemory.DEFAULT_TTL_MS)
+
+        for (i in 1..13) {
+            mem.recordTurn("Lệnh $i", listOf("click_node(#$i \"Nút $i\"):ok"), "Xong $i", endApp = "com.app.$i")
+            fakeNow += 1_000L
+        }
+        assertEquals(12, mem.size())
+        val longCtx = "A".repeat(1200)
+        val prompt = mem.formatForPrompt(longCtx)
+        assertFalse("Turn 1 beyond 12-turn cap must be evicted", prompt.contains("Lệnh 1\n"))
+        assertTrue(prompt.contains("Lệnh 13"))
+        assertTrue(prompt.contains("App cuối lượt: com.app.13"))
+        assertTrue("App context up to 1500 chars must not be truncated", prompt.contains(longCtx))
+
+        // Still alive at 9 minutes after last turn
+        fakeNow += 9L * 60_000L
+        assertTrue(mem.size() > 0)
+
+        // Expired after 11 minutes from all turns
+        fakeNow += 2L * 60_000L
+        assertEquals(0, mem.size())
+    }
 }

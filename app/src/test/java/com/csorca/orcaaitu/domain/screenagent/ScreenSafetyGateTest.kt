@@ -109,4 +109,25 @@ class ScreenSafetyGateTest {
             assertFalse("Should allow open_app($label)", ScreenSafetyGate.evaluate("open_app", mapOf("app_name" to label), snap).requiresConfirmation)
         }
     }
+
+    @Test
+    fun blocksTapPointOnBankingAppAndInsidePasswordBounds() {
+        val bankSnap = ScreenSnapshot(packageName = "com.mservice.momotransfer", nodes = emptyList())
+        assertTrue(ScreenSafetyGate.evaluate("tap_point", mapOf("x" to 100, "y" to 200), bankSnap).requiresConfirmation)
+
+        val pwdSnap = ScreenSnapshot(
+            packageName = "com.example.auth",
+            nodes = listOf(
+                ScreenUiNode(
+                    id = 1,
+                    className = "android.widget.EditText",
+                    bounds = ScreenBounds(100, 300, 600, 420),
+                    isEditable = true,
+                    isPassword = true
+                )
+            )
+        )
+        assertTrue(ScreenSafetyGate.evaluate("tap_point", mapOf("x" to 350, "y" to 360), pwdSnap).requiresConfirmation)
+        assertFalse(ScreenSafetyGate.evaluate("tap_point", mapOf("x" to 50, "y" to 50), pwdSnap).requiresConfirmation)
+    }
 }

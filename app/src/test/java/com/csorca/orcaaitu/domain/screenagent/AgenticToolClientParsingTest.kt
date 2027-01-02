@@ -98,9 +98,12 @@ class AgenticToolClientParsingTest {
     }
 
     @Test
-    fun toolRegistryDeclaresStopSkydiveTool() {
+    fun toolRegistryDeclaresStopSkydiveAndNewTools() {
         val toolsJson = AituToolRegistry.buildToolsJsonArray().toString()
         assertTrue(toolsJson.contains("\"name\":\"stop_skydive\""))
         assertTrue(toolsJson.contains("\"name\":\"done\""))
+        assertTrue(toolsJson.contains("\"name\":\"tap_point\""))
+        assertTrue(toolsJson.contains("\"name\":\"get_installed_apps\""))
+        assertTrue(toolsJson.contains("UP, DOWN, LEFT, or RIGHT"))
     }
 }

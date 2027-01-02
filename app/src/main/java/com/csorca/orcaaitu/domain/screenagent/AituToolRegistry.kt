@@ -34,9 +34,20 @@ object AituToolRegistry {
             add(
                 func(
                     name = "scroll",
-                    description = "Scroll the current screen vertically.",
-                    props = mapOf("direction" to prop("STRING", "UP or DOWN")),
+                    description = "Scroll the current screen vertically or horizontally.",
+                    props = mapOf("direction" to prop("STRING", "UP, DOWN, LEFT, or RIGHT")),
                     required = listOf("direction")
+                )
+            )
+            add(
+                func(
+                    name = "tap_point",
+                    description = "Tap raw screen coordinates (x, y in pixels) as a fallback ONLY when a WebView/Compose/Flutter icon has no Accessibility node ID.",
+                    props = mapOf(
+                        "x" to prop("INTEGER", "Horizontal screen coordinate in pixels"),
+                        "y" to prop("INTEGER", "Vertical screen coordinate in pixels")
+                    ),
+                    required = listOf("x", "y")
                 )
             )
             add(
@@ -61,6 +72,14 @@ object AituToolRegistry {
                     description = "Open an installed Android app by display name (e.g. 'Zalo', 'Cài đặt', 'Chrome', 'YouTube') or package name.",
                     props = mapOf("app_name" to prop("STRING", "App name or package name")),
                     required = listOf("app_name")
+                )
+            )
+            add(
+                func(
+                    name = "get_installed_apps",
+                    description = "List installed launcher apps (display name and package name), optionally filtered by query.",
+                    props = mapOf("query" to prop("STRING", "Optional keyword to filter app display names or package names")),
+                    required = emptyList()
                 )
             )
             add(

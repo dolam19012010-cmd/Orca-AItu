@@ -130,6 +130,7 @@ import com.csorca.orcaaitu.domain.screenagent.AgenticToolLoop
 import com.csorca.orcaaitu.domain.screenagent.AituActionBridge
 import com.csorca.orcaaitu.domain.screenagent.OkHttpAgenticToolClient
 import com.csorca.orcaaitu.domain.screenagent.OrcaVoiceTraceBuffer
+import com.csorca.orcaaitu.domain.screenagent.ResolvedAppTarget
 import com.csorca.orcaaitu.domain.screenagent.ScreenController
 import com.csorca.orcaaitu.domain.screenagent.ScreenSnapshot
 import com.csorca.orcaaitu.domain.screenagent.SkydiveSessionMemory
@@ -263,6 +264,10 @@ class FloatingBubbleService : Service() {
     private var isSkydiveRunningAgent: Boolean = false
     private var wakeWordMatchedInPartial: Boolean = false
     private var didAutoRetrySkydiveCmd: Boolean = false
+    private var activeCapturedCommand: String = ""
+    private var activeUtteranceStartElapsedMs: Long = 0L
+    private var lastRmsExtendElapsedMs: Long = 0L
+    private var speechStartedInActiveUtterance: Boolean = false
     @Volatile private var isMicFgsPromoted: Boolean = false
     private var activeSkydiveJob: Job? = null
     private var activeVoiceTrace: OrcaVoiceTraceBuffer? = null
@@ -348,22 +353,89 @@ class FloatingBubbleService : Service() {
             updateShakeDetectorState()
         }
     }
+    private fun extractMergedCandidates(bundle: Bundle?): List<String> {
+        if (bundle == null) return emptyList()
+        val stable = bundle.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
+            ?.map { it.trim() }?.filter { it.isNotEmpty() }.orEmpty()
+        val unstable = bundle.getStringArrayList("android.speech.extra.UNSTABLE_TEXT")
+            ?.map { it.trim() }?.filter { it.isNotEmpty() }.orEmpty()
+        if (unstable.isEmpty()) return stable
+        val unstableJoined = unstable.joinToString(" ").trim()
+        val out = ArrayList<String>(stable.size + unstable.size + 1)
+        if (stable.isNotEmpty()) {
+            val firstStable = stable[0]
+            if (unstableJoined.isNotEmpty()) {
+                when {
+                    unstableJoined.startsWith(firstStable, ignoreCase = true) -> out.add(unstableJoined)
+                    !firstStable.endsWith(unstableJoined, ignoreCase = true) -> out.add("$firstStable $unstableJoined".trim())
+                }
+            }
+            out.addAll(stable)
+        } else if (unstableJoined.isNotEmpty()) {
+            out.add(unstableJoined)
+        }
+        out.addAll(unstable)
+        return out.distinct()
+    }
+
+    private fun buildSkydiveSpeechIntent(): Intent {
+        return Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE, "vi-VN")
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, "vi-VN")
+            putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
+            putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 5)
+            putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, packageName)
+            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 2400L)
+            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 2000L)
+            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, 3000L)
+        }
+    }
+
+    private fun refreshSkydiveCmdWatchdog(delayMs: Long) {
+        val now = SystemClock.elapsedRealtime()
+        if (activeUtteranceStartElapsedMs <= 0L) {
+            activeUtteranceStartElapsedMs = now
+        }
+        val remaining = (activeUtteranceStartElapsedMs + MAX_UTTERANCE_CEILING_MS) - now
+        if (remaining <= 0L) {
+            // Hard ceiling reached — allow current pending timeout to fire cleanly
+            return
+        }
+        bubbleLifecycleHandler.removeCallbacks(skydiveCmdTimeoutRunnable)
+        bubbleLifecycleHandler.postDelayed(skydiveCmdTimeoutRunnable, delayMs.coerceAtMost(remaining))
+    }
+
     private val skydiveCmdTimeoutRunnable = Runnable {
         if (isSkydiveListeningActive || (isWakeWordActive && wakeWordMatchedInPartial)) {
             Log.d(TAG, "Hết thời gian nghe lệnh Skydive.")
-            activeVoiceTrace?.recordEvent(SystemClock.elapsedRealtime(), "TIMEOUT", "skydiveCmdTimeoutRunnable")
-            flushVoiceTrace(outcome = "CMD_TIMEOUT", isSuccess = false)
+            val rescued = activeCapturedCommand.trim()
             val sessionActive = isSkydiveSessionActive
-            stopWakeAndCommandRecognizerOnly()
-            if (sessionActive) {
-                handleContinuousSilence()
+            activeVoiceTrace?.recordEvent(
+                SystemClock.elapsedRealtime(),
+                "TIMEOUT",
+                "skydiveCmdTimeoutRunnable rescued=\"$rescued\""
+            )
+            if (rescued.isNotBlank()) {
+                flushVoiceTrace(outcome = "CMD_TIMEOUT_RESCUED", isSuccess = true)
+                stopWakeAndCommandRecognizerOnly()
+                isSkydiveSessionActive = true
+                consecutiveSilenceCount = 0
+                updateSkydiveBubbleAura(true)
+                launchSkydiveAgentCommand(rescued)
             } else {
-                micTrampolineFallbackRunnable?.let { bubbleLifecycleHandler.removeCallbacks(it) }
-                micTrampolineFallbackRunnable = null
-                skydiveSessionGen.incrementAndGet()
-                demoteFromMicrophoneToSpecialUse()
-                updateSkydiveBubbleAura(false)
-                updateShakeDetectorState()
+                flushVoiceTrace(outcome = "CMD_TIMEOUT", isSuccess = false)
+                stopWakeAndCommandRecognizerOnly()
+                if (sessionActive) {
+                    handleContinuousSilence()
+                } else {
+                    micTrampolineFallbackRunnable?.let { bubbleLifecycleHandler.removeCallbacks(it) }
+                    micTrampolineFallbackRunnable = null
+                    skydiveSessionGen.incrementAndGet()
+                    demoteFromMicrophoneToSpecialUse()
+                    updateSkydiveBubbleAura(false)
+                    updateShakeDetectorState()
+                }
             }
         }
     }
@@ -625,6 +697,10 @@ class FloatingBubbleService : Service() {
         isWakeWordActive = false
         isSkydiveListeningActive = false
         wakeWordMatchedInPartial = false
+        activeCapturedCommand = ""
+        activeUtteranceStartElapsedMs = 0L
+        lastRmsExtendElapsedMs = 0L
+        speechStartedInActiveUtterance = false
     }
 
     private fun cleanupSkydiveAndWakeWord(dismissOverlay: Boolean = true) {
@@ -633,6 +709,10 @@ class FloatingBubbleService : Service() {
         cancelPendingSkydiveTimers()
         didAutoRetrySkydiveCmd = false
         consecutiveSilenceCount = 0
+        activeCapturedCommand = ""
+        activeUtteranceStartElapsedMs = 0L
+        lastRmsExtendElapsedMs = 0L
+        speechStartedInActiveUtterance = false
         isSkydiveSessionActive = false
         updateSkydiveBubbleAura(false)
         skydiveSessionMemory.clear()
@@ -728,7 +808,10 @@ class FloatingBubbleService : Service() {
         try {
             val recognizer = SpeechRecognizer.createSpeechRecognizer(this)
             wakeSpeechRecognizer = recognizer
-            var capturedPartialCommand = ""
+            activeCapturedCommand = ""
+            activeUtteranceStartElapsedMs = 0L
+            lastRmsExtendElapsedMs = 0L
+            speechStartedInActiveUtterance = false
 
             recognizer.setRecognitionListener(object : RecognitionListener {
                 override fun onReadyForSpeech(params: Bundle?) {
@@ -742,24 +825,39 @@ class FloatingBubbleService : Service() {
                 override fun onBeginningOfSpeech() {
                     if (wakeSpeechRecognizer !== recognizer || expectedGen != skydiveSessionGen.get()) return
                     traceForGen(expectedGen)?.recordEvent(SystemClock.elapsedRealtime(), "STT_SPEECH_START")
+                    speechStartedInActiveUtterance = true
                     if (!wakeWordMatchedInPartial) {
                         bubbleLifecycleHandler.removeCallbacks(wakeTimeoutRunnable)
                         bubbleLifecycleHandler.postDelayed(wakeTimeoutRunnable, 9500L)
+                    } else {
+                        refreshSkydiveCmdWatchdog(15_000L)
                     }
                 }
                 override fun onRmsChanged(rmsdB: Float) {
                     if (wakeSpeechRecognizer !== recognizer || expectedGen != skydiveSessionGen.get()) return
                     traceForGen(expectedGen)?.recordRms(rmsdB)
+                    if (wakeWordMatchedInPartial && speechStartedInActiveUtterance && rmsdB > 2.5f) {
+                        val now = SystemClock.elapsedRealtime()
+                        if (now - lastRmsExtendElapsedMs >= 1000L) {
+                            lastRmsExtendElapsedMs = now
+                            refreshSkydiveCmdWatchdog(10_000L)
+                        }
+                    }
                 }
                 override fun onBufferReceived(buffer: ByteArray?) {}
                 override fun onEndOfSpeech() {
                     if (wakeSpeechRecognizer !== recognizer || expectedGen != skydiveSessionGen.get()) return
                     traceForGen(expectedGen)?.recordEvent(SystemClock.elapsedRealtime(), "STT_SPEECH_END")
+                    speechStartedInActiveUtterance = false
+                    if (wakeWordMatchedInPartial) {
+                        refreshSkydiveCmdWatchdog(4_000L)
+                    }
                 }
 
                 override fun onError(error: Int) {
                     if (wakeSpeechRecognizer !== recognizer || expectedGen != skydiveSessionGen.get()) return
                     val wasTriggered = wakeWordMatchedInPartial
+                    val rescuedPartial = activeCapturedCommand.trim()
                     val recoverable = error == SpeechRecognizer.ERROR_NO_MATCH ||
                         error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT
                     val errName = speechErrorName(error)
@@ -767,22 +865,22 @@ class FloatingBubbleService : Service() {
                     traceForGen(expectedGen)?.recordEvent(
                         SystemClock.elapsedRealtime(),
                         "ERROR",
-                        "code=$error($errName) wasTriggered=$wasTriggered captured=\"$capturedPartialCommand\""
+                        "code=$error($errName) wasTriggered=$wasTriggered captured=\"$rescuedPartial\""
                     )
                     stopWakeAndCommandRecognizerOnly()
-                    if (wasTriggered && capturedPartialCommand.isNotBlank()) {
+                    if (wasTriggered && rescuedPartial.isNotBlank()) {
                         flushVoiceTrace(outcome = "ERROR_RESCUED_CMD", isSuccess = true, errorCode = error, errorDetail = errName)
                         isSkydiveSessionActive = true
                         consecutiveSilenceCount = 0
                         updateSkydiveBubbleAura(true)
-                        launchSkydiveAgentCommand(capturedPartialCommand)
+                        launchSkydiveAgentCommand(rescuedPartial)
                     } else if (wasTriggered && recoverable && !didAutoRetrySkydiveCmd) {
                         flushVoiceTrace(outcome = "ERROR_TRIGGERED_RELISTEN", isSuccess = true, errorCode = error, errorDetail = errName)
                         isSkydiveSessionActive = true
                         consecutiveSilenceCount = 0
                         didAutoRetrySkydiveCmd = true
                         updateSkydiveBubbleAura(true)
-                        scheduleContinuousRelisten(expectedGen, delayMs = 220L)
+                        scheduleContinuousRelisten(expectedGen, delayMs = 100L)
                     } else if (wasTriggered && !recoverable) {
                         flushVoiceTrace(outcome = "ERROR_TRIGGERED_$errName", isSuccess = false, errorCode = error, errorDetail = errName)
                         endSkydiveSession(toastMessage = formatSpeechErrorMessage(error))
@@ -805,21 +903,17 @@ class FloatingBubbleService : Service() {
 
                 override fun onPartialResults(partialResults: Bundle?) {
                     if (wakeSpeechRecognizer !== recognizer || expectedGen != skydiveSessionGen.get()) return
-                    val candidates = partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
+                    val stable = partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
                         ?.map { it.trim() }?.filter { it.isNotEmpty() }.orEmpty()
                     val unstable = partialResults?.getStringArrayList("android.speech.extra.UNSTABLE_TEXT")
                         ?.map { it.trim() }?.filter { it.isNotEmpty() }.orEmpty()
-                    if (candidates.isEmpty()) {
-                        if (unstable.isNotEmpty()) {
-                            traceForGen(expectedGen)?.recordPartial(SystemClock.elapsedRealtime(), candidates, unstable, "unstable_only")
-                        }
-                        return
-                    }
+                    val candidates = extractMergedCandidates(partialResults)
+                    if (candidates.isEmpty()) return
 
                     val match = WakeWordMatcher.matchCandidates(candidates, wakeWord)
                     traceForGen(expectedGen)?.recordPartial(
                         SystemClock.elapsedRealtime(),
-                        candidates,
+                        stable,
                         unstable,
                         "${match.matched}(alias=${match.matchedAlias},cmd=\"${match.inlineCommand}\")"
                     )
@@ -827,22 +921,30 @@ class FloatingBubbleService : Service() {
                         wakeWordMatchedInPartial = true
                         isSkydiveSessionActive = true
                         consecutiveSilenceCount = 0
+                        speechStartedInActiveUtterance = true
+                        activeUtteranceStartElapsedMs = SystemClock.elapsedRealtime()
                         bubbleLifecycleHandler.removeCallbacks(wakeTimeoutRunnable)
-                        bubbleLifecycleHandler.removeCallbacks(skydiveCmdTimeoutRunnable)
-                        bubbleLifecycleHandler.postDelayed(skydiveCmdTimeoutRunnable, 9000L)
+                        refreshSkydiveCmdWatchdog(10_000L)
                         triggerDoubleHapticFeedback()
                         updateSkydiveBubbleAura(true)
-                        capturedPartialCommand = match.inlineCommand
-                    } else if (wakeWordMatchedInPartial && match.matched) {
-                        capturedPartialCommand = match.inlineCommand
+                        if (match.inlineCommand.isNotBlank()) {
+                            activeCapturedCommand = match.inlineCommand
+                        }
+                    } else if (wakeWordMatchedInPartial) {
+                        if (match.matched && match.inlineCommand.isNotBlank() && match.inlineCommand != activeCapturedCommand) {
+                            activeCapturedCommand = match.inlineCommand
+                            refreshSkydiveCmdWatchdog(10_000L)
+                        } else if (match.matched) {
+                            refreshSkydiveCmdWatchdog(10_000L)
+                        }
                     }
                 }
 
                 override fun onResults(results: Bundle?) {
                     if (wakeSpeechRecognizer !== recognizer || expectedGen != skydiveSessionGen.get()) return
-                    val candidates = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
-                        ?.map { it.trim() }?.filter { it.isNotEmpty() }.orEmpty()
+                    val candidates = extractMergedCandidates(results)
                     val wasTriggered = wakeWordMatchedInPartial
+                    val rescuedPartial = activeCapturedCommand.trim()
                     val match = WakeWordMatcher.matchCandidates(candidates, wakeWord)
                     traceForGen(expectedGen)?.recordEvent(
                         SystemClock.elapsedRealtime(),
@@ -860,8 +962,8 @@ class FloatingBubbleService : Service() {
                         consecutiveSilenceCount = 0
                         updateSkydiveBubbleAura(true)
                         val cmd = when {
-                            match.matched -> match.inlineCommand
-                            capturedPartialCommand.isNotBlank() -> capturedPartialCommand
+                            match.matched && match.inlineCommand.isNotBlank() -> match.inlineCommand
+                            rescuedPartial.isNotBlank() -> rescuedPartial
                             else -> ""
                         }.trim()
                         if (cmd.isNotEmpty()) {
@@ -870,7 +972,7 @@ class FloatingBubbleService : Service() {
                         } else if (!didAutoRetrySkydiveCmd) {
                             flushVoiceTrace(outcome = "MATCHED_RELISTEN", isSuccess = true)
                             didAutoRetrySkydiveCmd = true
-                            scheduleContinuousRelisten(expectedGen, delayMs = 220L)
+                            scheduleContinuousRelisten(expectedGen, delayMs = 100L)
                         } else {
                             flushVoiceTrace(outcome = "MATCHED_SILENCE", isSuccess = false)
                             handleContinuousSilence()
@@ -888,14 +990,7 @@ class FloatingBubbleService : Service() {
                 override fun onEvent(eventType: Int, params: Bundle?) {}
             })
 
-            val speechIntent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-                putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-                putExtra(RecognizerIntent.EXTRA_LANGUAGE, "vi-VN")
-                putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, "vi-VN")
-                putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
-                putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 5)
-                putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, packageName)
-            }
+            val speechIntent = buildSkydiveSpeechIntent()
             traceForGen(expectedGen)?.recordEvent(SystemClock.elapsedRealtime(), "STT_CREATE_AND_START", "fgsMic=$isMicFgsPromoted")
             recognizer.startListening(speechIntent)
             bubbleLifecycleHandler.postDelayed(wakeTimeoutRunnable, 9000L)
@@ -950,28 +1045,44 @@ class FloatingBubbleService : Service() {
         try {
             val recognizer = SpeechRecognizer.createSpeechRecognizer(this)
             wakeSpeechRecognizer = recognizer
-            var lastPartial = ""
+            activeCapturedCommand = ""
+            activeUtteranceStartElapsedMs = SystemClock.elapsedRealtime()
+            lastRmsExtendElapsedMs = 0L
+            speechStartedInActiveUtterance = false
 
             recognizer.setRecognitionListener(object : RecognitionListener {
                 override fun onReadyForSpeech(params: Bundle?) {
                     if (wakeSpeechRecognizer !== recognizer || expectedGen != skydiveSessionGen.get()) return
                     traceForGen(expectedGen)?.recordEvent(SystemClock.elapsedRealtime(), "STT_READY")
+                    refreshSkydiveCmdWatchdog(12_000L)
                 }
                 override fun onBeginningOfSpeech() {
                     if (wakeSpeechRecognizer !== recognizer || expectedGen != skydiveSessionGen.get()) return
                     traceForGen(expectedGen)?.recordEvent(SystemClock.elapsedRealtime(), "STT_SPEECH_START")
+                    speechStartedInActiveUtterance = true
+                    refreshSkydiveCmdWatchdog(15_000L)
                 }
                 override fun onRmsChanged(rmsdB: Float) {
                     if (wakeSpeechRecognizer !== recognizer || expectedGen != skydiveSessionGen.get()) return
                     traceForGen(expectedGen)?.recordRms(rmsdB)
+                    if (speechStartedInActiveUtterance && rmsdB > 2.5f) {
+                        val now = SystemClock.elapsedRealtime()
+                        if (now - lastRmsExtendElapsedMs >= 1000L) {
+                            lastRmsExtendElapsedMs = now
+                            refreshSkydiveCmdWatchdog(10_000L)
+                        }
+                    }
                 }
                 override fun onBufferReceived(buffer: ByteArray?) {}
                 override fun onEndOfSpeech() {
                     if (wakeSpeechRecognizer !== recognizer || expectedGen != skydiveSessionGen.get()) return
                     traceForGen(expectedGen)?.recordEvent(SystemClock.elapsedRealtime(), "STT_SPEECH_END")
+                    speechStartedInActiveUtterance = false
+                    refreshSkydiveCmdWatchdog(4_000L)
                 }
                 override fun onError(error: Int) {
                     if (wakeSpeechRecognizer !== recognizer || expectedGen != skydiveSessionGen.get()) return
+                    val rescued = activeCapturedCommand.trim()
                     val recoverable = error == SpeechRecognizer.ERROR_NO_MATCH ||
                         error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT
                     val errName = speechErrorName(error)
@@ -979,13 +1090,13 @@ class FloatingBubbleService : Service() {
                     traceForGen(expectedGen)?.recordEvent(
                         SystemClock.elapsedRealtime(),
                         "ERROR",
-                        "code=$error($errName) lastPartial=\"$lastPartial\""
+                        "code=$error($errName) lastPartial=\"$rescued\""
                     )
                     stopWakeAndCommandRecognizerOnly()
-                    if (lastPartial.isNotBlank()) {
+                    if (rescued.isNotBlank()) {
                         flushVoiceTrace(outcome = "CMD_ERROR_RESCUED", isSuccess = true, errorCode = error, errorDetail = errName)
                         consecutiveSilenceCount = 0
-                        launchSkydiveAgentCommand(lastPartial)
+                        launchSkydiveAgentCommand(rescued)
                     } else if (isSkydiveSessionActive && recoverable) {
                         flushVoiceTrace(outcome = "CMD_ERROR_$errName", isSuccess = false, errorCode = error, errorDetail = errName)
                         handleContinuousSilence()
@@ -998,23 +1109,28 @@ class FloatingBubbleService : Service() {
                 }
                 override fun onPartialResults(partialResults: Bundle?) {
                     if (wakeSpeechRecognizer !== recognizer || expectedGen != skydiveSessionGen.get()) return
-                    val candidates = partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
+                    val stable = partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
                         ?.map { it.trim() }?.filter { it.isNotEmpty() }.orEmpty()
                     val unstable = partialResults?.getStringArrayList("android.speech.extra.UNSTABLE_TEXT")
                         ?.map { it.trim() }?.filter { it.isNotEmpty() }.orEmpty()
-                    if (candidates.isNotEmpty() || unstable.isNotEmpty()) {
-                        traceForGen(expectedGen)?.recordPartial(SystemClock.elapsedRealtime(), candidates, unstable, "cmd")
+                    val candidates = extractMergedCandidates(partialResults)
+                    if (candidates.isNotEmpty()) {
+                        traceForGen(expectedGen)?.recordPartial(SystemClock.elapsedRealtime(), stable, unstable, "cmd")
                     }
                     val text = candidates.firstOrNull().orEmpty()
                     if (text.isNotEmpty()) {
-                        lastPartial = text
+                        speechStartedInActiveUtterance = true
+                        if (text != activeCapturedCommand) {
+                            activeCapturedCommand = text
+                            refreshSkydiveCmdWatchdog(10_000L)
+                        }
                     }
                 }
                 override fun onResults(results: Bundle?) {
                     if (wakeSpeechRecognizer !== recognizer || expectedGen != skydiveSessionGen.get()) return
-                    val candidates = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
-                        ?.map { it.trim() }?.filter { it.isNotEmpty() }.orEmpty()
-                    val finalText = candidates.firstOrNull().orEmpty().ifBlank { lastPartial }
+                    val candidates = extractMergedCandidates(results)
+                    val rescued = activeCapturedCommand.trim()
+                    val finalText = candidates.firstOrNull().orEmpty().ifBlank { rescued }
                     traceForGen(expectedGen)?.recordEvent(
                         SystemClock.elapsedRealtime(),
                         "RESULTS",
@@ -1041,17 +1157,10 @@ class FloatingBubbleService : Service() {
                 override fun onEvent(eventType: Int, params: Bundle?) {}
             })
 
-            val speechIntent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-                putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-                putExtra(RecognizerIntent.EXTRA_LANGUAGE, "vi-VN")
-                putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, "vi-VN")
-                putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
-                putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 5)
-                putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, packageName)
-            }
+            val speechIntent = buildSkydiveSpeechIntent()
             traceForGen(expectedGen)?.recordEvent(SystemClock.elapsedRealtime(), "STT_CREATE_AND_START", "fgsMic=$isMicFgsPromoted")
             recognizer.startListening(speechIntent)
-            bubbleLifecycleHandler.postDelayed(skydiveCmdTimeoutRunnable, 9500L)
+            refreshSkydiveCmdWatchdog(12_000L)
         } catch (e: Exception) {
             Log.e(TAG, "Lỗi khởi động nghe lệnh Skydive: ${e.message}")
             traceForGen(expectedGen)?.recordEvent(SystemClock.elapsedRealtime(), "CREATE_EXCEPTION", "${e.javaClass.simpleName}:${e.message}")
@@ -1080,7 +1189,10 @@ class FloatingBubbleService : Service() {
         val controller = AituScreenAccessibilityService.activeInstance ?: object : ScreenController {
             override fun isConnected(): Boolean = false
             override fun captureSnapshot(): ScreenSnapshot? = null
+            override fun captureForegroundPackage(): String? = null
             override suspend fun clickNode(id: Int, allowSensitive: Boolean): ActionOutcome =
+                ActionOutcome(false, "Chưa bật quyền Trợ năng 'AItu - Trợ lý màn hình Orca' trong Cài đặt.")
+            override suspend fun tapPoint(x: Int, y: Int, allowSensitive: Boolean): ActionOutcome =
                 ActionOutcome(false, "Chưa bật quyền Trợ năng 'AItu - Trợ lý màn hình Orca' trong Cài đặt.")
             override suspend fun typeText(id: Int, text: String, submit: Boolean, allowSensitive: Boolean): ActionOutcome =
                 ActionOutcome(false, "Chưa bật quyền Trợ năng 'AItu - Trợ lý màn hình Orca' trong Cài đặt.")
@@ -1090,6 +1202,7 @@ class FloatingBubbleService : Service() {
                 ActionOutcome(false, "Chưa bật quyền Trợ năng.")
             override fun pressHome(): ActionOutcome =
                 ActionOutcome(false, "Chưa bật quyền Trợ năng.")
+            override fun listInstalledApps(query: String): List<ResolvedAppTarget> = emptyList()
             override fun openApp(appName: String): ActionOutcome =
                 ActionOutcome(false, "Chưa bật quyền Trợ năng để mở ứng dụng.")
         }
@@ -1165,18 +1278,22 @@ class FloatingBubbleService : Service() {
             try {
                 val appContextSnippet = try {
                     val fixed = prefs.getCustomFixedContext().trim()
-                    val latestDaily = AppDatabase.getDatabase(this@FloatingBubbleService)
-                        .dailyMemoryDao()
-                        .getRecentDailyMemories(1)
-                        .firstOrNull()
-                        ?.condensedMemory
-                        ?.trim()
-                        .orEmpty()
+                    val latestDaily = if (prefs.isContextualMemoryRollupEnabled()) {
+                        AppDatabase.getDatabase(this@FloatingBubbleService)
+                            .dailyMemoryDao()
+                            .getRecentDailyMemories(1)
+                            .firstOrNull()
+                            ?.condensedMemory
+                            ?.trim()
+                            .orEmpty()
+                    } else {
+                        ""
+                    }
                     buildString {
-                        if (fixed.isNotEmpty()) append(fixed.take(220))
+                        if (fixed.isNotEmpty()) append(fixed.take(600))
                         if (latestDaily.isNotEmpty()) {
                             if (isNotEmpty()) append('\n')
-                            append(latestDaily.take(260))
+                            append(latestDaily.take(800))
                         }
                     }
                 } catch (_: Exception) {
@@ -1189,12 +1306,14 @@ class FloatingBubbleService : Service() {
                         if (isDestroyedService || sessionGen != skydiveSessionGen.get()) return@post
                         when (update) {
                             is AgentStepUpdate.Thinking -> {
-                                skydiveOverlay.showActing("Orca đang xem màn hình (${update.step}/${update.maxSteps})...") {
+                                val stepTag = if (update.maxSteps > 0) "(${update.step}/${update.maxSteps})" else "(bước ${update.step})"
+                                skydiveOverlay.showActing("Orca đang xem màn hình $stepTag...") {
                                     endSkydiveSession(toastMessage = "Đã tắt chế độ Orca")
                                 }
                             }
                             is AgentStepUpdate.ExecutingTool -> {
-                                skydiveOverlay.showActing("${update.label} (${update.step}/${update.maxSteps})") {
+                                val stepTag = if (update.maxSteps > 0) "(${update.step}/${update.maxSteps})" else "(bước ${update.step})"
+                                skydiveOverlay.showActing("${update.label} $stepTag") {
                                     endSkydiveSession(toastMessage = "Đã tắt chế độ Orca")
                                 }
                             }
@@ -1228,7 +1347,12 @@ class FloatingBubbleService : Service() {
                                     )
                                     return@post
                                 }
-                                skydiveSessionMemory.recordTurn(commandText, update.executedActions, update.message)
+                                skydiveSessionMemory.recordTurn(
+                                    userCommand = commandText,
+                                    actionsTaken = update.executedActions,
+                                    assistantReply = update.message,
+                                    endApp = update.endPackageName
+                                )
                                 val ttsEnabled = prefs.isScreenAgentTtsEnabled()
                                 val stayOpen = isSkydiveSessionActive
 
@@ -5726,6 +5850,7 @@ class FloatingBubbleService : Service() {
     companion object {
         private const val TAG = "FloatingBubble"
         private const val MAX_CONSECUTIVE_SILENCE = 3
+        private const val MAX_UTTERANCE_CEILING_MS = 45_000L
         @Volatile
         private var activeInstance: WeakReference<FloatingBubbleService>? = null
         @Volatile

@@ -22,7 +22,7 @@ data class SafetyDecision(
  */
 object ScreenSafetyGate {
 
-    private val MUTATING_SCREEN_TOOLS = setOf("click_node", "type_text", "scroll")
+    private val MUTATING_SCREEN_TOOLS = setOf("click_node", "type_text", "scroll", "tap_point")
 
     private val SENSITIVE_PACKAGES = setOf(
         // Vietnamese E-Wallets
@@ -144,6 +144,19 @@ object ScreenSafetyGate {
             val node = if (nodeId != null) snapshot?.findNodeById(nodeId) else null
             if (node != null && isPasswordNode(node)) {
                 return SafetyDecision.confirm("Thao tác chạm vào ô mật khẩu/PIN/OTP. Bạn có chắc muốn tiếp tục?")
+            }
+        } else if (toolName == "tap_point") {
+            val x = parseNodeId(args["x"])
+            val y = parseNodeId(args["y"])
+            if (x != null && y != null && snapshot != null) {
+                val hitsPassword = snapshot.nodes.any { node ->
+                    isPasswordNode(node) &&
+                        x in node.bounds.left..node.bounds.right &&
+                        y in node.bounds.top..node.bounds.bottom
+                }
+                if (hitsPassword) {
+                    return SafetyDecision.confirm("Thao tác chạm vào tọa độ ô mật khẩu/PIN/OTP. Bạn có chắc muốn tiếp tục?")
+                }
             }
         }
 

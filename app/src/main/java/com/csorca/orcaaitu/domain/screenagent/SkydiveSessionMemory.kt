@@ -7,7 +7,8 @@ data class SkydiveTurnRecord(
     val userCommand: String,
     val actionsTaken: List<String>,
     val assistantReply: String,
-    val timestampMs: Long
+    val timestampMs: Long,
+    val endApp: String = ""
 )
 
 /**
@@ -28,7 +29,8 @@ class SkydiveSessionMemory(
     fun recordTurn(
         userCommand: String,
         actionsTaken: List<String>,
-        assistantReply: String
+        assistantReply: String,
+        endApp: String = ""
     ) {
         val cleanCmd = userCommand.trim().take(MAX_CMD_CHARS)
         val cleanReply = assistantReply.trim().take(MAX_REPLY_CHARS)
@@ -38,6 +40,7 @@ class SkydiveSessionMemory(
             .map { it.trim().take(MAX_ACTION_CHARS) }
             .filter { it.isNotEmpty() }
             .take(MAX_ACTIONS_PER_TURN)
+        val cleanEndApp = endApp.trim().take(80)
 
         val now = clockMs()
         synchronized(lock) {
@@ -47,7 +50,8 @@ class SkydiveSessionMemory(
                     userCommand = cleanCmd,
                     actionsTaken = cleanActions,
                     assistantReply = cleanReply,
-                    timestampMs = now
+                    timestampMs = now,
+                    endApp = cleanEndApp
                 )
             )
             while (turns.size > maxTurns) {
@@ -80,6 +84,9 @@ class SkydiveSessionMemory(
                 if (rec.actionsTaken.isNotEmpty()) {
                     sb.append("- Đã làm: ").append(rec.actionsTaken.joinToString(" → ")).append('\n')
                 }
+                if (rec.endApp.isNotBlank()) {
+                    sb.append("- App cuối lượt: ").append(rec.endApp).append('\n')
+                }
                 if (rec.assistantReply.isNotEmpty()) {
                     sb.append("- Orca đáp: ").append(rec.assistantReply).append('\n')
                 }
@@ -109,12 +116,12 @@ class SkydiveSessionMemory(
     }
 
     companion object {
-        const val DEFAULT_MAX_TURNS = 6
-        const val DEFAULT_TTL_MS = 3L * 60_000L
-        private const val MAX_CMD_CHARS = 200
-        private const val MAX_REPLY_CHARS = 240
-        private const val MAX_ACTION_CHARS = 80
-        private const val MAX_ACTIONS_PER_TURN = 8
-        private const val MAX_APP_CONTEXT_CHARS = 500
+        const val DEFAULT_MAX_TURNS = 12
+        const val DEFAULT_TTL_MS = 10L * 60_000L
+        private const val MAX_CMD_CHARS = 300
+        private const val MAX_REPLY_CHARS = 320
+        private const val MAX_ACTION_CHARS = 120
+        private const val MAX_ACTIONS_PER_TURN = 15
+        private const val MAX_APP_CONTEXT_CHARS = 1500
     }
 }

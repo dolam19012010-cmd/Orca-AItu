@@ -177,7 +177,7 @@ class OkHttpAgenticToolClient(
     companion object {
         const val BYOK_DEFAULT_AGENT_MODEL = "gemini-3.5-flash-lite"
         const val CLOUD_AGENT_MODEL = "deepseek-v4.1-flash-1214"
-        private const val MAX_OUTPUT_TOKENS = 2048
+        private const val MAX_OUTPUT_TOKENS = 4096
         private const val TEMPERATURE = 0.1
         private val JSON_MEDIA_TYPE = "application/json; charset=utf-8".toMediaType()
 

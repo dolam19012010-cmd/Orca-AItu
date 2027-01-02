@@ -41,12 +41,16 @@ data class ResolvedAppTarget(
 interface ScreenController {
     fun isConnected(): Boolean
     fun captureSnapshot(): ScreenSnapshot?
+    fun captureForegroundPackage(): String? = captureSnapshot()?.packageName
     suspend fun clickNode(id: Int, allowSensitive: Boolean = false): ActionOutcome
+    suspend fun tapPoint(x: Int, y: Int, allowSensitive: Boolean = false): ActionOutcome =
+        ActionOutcome(false, "Không hỗ trợ chạm tọa độ.")
     suspend fun typeText(id: Int, text: String, submit: Boolean = false, allowSensitive: Boolean = false): ActionOutcome
     suspend fun scroll(direction: String, allowSensitive: Boolean = false): ActionOutcome
     fun pressBack(): ActionOutcome
     fun pressHome(): ActionOutcome
     fun resolveAppTarget(appName: String): ResolvedAppTarget? = null
+    fun listInstalledApps(query: String = ""): List<ResolvedAppTarget> = emptyList()
     fun openApp(appName: String): ActionOutcome
 }
 
@@ -83,7 +87,8 @@ sealed interface AgentStepUpdate {
         val message: String,
         val modelUsed: String,
         val executedActions: List<String> = emptyList(),
-        val shouldEndSession: Boolean = false
+        val shouldEndSession: Boolean = false,
+        val endPackageName: String = ""
     ) : AgentStepUpdate
     data class Error(val message: String) : AgentStepUpdate
     data object Cancelled : AgentStepUpdate

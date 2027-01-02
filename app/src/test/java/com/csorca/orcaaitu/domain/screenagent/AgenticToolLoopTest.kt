@@ -313,7 +313,8 @@ class AgenticToolLoopTest {
         assertTrue("Prompt must contain prior Skydive turn memory", seenPrompt.contains("Mở Zalo"))
         assertTrue(res is AgentStepUpdate.Completed)
         val done = res as AgentStepUpdate.Completed
-        assertEquals(listOf("click_node(#4):ok"), done.executedActions)
+        assertEquals(listOf("click_node(#4 \"Mẹ\"):ok"), done.executedActions)
+        assertEquals("com.zing.zalo", done.endPackageName)
     }
 
     @Test
@@ -379,7 +380,7 @@ class AgenticToolLoopTest {
         val loop = AgenticToolLoop(gateway, controller, uiSettleDelayMs = 0L)
         val res = loop.run("Bấm lưu xong nghỉ luôn nhé") {}
         val done = res as AgentStepUpdate.Completed
-        assertEquals(listOf("click_node(#7):ok"), done.executedActions)
+        assertEquals(listOf("click_node(#7 \"Lưu\"):ok"), done.executedActions)
         assertTrue(done.shouldEndSession)
     }
 
@@ -395,5 +396,182 @@ class AgenticToolLoopTest {
         val res = loop.run("Kiểm tra màn hình") {}
         val done = res as AgentStepUpdate.Completed
         assertTrue(!done.shouldEndSession)
+    }
+
+    @Test
+    fun defaultUnlimitedStepsRunsMoreThanTenStepsWhenUiChanges() = runBlocking {
+        var step = 0
+        val controller = FakeScreenController(
+            ScreenSnapshot("com.zing.zalo", nodes = listOf(ScreenUiNode(1, "TextView", text = "Item 0", bounds = ScreenBounds(0, 0, 100, 50))))
+        )
+        val gateway = object : AgenticLlmGateway {
+            override suspend fun generateTurn(contents: JsonArray, systemInstruction: String, tools: JsonArray): AgentTurnResult {
+                step++
+                if (step <= 11) {
+                    controller.snapshot = ScreenSnapshot(
+                        "com.zing.zalo",
+                        nodes = listOf(ScreenUiNode(1, "TextView", text = "Item $step", bounds = ScreenBounds(0, 0, 100, 50)))
+                    )
+                    return AgentTurnResult("", toolCalls = listOf(AgentToolCall("scroll", mapOf("direction" to "DOWN"))))
+                }
+                return AgentTurnResult("", toolCalls = listOf(AgentToolCall("done", mapOf("message" to "Đã cuộn xong 11 bước"))))
+            }
+        }
+        val loop = AgenticToolLoop(gateway, controller, uiSettleDelayMs = 0L)
+        val res = loop.run("Cuộn tìm bài cũ") {}
+        assertTrue(res is AgentStepUpdate.Completed)
+        val done = res as AgentStepUpdate.Completed
+        assertEquals(11, controller.actions.size)
+        assertEquals("Đã cuộn xong 11 bước", done.message)
+    }
+
+    @Test
+    fun stuckLoopBreakerStopsOnUnchangedUiButAllowsChangingScrolls() = runBlocking {
+        // 1) Repeated identical action on UNCHANGED UI stops after MAX_CONSECUTIVE_STUCK (4)
+        val staticController = FakeScreenController(
+            ScreenSnapshot("com.zing.zalo", nodes = listOf(ScreenUiNode(1, "Button", text = "Thử lại", bounds = ScreenBounds(0, 0, 100, 50), isClickable = true)))
+        )
+        val staticGateway = object : AgenticLlmGateway {
+            override suspend fun generateTurn(contents: JsonArray, systemInstruction: String, tools: JsonArray): AgentTurnResult {
+                return AgentTurnResult("", toolCalls = listOf(AgentToolCall("click_node", mapOf("id" to 1))))
+            }
+        }
+        val staticRes = AgenticToolLoop(staticGateway, staticController, uiSettleDelayMs = 0L).run("Bấm nút kẹt") {}
+        assertTrue(staticRes is AgentStepUpdate.Completed)
+        assertEquals(AgenticToolLoop.MAX_CONSECUTIVE_STUCK, staticController.actions.size)
+        assertTrue((staticRes as AgentStepUpdate.Completed).message.contains("tạm dừng"))
+
+        // 2) 5 consecutive scrolls where UI fingerprint changes each time must NOT trigger stuck breaker
+        var scrollCount = 0
+        val movingController = FakeScreenController(
+            ScreenSnapshot("com.zing.zalo", nodes = listOf(ScreenUiNode(1, "TextView", text = "Post 0", bounds = ScreenBounds(0, 0, 100, 50))))
+        )
+        val movingGateway = object : AgenticLlmGateway {
+            override suspend fun generateTurn(contents: JsonArray, systemInstruction: String, tools: JsonArray): AgentTurnResult {
+                scrollCount++
+                if (scrollCount <= 5) {
+                    movingController.snapshot = ScreenSnapshot(
+                        "com.zing.zalo",
+                        nodes = listOf(ScreenUiNode(1, "TextView", text = "Post $scrollCount", bounds = ScreenBounds(0, 0, 100, 50)))
+                    )
+                    return AgentTurnResult("", toolCalls = listOf(AgentToolCall("scroll", mapOf("direction" to "DOWN"))))
+                }
+                return AgentTurnResult("", toolCalls = listOf(AgentToolCall("done", mapOf("message" to "Thấy bài rồi"))))
+            }
+        }
+        val movingRes = AgenticToolLoop(movingGateway, movingController, uiSettleDelayMs = 0L).run("Tìm bài") {}
+        assertEquals(5, movingController.actions.size)
+        assertEquals("Thấy bài rồi", (movingRes as AgentStepUpdate.Completed).message)
+
+        // 3) Alternating A -> B -> A -> B on UNCHANGED UI must also trip stuck breaker
+        var altStep = 0
+        val altController = FakeScreenController(
+            ScreenSnapshot(
+                "com.zing.zalo",
+                nodes = listOf(
+                    ScreenUiNode(1, "Button", text = "A", bounds = ScreenBounds(0, 0, 100, 50), isClickable = true),
+                    ScreenUiNode(2, "Button", text = "B", bounds = ScreenBounds(0, 60, 100, 110), isClickable = true)
+                )
+            )
+        )
+        val altGateway = object : AgenticLlmGateway {
+            override suspend fun generateTurn(contents: JsonArray, systemInstruction: String, tools: JsonArray): AgentTurnResult {
+                altStep++
+                val id = if (altStep % 2 == 1) 1 else 2
+                return AgentTurnResult("", toolCalls = listOf(AgentToolCall("click_node", mapOf("id" to id))))
+            }
+        }
+        val altRes = AgenticToolLoop(altGateway, altController, uiSettleDelayMs = 0L).run("Bấm luân phiên") {}
+        assertTrue(altRes is AgentStepUpdate.Completed)
+        assertTrue((altRes as AgentStepUpdate.Completed).message.contains("tạm dừng"))
+        assertEquals(AgenticToolLoop.MAX_CONSECUTIVE_STUCK * 2 - 1, altController.actions.size)
+    }
+
+    @Test
+    fun prunesStepZeroInitialUiTreeOnSubsequentTurns() = runBlocking {
+        val captured = mutableListOf<String>()
+        var turn = 0
+        val controller = FakeScreenController(
+            ScreenSnapshot(
+                "com.zing.zalo",
+                nodes = listOf(ScreenUiNode(1, "TextView", text = "UNIQUE_STEP0_MARKER", bounds = ScreenBounds(0, 0, 100, 50), isClickable = true))
+            )
+        )
+        val gateway = object : AgenticLlmGateway {
+            override suspend fun generateTurn(contents: JsonArray, systemInstruction: String, tools: JsonArray): AgentTurnResult {
+                captured.add(contents.toString())
+                turn++
+                return if (turn == 1) {
+                    controller.snapshot = ScreenSnapshot("com.zing.zalo", nodes = listOf(ScreenUiNode(2, "TextView", text = "STEP1_SCREEN", bounds = ScreenBounds(0, 0, 100, 50))))
+                    AgentTurnResult("", toolCalls = listOf(AgentToolCall("click_node", mapOf("id" to 1))))
+                } else {
+                    AgentTurnResult("", toolCalls = listOf(AgentToolCall("done", mapOf("message" to "OK"))))
+                }
+            }
+        }
+        AgenticToolLoop(gateway, controller, uiSettleDelayMs = 0L).run("Chạm") {}
+        assertTrue("Turn 1 must see initial UI marker", captured[0].contains("UNIQUE_STEP0_MARKER"))
+        assertTrue("Turn 2 must prune step-0 UI tree marker", !captured[1].contains("UNIQUE_STEP0_MARKER"))
+        assertTrue("Turn 2 must show pruned placeholder", captured[1].contains("Đã ẩn cây UI bước đầu"))
+    }
+
+    @Test
+    fun tapPointRespectsSafetyGateAndListInstalledAppsWorks() = runBlocking {
+        var confirmSeen = false
+        var tapped = false
+        val controller = object : ScreenController {
+            override fun isConnected(): Boolean = true
+            override fun captureSnapshot(): ScreenSnapshot = ScreenSnapshot(
+                packageName = "com.example.login",
+                nodes = listOf(ScreenUiNode(1, "EditText", bounds = ScreenBounds(100, 200, 500, 300), isEditable = true, isPassword = true))
+            )
+            override suspend fun clickNode(id: Int, allowSensitive: Boolean): ActionOutcome = ActionOutcome(true, "ok")
+            override suspend fun tapPoint(x: Int, y: Int, allowSensitive: Boolean): ActionOutcome {
+                tapped = true
+                return ActionOutcome(true, "tapped $x,$y")
+            }
+            override suspend fun typeText(id: Int, text: String, submit: Boolean, allowSensitive: Boolean): ActionOutcome = ActionOutcome(true, "ok")
+            override suspend fun scroll(direction: String, allowSensitive: Boolean): ActionOutcome = ActionOutcome(true, "ok")
+            override fun pressBack(): ActionOutcome = ActionOutcome(true, "ok")
+            override fun pressHome(): ActionOutcome = ActionOutcome(true, "ok")
+            override fun listInstalledApps(query: String): List<ResolvedAppTarget> = listOf(
+                ResolvedAppTarget("com.zing.zalo", "Zalo")
+            )
+            override fun openApp(appName: String): ActionOutcome = ActionOutcome(true, "ok")
+        }
+
+        // Denied tap_point inside password bounds must NOT execute
+        val tapGateway = object : AgenticLlmGateway {
+            override suspend fun generateTurn(contents: JsonArray, systemInstruction: String, tools: JsonArray): AgentTurnResult {
+                return AgentTurnResult("", toolCalls = listOf(AgentToolCall("tap_point", mapOf("x" to 250, "y" to 250))))
+            }
+        }
+        AgenticToolLoop(tapGateway, controller, uiSettleDelayMs = 0L).run("Chạm ô mật khẩu") { upd ->
+            if (upd is AgentStepUpdate.AwaitingSafetyConfirm) {
+                confirmSeen = true
+                upd.onDecision(false)
+            }
+        }
+        assertTrue(confirmSeen)
+        assertTrue(!tapped)
+
+        // get_installed_apps returns list cleanly without ui_tree
+        var step = 0
+        var seenToolResponse = ""
+        val appsGateway = object : AgenticLlmGateway {
+            override suspend fun generateTurn(contents: JsonArray, systemInstruction: String, tools: JsonArray): AgentTurnResult {
+                step++
+                return if (step == 1) {
+                    AgentTurnResult("", toolCalls = listOf(AgentToolCall("get_installed_apps", mapOf("query" to "zalo"))))
+                } else {
+                    seenToolResponse = contents.toString()
+                    AgentTurnResult("", toolCalls = listOf(AgentToolCall("done", mapOf("message" to "Có Zalo"))))
+                }
+            }
+        }
+        val res = AgenticToolLoop(appsGateway, controller, uiSettleDelayMs = 0L).run("Tìm app zalo") {}
+        assertTrue(res is AgentStepUpdate.Completed)
+        assertTrue(seenToolResponse.contains("com.zing.zalo"))
+        assertTrue(!seenToolResponse.contains("\"ui_tree\""))
     }
 }
